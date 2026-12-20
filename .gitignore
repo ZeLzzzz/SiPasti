@@ -1,0 +1,31 @@
+# Gradle & Build outputs
+.gradle/
+build/
+app/build/
+*/build/
+.kotlin/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local configuration (SDK path, etc.)
+local.properties
+
+# IDE & Editor files
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Android Studio / Native build artifacts
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+
+# OS files
+.DS_Store
+Thumbs.db
