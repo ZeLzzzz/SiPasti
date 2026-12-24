@@ -8,6 +8,13 @@ import {
 import { createApp } from "../src/app.js";
 import { isLlmConfigured, loadConfig } from "../src/config.js";
 import { AnalyzeResponseSchema, IdentifyDeviceResponseSchema } from "../src/schemas.js";
+import {
+  cleanTrackingParams,
+  filterMarketplaceAlternatives,
+  isBlockedContent,
+  resolveProductUrl,
+  slugToTitle,
+} from "../src/services/webData.js";
 
 function makeTestApp(envOverrides: Record<string, string | undefined> = {}) {
   const config = loadConfig({
@@ -339,7 +346,7 @@ describe("SiPasti Hono API", () => {
           title: "UGREEN Nexode 100W GaN",
           price_idr: 549000,
           reason: "Dual-port tetap 65W + 30W.",
-          url: null,
+          url: "https://www.tokopedia.com/ugreen/nexode-100w",
           marketplace: "Tokopedia",
         },
       ],
@@ -410,6 +417,97 @@ describe("SiPasti Hono API", () => {
     const sseText = await res.text();
     expect(sseText).toContain("event: clarification");
     expect(sseText).toContain("needs_clarification");
+  });
+
+  it("resolves Tokopedia & Shopee shortlinks, strips tracking params, and extracts clean product title hints", async () => {
+    const fakeFetch: typeof fetch = async (input) => {
+      const url = String(input);
+      if (url === "https://tk.tokopedia.com/ZSGKopVuJ/") {
+        return new Response(null, {
+          status: 302,
+          headers: {
+            location:
+              "https://www.tokopedia.com/xiaomi/poco-x8-pro-series-poco-x8-pro-max-poco-x8-pro-dimensity-9500s-xiaomi-official-store-1734929141663630873-1735422132575438361?utm_campaign=PDP&utm_source=salinlink&utm_medium=share",
+          },
+        });
+      }
+      if (url === "https://id.shp.ee/fFseuwPn") {
+        return new Response(null, {
+          status: 301,
+          headers: {
+            location:
+              "https://shopee.co.id/product/171064051/25935268986?d_id=ca077&uls_trackid=57emulbm0329&utm_content=abc",
+          },
+        });
+      }
+      return new Response("ok", { status: 200 });
+    };
+
+    const tokped = await resolveProductUrl("https://tk.tokopedia.com/ZSGKopVuJ/", fakeFetch);
+    expect(tokped.wasRedirected).toBe(true);
+    expect(tokped.marketplace).toBe("Tokopedia");
+    expect(tokped.resolvedUrl).toBe(
+      "https://www.tokopedia.com/xiaomi/poco-x8-pro-series-poco-x8-pro-max-poco-x8-pro-dimensity-9500s-xiaomi-official-store-1734929141663630873-1735422132575438361",
+    );
+    expect(tokped.titleHint).toContain("Poco X8 Pro");
+    expect(tokped.titleHint).not.toContain("ZSGKopVuJ");
+    expect(tokped.titleHint).not.toContain("1734929141663630873");
+
+    const shopee = await resolveProductUrl("https://id.shp.ee/fFseuwPn", fakeFetch);
+    expect(shopee.wasRedirected).toBe(true);
+    expect(shopee.marketplace).toBe("Shopee");
+    expect(shopee.resolvedUrl).toBe("https://shopee.co.id/product/171064051/25935268986");
+    // Numeric-only Shopee URL must NOT invent a title from random shortlink or numeric IDs
+    expect(shopee.titleHint).toBeNull();
+
+    // Bare shortlink must never become a product title
+    expect(slugToTitle("https://tk.tokopedia.com/ZSGKopVuJ/")).toBeNull();
+    expect(slugToTitle("https://id.shp.ee/fFseuwPn")).toBeNull();
+    expect(
+      cleanTrackingParams("https://shopee.co.id/UGREEN-65W-i.1.2?sp_atk=abc&xptdk=xyz&utm_source=ig"),
+    ).toBe("https://shopee.co.id/UGREEN-65W-i.1.2");
+    expect(
+      isBlockedContent(
+        "Shopee tidak bisa dibuka lagi di browser ini. Download dan instal browser pendukung. ".repeat(5),
+      ),
+    ).toBe(true);
+  });
+
+  it("filterMarketplaceAlternatives keeps only Indonesian marketplace URLs and drops foreign blogs", () => {
+    const filtered = filterMarketplaceAlternatives([
+      {
+        title: "Foreign Tech Review Blog",
+        price_idr: null,
+        reason: "Review blog",
+        url: "https://www.gsmarena.com/poco_x8_pro-review.php",
+        marketplace: "gsmarena.com",
+      },
+      {
+        title: "POCO X8 Pro Official Tokopedia",
+        price_idr: 7849000,
+        reason: "Resmi Xiaomi",
+        url: "https://www.tokopedia.com/xiaomi/poco-x8-pro?utm_source=test",
+        marketplace: "Tokopedia",
+      },
+      {
+        title: "Samsung Galaxy A55 5G Blibli",
+        price_idr: 5999000,
+        reason: "Official Store",
+        url: "https://www.blibli.com/p/samsung-galaxy-a55-5g/ps--SAM-123",
+        marketplace: "Blibli",
+      },
+      {
+        title: "Login sekarang untuk mulai berbelanja! | Shopee Indonesia",
+        price_idr: null,
+        reason: "Login page",
+        url: "https://shopee.co.id/login",
+        marketplace: "Shopee",
+      },
+    ]);
+
+    expect(filtered).toHaveLength(2);
+    expect(filtered.map((a) => a.marketplace)).toEqual(["Tokopedia", "Blibli"]);
+    expect(filtered[0].url).toBe("https://www.tokopedia.com/xiaomi/poco-x8-pro");
   });
 
   it("POST /api/v1/analyze evaluates Shopee 65W charger wattage split for laptop + phone", async () => {

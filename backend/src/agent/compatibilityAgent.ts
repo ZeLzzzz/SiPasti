@@ -17,6 +17,9 @@ import {
   detectCategory,
   detectMarketplace,
   extractPriceIdr,
+  filterMarketplaceAlternatives,
+  isShortlinkUrl,
+  resolveProductUrl,
   scrapeProduct,
   searchAlternatives,
   searchSpecs,
@@ -192,6 +195,12 @@ export function normalizeAndValidateAnalysis(
         : (fallbackProduct?.image_url ?? null),
   };
 
+  const rawAlternatives = Array.isArray(raw.alternatives)
+    ? (raw.alternatives as AlternativeProduct[])
+    : [];
+  const filteredRawAlternatives = filterMarketplaceAlternatives(rawAlternatives);
+  const filteredFallbackAlternatives = filterMarketplaceAlternatives(fallbackAlternatives);
+
   const parsed = AnalyzeResponseSchema.parse({
     ...raw,
     status: "complete",
@@ -199,11 +208,11 @@ export function normalizeAndValidateAnalysis(
     missing_fields: [],
     product: mergedProduct,
     alternatives:
-      Array.isArray(raw.alternatives) && raw.alternatives.length > 0
-        ? raw.alternatives
+      filteredRawAlternatives.length > 0
+        ? filteredRawAlternatives
         : raw.verdict === "green"
           ? []
-          : fallbackAlternatives,
+          : filteredFallbackAlternatives,
     analysis_mode: "live",
   });
 
@@ -1207,18 +1216,37 @@ export async function runCompatibilityAgent(
   config: AppConfig,
   onProgress?: ProgressCallback,
 ): Promise<AnalyzeResponse> {
-  // Step 0: If an image was attached, extract vision context first so it feeds both clarification check & verdict!
+  // Step 0a: Resolve marketplace shortlinks (tk.tokopedia.com, id.shp.ee, etc.) up front so
+  // both clarification checks and scraping/LLM prompts always see the canonical product URL & title hint.
+  let effectiveRequest: AnalyzeRequest = request;
+  let resolvedHint: string | null = null;
+  if (request.url && isShortlinkUrl(request.url)) {
+    await onProgress?.({
+      step: "resolve_url",
+      message: "Membuka tautan pendek marketplace...",
+    });
+    const resolved = await resolveProductUrl(request.url);
+    effectiveRequest = {
+      ...request,
+      url: resolved.resolvedUrl,
+    };
+    resolvedHint = resolved.titleHint;
+  } else if (request.url) {
+    resolvedHint = slugToTitle(request.url);
+  }
+
+  // Step 0b: If an image was attached, extract vision context first so it feeds both clarification check & verdict!
   let visionContext: VisionExtractionResult | null = null;
-  if (request.image_base64 && request.image_base64.trim().length > 0) {
+  if (effectiveRequest.image_base64 && effectiveRequest.image_base64.trim().length > 0) {
     await onProgress?.({
       step: "vision_extract",
       message: "Mengidentifikasi perangkat/gambar dari foto...",
     });
-    visionContext = await extractContextFromImage(request.image_base64, config);
+    visionContext = await extractContextFromImage(effectiveRequest.image_base64, config);
   }
 
   // Step 1: Fast multi-turn clarification check BEFORE running full web scraping & LLM verdict.
-  const clarification = detectMissingContext(request, visionContext, config);
+  const clarification = detectMissingContext(effectiveRequest, visionContext, config);
   if (clarification) {
     await onProgress?.({
       step: "needs_clarification",
@@ -1227,14 +1255,66 @@ export async function runCompatibilityAgent(
     return clarification;
   }
 
-  const effectiveProfile = enrichProfileFromText(request, visionContext);
+  const effectiveProfile = enrichProfileFromText(effectiveRequest, visionContext);
 
   if (!config.llmConfigured) {
-    return runMockCompatibilityAnalysis(request, effectiveProfile, visionContext, config, onProgress);
+    return runMockCompatibilityAnalysis(
+      effectiveRequest,
+      effectiveProfile,
+      visionContext,
+      config,
+      onProgress,
+    );
+  }
+
+  // Step 1b: Pre-scrape product up front when live web keys are enabled so we immediately catch
+  // unresolved numeric-only links (e.g. Shopee /product/<shop>/<item> blocked by anti-bot) without hallucinating!
+  const initialScrape = await (async () => {
+    await onProgress?.({
+      step: "scrape_product",
+      tool: "scrape_product",
+      message: "Mengambil detail & spesifikasi produk dari tautan...",
+    });
+    return scrapeProduct(
+      { url: effectiveRequest.url, rawText: effectiveRequest.raw_text },
+      config,
+    );
+  })();
+
+  if (
+    initialScrape.unresolved_product &&
+    !visionContext?.device_name &&
+    !conversationHasUserFollowUp(effectiveRequest.conversation ?? [])
+  ) {
+    const resolvedUrl = initialScrape.preview.url ?? effectiveRequest.url ?? "";
+    const mp = initialScrape.preview.marketplace;
+    const clarificationQuestion = `Link ${mp} ini mengarah ke URL ID produk (${resolvedUrl}) tanpa nama produk di tautannya, dan halaman ${mp} memblokir pembacaan otomatis. Boleh paste judul produknya atau unggah screenshot halaman produknya supaya aku bisa analisis secara akurat?`;
+    await onProgress?.({
+      step: "needs_clarification",
+      message: "Judul produk tidak bisa dibaca otomatis dari tautan marketplace ini...",
+    });
+    return AnalyzeResponseSchema.parse({
+      status: "needs_clarification",
+      clarification_question: clarificationQuestion,
+      missing_fields: ["product_name_or_screenshot"],
+      verdict: "yellow",
+      headline: `Butuh judul atau screenshot produk ${mp} ini`,
+      summary: clarificationQuestion,
+      reasons: [
+        `URL ${mp} yang sudah di-resolve tidak memuat nama produk di path-nya dan halaman memblokir pembacaan otomatis.`,
+      ],
+      evidence: [
+        `URL hasil redirect: ${resolvedUrl}`,
+        `Marketplace terdeteksi: ${mp}`,
+      ],
+      product: initialScrape.preview,
+      alternatives: [],
+      analysis_mode: config.analysisMode,
+    });
   }
 
   const captured: CapturedToolData = {
-    scraped: null,
+    scraped: initialScrape,
     specs: [],
     alternatives: [],
   };
@@ -1248,23 +1328,26 @@ export async function runCompatibilityAgent(
     const model = resolveLanguageModel(config);
     const tools = buildAgentTools(config, captured, onProgress);
 
-    const conversationText = (request.conversation ?? [])
+    const conversationText = (effectiveRequest.conversation ?? [])
       .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
       .join("\n");
 
     const researchPrompt = [
       "Kumpulkan informasi produk dan kecocokannya untuk pembeli di Indonesia menggunakan tools yang tersedia.",
-      `URL produk: ${request.url ?? "(tidak ada)"}`,
-      `Teks produk: ${request.raw_text ?? "(tidak ada)"}`,
+      "PENTING: Analisis HARUS membahas produk aktual berikut (jangan menebak produk lain):",
+      `Resolved URL produk: ${effectiveRequest.url ?? "(tidak ada)"}`,
+      resolvedHint ? `Product Title Hint dari URL: ${resolvedHint}` : "",
+      `Hasil scrape awal produk: ${JSON.stringify(initialScrape.preview)}`,
+      `Deskripsi/Specs awal: ${initialScrape.description.slice(0, 900)}`,
+      `Teks produk dari user: ${effectiveRequest.raw_text ?? "(tidak ada)"}`,
       `Profil pengguna: ${JSON.stringify(effectiveProfile)}`,
-      `Pertanyaan pengguna: ${request.question ?? "(tidak ada)"}`,
+      `Pertanyaan pengguna: ${effectiveRequest.question ?? "(tidak ada)"}`,
       conversationText ? `Riwayat percakapan:\n${conversationText}` : "",
       visionContext ? `Hasil ekstraksi foto (Vision): ${JSON.stringify(visionContext)}` : "",
       "Langkah wajib:",
-      "1. Panggil scrape_product terlebih dahulu untuk mengambil detail produk.",
-      "2. Panggil search_specs untuk memverifikasi spesifikasi teknis/ukuran terhadap profil & perangkat pengguna.",
-      "3. Panggil search_alternatives bila produk berpotensi kurang cocok atau melebihi budget.",
-      "4. Setelah tools selesai, tulis ringkasan analisis singkat dalam bahasa Indonesia.",
+      "1. Gunakan judul produk aktual di atas untuk memanggil search_specs dan memverifikasi spesifikasi teknis/perbandingan terhadap profil & perangkat pengguna.",
+      "2. Panggil search_alternatives dengan query produk pembanding di marketplace Indonesia (Tokopedia/Shopee/Blibli) bila relevan.",
+      "3. Setelah tools selesai, tulis ringkasan analisis singkat dalam bahasa Indonesia.",
     ]
       .filter(Boolean)
       .join("\n");
@@ -1356,7 +1439,7 @@ export async function runCompatibilityAgent(
       "- reasons: minimal 2 poin alasan konkret.",
       "- evidence: minimal 2 fakta dari spesifikasi produk, harga, rating, foto, atau profil pengguna.",
       "- product: salin data Product Preview di atas secara lengkap (title, price_idr, marketplace, rating, review_count, url, image_url).",
-      "- alternatives: sertakan 1-2 alternatif relevan jika verdict 'yellow' atau 'red', atau [] jika 'green'.",
+      "- alternatives: HANYA gunakan URL marketplace Indonesia (tokopedia.com, shopee.co.id, atau blibli.com) dari Candidate Alternatives di atas; jangan sertakan link blog/artikel asing.",
       "- analysis_mode: 'live'.",
     ]
       .filter(Boolean)
