@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 2,
+  "fileName": "index.html",
+  "currentVersionId": "5f3d2135-43a1-44f1-a8e0-98bf34584858",
+  "entries": [
+    {
+      "id": "1a8308cb-929d-4729-acd8-3dc5af17dfbb",
+      "fileName": "index.html",
+      "version": 1,
+      "label": "Version 1",
+      "createdAt": 1797754264518,
+      "source": "ai",
+      "prompt": "coba dah yg A. ini aku pake composse. tapi kamu kerjain sesuai opendesign aja ya.. sama nanti aku mau pake material 3 juga",
+      "size": 63174,
+      "mime": "text/html; charset=utf-8",
+      "kind": "html",
+      "contentPath": "0001-1a8308cb-929d-4729-acd8-3dc5af17dfbb.html",
+      "promptSource": "message",
+      "contentDigest": "c92af798be503841a277ecc820548abc8586b30c1bbbb4c9f750e0370b16fc83"
+    },
+    {
+      "id": "8934f7b7-f20f-4a60-a957-02af1baf7c85",
+      "fileName": "index.html",
+      "version": 2,
+      "label": "Version 2",
+      "createdAt": 1797754810801,
+      "source": "ai",
+      "prompt": "oke ini kurang ssih pass udah di dashboardnya ini tolong diperbaiki pls.. kamu punya skill apaan aja sih? dipake dong biar ga slop gini jir. mana ada ada ssection cara pakai jir.. tolong..",
+      "size": 63269,
+      "mime": "text/html; charset=utf-8",
+      "kind": "html",
+      "contentPath": "0002-8934f7b7-f20f-4a60-a957-02af1baf7c85.html",
+      "promptSource": "message",
+      "contentDigest": "f31cfecac6b3df4dfb515753e3cba03ab40a22506b41c9e2ff2a1df2a7dfa789"
+    },
+    {
+      "id": "f556e5d1-12bb-4d7e-b417-7260d82c7c30",
+      "fileName": "index.html",
+      "version": 3,
+      "label": "Version 3",
+      "createdAt": 1797756087386,
+      "source": "ai",
+      "prompt": "BISA GA DI DASSHBOARD NYA YA GAUSSA ADA TULISAN IZZIZNNYA UDAH OKE DAN LAIN LAIN. kan udah lewat anjir",
+      "size": 61984,
+      "mime": "text/html; charset=utf-8",
+      "kind": "html",
+      "contentPath": "0003-f556e5d1-12bb-4d7e-b417-7260d82c7c30.html",
+      "promptSource": "message",
+      "contentDigest": "fd5222668190bf25fd137ab49d5873e9d426acf07cab2dc1f561d3bd8059e37e"
+    },
+    {
+      "id": "246eb333-b7b1-4292-8c0c-2540000a6d76",
+      "fileName": "index.html",
+      "version": 4,
+      "label": "Version 4",
+      "createdAt": 1797756257783,
+      "source": "ai",
+      "prompt": "ini gaperlu ada nih yg ini sama tulisan aktifnya.. secard cardnya dah",
+      "size": 61129,
+      "mime": "text/html; charset=utf-8",
+      "kind": "html",
+      "contentPath": "0004-246eb333-b7b1-4292-8c0c-2540000a6d76.html",
+      "promptSource": "message",
+      "contentDigest": "46894f916e307d5f012c9c67c576ed4f8ab6cd6877c04dab68a9002efca2127b"
+    },
+    {
+      "id": "5f3d2135-43a1-44f1-a8e0-98bf34584858",
+      "fileName": "index.html",
+      "version": 5,
+      "label": "Version 5",
+      "createdAt": 1797756360571,
+      "source": "ai",
+      "prompt": "yg pas onboarding ituu harus full ini ya full aktif.. gabole nanti saja. jadi 1 button.",
+      "size": 60818,
+      "mime": "text/html; charset=utf-8",
+      "kind": "html",
+      "contentPath": "0005-5f3d2135-43a1-44f1-a8e0-98bf34584858.html",
+      "contentDigest": "9e9b51173998b4da85eb822fe787d6a81cd076af725c1d60893f6a4f5510b668",
+      "promptSource": "message"
+    }
+  ]
+}

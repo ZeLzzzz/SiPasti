@@ -1,0 +1,45 @@
+{
+  "note": "No stock photographs were used in this prototype. The marketplace product visuals at assets/img/charger-65w.svg, assets/img/charger-ugreen-100w.svg, and assets/img/charger-gan-100w.svg are designed placeholder illustrations.",
+  "images": [
+    {
+      "path": "assets/img/charger-65w.svg",
+      "type": "designed placeholder",
+      "subject": "Charger GaN 65W tiga port (produk simulasi demo)",
+      "source": "original SVG drawn in code for this prototype",
+      "license": "project asset"
+    },
+    {
+      "path": "assets/img/charger-ugreen-100w.svg",
+      "type": "designed placeholder",
+      "subject": "UGREEN Nexode 100W 2C1A (alternatif simulasi demo)",
+      "source": "original SVG drawn in code for this prototype",
+      "license": "project asset"
+    },
+    {
+      "path": "assets/img/charger-gan-100w.svg",
+      "type": "designed placeholder",
+      "subject": "Charger GaN 100W 2C1A (alternatif simulasi demo)",
+      "source": "original SVG drawn in code for this prototype",
+      "license": "project asset"
+    },
+    {
+      "path": "assets/img/sipasti-bubble.svg",
+      "type": "app logo",
+      "subject": "SiPasti bubble mark (checkmark in speech bubble)",
+      "source": "owner-provided SVG (SiPasti-Bubble.svg, 20 Des 2026)",
+      "license": "project asset"
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Figtree",
+      "path": "assets/fonts/Figtree-latin.woff2",
+      "source": "https://fonts.google.com/specimen/Figtree",
+      "license": "SIL Open Font License 1.1"
+    }
+  ],
+  "icons": {
+    "source": "original inline SVG glyphs drawn in a single rounded-stroke style for this prototype",
+    "license": "project asset"
+  }
+}

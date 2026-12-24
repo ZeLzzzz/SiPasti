@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 960" width="960" height="960" role="img" aria-label="Ilustrasi Charger GaN 100W dua USB-C satu USB-A">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F4F8F7"/>
+      <stop offset="1" stop-color="#E3EDEA"/>
+    </linearGradient>
+    <linearGradient id="case" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.55" stop-color="#F0F6F4"/>
+      <stop offset="1" stop-color="#CFDDD9"/>
+    </linearGradient>
+    <linearGradient id="port" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0B1B18"/>
+      <stop offset="1" stop-color="#243B37"/>
+    </linearGradient>
+    <radialGradient id="shadow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#0E2B26" stop-opacity="0.34"/>
+      <stop offset="1" stop-color="#0E2B26" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="960" height="960" fill="url(#bg)"/>
+  <ellipse cx="480" cy="768" rx="280" ry="52" fill="url(#shadow)"/>
+  <g>
+    <rect x="286" y="186" width="388" height="504" rx="76" fill="url(#case)" stroke="#C4D5D1" stroke-width="4"/>
+    <rect x="306" y="206" width="348" height="162" rx="58" fill="#FFFFFF" opacity="0.72"/>
+    <rect x="286" y="606" width="388" height="84" rx="42" fill="#D8E6E2" opacity="0.6"/>
+    <text x="480" y="394" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="60" font-weight="700" letter-spacing="2" fill="#93AAA4">100W</text>
+    <text x="480" y="430" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="600" letter-spacing="4" fill="#A9BDB8">GaN · 2C1A</text>
+    <circle cx="480" cy="462" r="5" fill="#0E7C6B"/>
+    <g>
+      <rect x="340" y="524" width="124" height="48" rx="24" fill="url(#port)"/>
+      <rect x="370" y="545" width="64" height="6" rx="3" fill="#5F7773"/>
+      <rect x="496" y="524" width="124" height="48" rx="24" fill="url(#port)"/>
+      <rect x="526" y="545" width="64" height="6" rx="3" fill="#5F7773"/>
+      <rect x="414" y="596" width="132" height="58" rx="12" fill="url(#port)"/>
+      <rect x="430" y="608" width="100" height="14" rx="5" fill="#4E6662"/>
+    </g>
+  </g>
+</svg>

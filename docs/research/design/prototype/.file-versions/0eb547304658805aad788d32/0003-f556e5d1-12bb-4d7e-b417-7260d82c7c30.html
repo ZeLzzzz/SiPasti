@@ -1,0 +1,1008 @@
+<!doctype html>
+<!--
+  Open Design · OD Next handheld shell — Android (centered punch-hole camera, right-side volume and power keys).
+  Presentation shell for a phone-app prototype: keep the handset markup and
+  CSS, put the product inside the APP CONTENT slot (`.phone-content`). The
+  shell sets no typography, palette, spacing, or navigation for the app.
+  Derived from the Open Design mobile-app template (Apache-2.0).
+-->
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SiPasti · Prototipe Mobile Android</title>
+
+  <!-- OD layout primitives (copied intact, @layer first so product CSS wins) -->
+  <style>
+    /* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+       Put this @layer first; product CSS outside the layer wins ordinary layout rules.
+       Native hidden and closed-dialog states take precedence over component display rules. */
+    @layer od-layout {
+      [hidden]:not([hidden="until-found" i]) { display: none !important; }
+      dialog:not([open]) { display: none !important; }
+
+      :where(.od-stack,.od-row,.od-row-top,.od-cluster,.od-grid,.od-field,.od-stat,.od-cell,.od-tile) > :where(*) { min-width: 0; }
+
+      /* containers */
+      .od-stack   { display: flex; flex-direction: column; gap: var(--od-gap, 8px); }
+      .od-row     { display: flex; align-items: center; gap: var(--od-gap, 8px); }
+      .od-row-top { display: flex; align-items: flex-start; gap: var(--od-gap, 8px); }
+      .od-cluster { display: flex; flex-wrap: wrap; align-items: center; gap: var(--od-gap, 8px); }
+      .od-fill    { flex: 1 1 0; min-width: 0; }
+      .od-fixed   { flex: none; }
+      .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
+
+      /* stacked information: each piece is its own line — never sibling inline spans */
+      .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
+      :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
+      .od-tile { display: grid; grid-template-rows: auto 1fr; }
+      :where(.od-tile) > :where(*) { display: block; }
+
+      /* media keeps its intrinsic ratio by default; never a distorted or cropped
+         cover by accident. height:auto lets the ratio win over an <img height="…">
+         attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
+         AND add .od-media-cover together (per the core rule, only where a crop is
+         deliberate — tile thumbs, decorative fills — never on full-frame content). */
+      .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
+      .od-media-cover { object-fit: cover; }
+
+      /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
+      .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
+
+      /* data text only — authored copy is rewritten to its budget instead */
+      .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+      .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+      .od-clamp-2 { -webkit-line-clamp: 2; }
+      .od-clamp-3 { -webkit-line-clamp: 3; }
+      .od-lines-2 { min-height: calc(2 * 1.4em); }   /* block-level reservation for a shared baseline */
+      .od-nowrap  { white-space: nowrap; }           /* numbers + units · price + unit · date + weekday */
+      .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
+
+      /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+      .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
+      .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+
+      /* horizontal rail: the next item peeks at the edge; trailing room survives overflow */
+      .od-rail { display: flex; gap: var(--od-gap, 8px); overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none;
+                 padding-inline: var(--od-rail-pad, 16px); scroll-padding-inline: var(--od-rail-pad, 16px); }
+      .od-rail::-webkit-scrollbar { display: none; }
+      :where(.od-rail) > :where(*) { flex: none; scroll-snap-align: start; }
+      :where(.od-rail) > :where(:last-child) { margin-inline-end: var(--od-rail-pad, 16px); }
+
+      .od-spacer { flex: none; visibility: hidden; pointer-events: none; }
+      .od-touch  { min-width: 44px; min-height: 44px; }
+    }
+    :root [hidden]:where(:not([hidden="until-found" i])) { display: none; }
+    /* /OD-LAYOUT-PRIMITIVES v1 */
+  </style>
+
+  <!-- Handheld shell CSS (kept intact from .od-frames/android.html) -->
+  <style>
+    /* Native hidden remains authoritative over component flex/grid styles. */
+    [hidden]:not([hidden="until-found" i]) { display: none !important; }
+
+    :root {
+      --phone-screen-width: 412px;
+      --phone-screen-height: 915px;
+      --phone-bezel: 10px;
+      --phone-outer-radius: 46px;
+      --phone-screen-radius: 38px;
+      --phone-safe-top: 52px;
+      --phone-safe-bottom: 28px;
+      --phone-system-fg: #17181a;
+      --phone-screen-bg: #f6f7f9;
+      --phone-stage-bg: #e8eaee;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; }
+    body {
+      min-height: 100dvh;
+      display: grid;
+      place-items: center;
+      padding: 32px;
+      background:
+        radial-gradient(circle at 50% 14%, rgba(255,255,255,.95), transparent 36%),
+        var(--phone-stage-bg, #e8eaee);
+      color: #191a1d;
+      font-family: Roboto, "Noto Sans", system-ui, sans-serif;
+    }
+
+    .phone-frame {
+      position: relative;
+      width: calc(var(--phone-screen-width, 412px) + var(--phone-bezel, 10px) * 2);
+      height: calc(var(--phone-screen-height, 915px) + var(--phone-bezel, 10px) * 2);
+      padding: var(--phone-bezel, 10px);
+      border-radius: var(--phone-outer-radius, 46px);
+      background:
+        linear-gradient(145deg, rgba(255,255,255,.2), transparent 18%),
+        linear-gradient(155deg, #414348 0%, #23252a 44%, #0c0d10 100%);
+      box-shadow:
+        inset 0 0 0 1px rgba(255,255,255,.13),
+        inset 0 0 0 2px rgba(0,0,0,.84),
+        0 34px 72px -22px rgba(8,10,14,.56),
+        0 11px 25px -10px rgba(8,10,14,.34);
+      isolation: isolate;
+    }
+
+    .phone-frame::before,
+    .phone-frame::after {
+      content: "";
+      position: absolute;
+      z-index: -1;
+      top: 92px;
+      bottom: 92px;
+      width: 2px;
+      background: linear-gradient(to bottom, transparent, rgba(255,255,255,.14) 18%, transparent 32%, transparent 72%, rgba(255,255,255,.07) 88%, transparent);
+    }
+    .phone-frame::before { left: 0; }
+    .phone-frame::after { right: 0; }
+
+    .hardware-button {
+      position: absolute;
+      right: -3px;
+      width: 4px;
+      border-radius: 3px;
+      background: linear-gradient(90deg, #08090b, #2d3036 62%, #08090b);
+      box-shadow: inset 0 1px rgba(255,255,255,.1);
+    }
+    .hardware-button.volume { top: 205px; height: 92px; }
+    .hardware-button.power { top: 322px; height: 70px; background: linear-gradient(90deg, #08090b, #3c424c 62%, #08090b); }
+
+    .phone-screen {
+      position: relative;
+      width: var(--phone-screen-width, 412px);
+      height: var(--phone-screen-height, 915px);
+      overflow: hidden;
+      border-radius: var(--phone-screen-radius, 38px);
+      background: var(--phone-screen-bg, #f6f7f9);
+      box-shadow: inset 0 0 0 1px rgba(255,255,255,.05);
+    }
+
+    .phone-content {
+      position: absolute;
+      inset: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      padding-top: var(--phone-safe-top, 52px);
+      padding-bottom: var(--phone-safe-bottom, 28px);
+      background: var(--phone-screen-bg, #f6f7f9);
+    }
+    .phone-content::-webkit-scrollbar { display: none; }
+
+    .punch-hole {
+      position: absolute;
+      z-index: 20;
+      top: 14px;
+      left: 50%;
+      width: 14px;
+      height: 14px;
+      transform: translateX(-50%);
+      border-radius: 50%;
+      background: radial-gradient(circle at 38% 35%, #283343 0 10%, #090b0f 30%, #000 72%);
+      box-shadow: 0 0 0 1px rgba(255,255,255,.08), inset 0 0 3px #000;
+      pointer-events: none;
+    }
+
+    .status-bar {
+      position: absolute;
+      z-index: 15;
+      inset: 0 0 auto;
+      height: var(--phone-safe-top, 52px);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
+      align-items: start;
+      padding: 14px 19px 0;
+      color: var(--phone-system-fg, #17181a);
+      pointer-events: none;
+    }
+    .status-time {
+      justify-self: start;
+      display: flex;
+      align-items: center;
+      height: 16px;
+      font-size: 14px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: .01em;
+    }
+    .status-cutout-zone { width: 64px; }
+    .status-icons {
+      justify-self: end;
+      display: inline-flex;
+      align-items: center;
+      height: 16px;
+      gap: 5px;
+    }
+    .status-icons svg { display: block; flex: none; fill: currentColor; }
+    .status-icons .wifi { width: 15px; height: 12px; }
+    .status-icons .cellular { width: 14px; height: 12px; }
+    .status-icons .battery { width: 9px; height: 14px; }
+
+    .gesture-indicator {
+      position: absolute;
+      z-index: 20;
+      left: 50%;
+      bottom: 8px;
+      width: 108px;
+      height: 4px;
+      transform: translateX(-50%);
+      border-radius: 99px;
+      background: var(--phone-system-fg, #17181a);
+      opacity: .86;
+      pointer-events: none;
+    }
+
+    /* Presentation scaling: keep the whole handset visible on short viewports. */
+    @media (max-height: 998px) { .phone-frame { zoom: 0.9; } }
+    @media (max-height: 904px) { .phone-frame { zoom: 0.82; } }
+    @media (max-height: 829px) { .phone-frame { zoom: 0.74; } }
+    @media (max-height: 754px) { .phone-frame { zoom: 0.66; } }
+    /* Narrow viewports: the handset chrome collapses and the screen fills the
+       viewport, so the app behaves like a real phone page instead of
+       scrolling sideways. */
+    @media (max-width: 480px) {
+      body { padding: 0; display: block; }
+      .phone-frame { width: 100%; height: 100dvh; padding: 0; border-radius: 0; background: none; box-shadow: none; zoom: 1; }
+      .phone-frame::before, .phone-frame::after, .hardware-button { display: none; }
+      .phone-screen { width: 100%; height: 100%; border-radius: 0; }
+    }
+  </style>
+
+  <!-- Product styles + Material 3 tokens -->
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body>
+  <div class="phone-frame" data-phone-shell data-platform="android">
+    <span class="hardware-button volume" aria-hidden="true"></span>
+    <span class="hardware-button power" aria-hidden="true"></span>
+
+    <section class="phone-screen" data-phone-screen>
+      <main class="phone-content" data-phone-content>
+        <!-- APP CONTENT START: SiPasti prototype -->
+        <div class="app" id="app">
+
+          <!-- ============ Onboarding A1–A4 ============ -->
+          <section class="view view-onboarding" data-view="onboarding" aria-label="Onboarding SiPasti">
+
+            <!-- A1 Kenalan -->
+            <div class="ob-step" data-ob="1">
+              <header class="ob-top">
+                <span class="ob-progress" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i></span>
+                <span class="t-caption text-tertiary ob-step-label">Langkah 1 dari 4</span>
+              </header>
+              <div class="ob-body">
+                <svg class="brand-mark brand-mark--hero ob-graphic" viewBox="0 0 32 32" aria-hidden="true">
+                  <rect width="32" height="32" rx="10" fill="currentColor"/>
+                  <path d="M9.5 16.8l4.2 4.2 8.8-9.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <h1 class="ob-title">Cek dulu cocoknya, baru checkout.</h1>
+                <p class="ob-lead">SiPasti bantu kamu memutuskan sebelum beli. Pakai alasan, bukti, dan alternatif yang masuk budget.</p>
+                <ul class="point-list">
+                  <li class="point">
+                    <span class="point-icon" aria-hidden="true">
+                      <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px"><use href="#i-check-circle"></use></svg>
+                    </span>
+                    <div class="od-field od-fill">
+                      <span class="point-title">Alasan + bukti, bukan tebakan</span>
+                      <span class="point-sub">Dicek dari spek produk dan ulasan pembeli lain.</span>
+                    </div>
+                  </li>
+                  <li class="point">
+                    <span class="point-icon" aria-hidden="true">
+                      <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px"><use href="#i-tag"></use></svg>
+                    </span>
+                    <div class="od-field od-fill">
+                      <span class="point-title">Alternatif sesuai budget</span>
+                      <span class="point-sub">Kalau kurang cocok, ada pilihan lain di harga yang kamu mau.</span>
+                    </div>
+                  </li>
+                  <li class="point">
+                    <span class="point-icon" aria-hidden="true">
+                      <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px"><use href="#i-user"></use></svg>
+                    </span>
+                    <div class="od-field od-fill">
+                      <span class="point-title">Kamu tetap yang memilih</span>
+                      <span class="point-sub">Tidak ada checkout otomatis. Pembayaran tetap di Shopee/Tokopedia.</span>
+                    </div>
+                  </li>
+                </ul>
+              </div>
+              <footer class="ob-foot">
+                <button class="btn btn-primary btn-block" id="ob1Next" type="button">Lanjut</button>
+              </footer>
+            </div>
+
+            <!-- A2 Izin overlay -->
+            <div class="ob-step" data-ob="2" hidden>
+              <header class="ob-top">
+                <button class="icon-btn" id="ob2Back" type="button" aria-label="Kembali">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-back"></use></svg>
+                </button>
+                <span class="ob-progress" aria-hidden="true"><i class="on"></i><i class="on"></i><i></i><i></i></span>
+                <span class="t-caption text-tertiary ob-step-label">Langkah 2 dari 4</span>
+              </header>
+              <div class="ob-body">
+                <div class="ob-illus" aria-hidden="true">
+                  <svg viewBox="0 0 260 160" width="240" height="148" role="img" aria-label="Ilustrasi tombol SiPasti mengambang di halaman produk">
+                    <rect x="46" y="10" width="168" height="140" rx="20" fill="#FFFFFF" stroke="#BFD8D2" stroke-width="2"/>
+                    <rect x="64" y="28" width="84" height="72" rx="12" fill="#E7F0EE"/>
+                    <rect x="64" y="110" width="110" height="10" rx="5" fill="#D5E4E0"/>
+                    <rect x="64" y="126" width="70" height="10" rx="5" fill="#E3EEEC"/>
+                    <circle cx="196" cy="96" r="34" fill="none" stroke="#0E7C6B" stroke-opacity=".22" stroke-width="2"/>
+                    <circle cx="196" cy="96" r="26" fill="#0E7C6B"/>
+                    <path d="M185 96.5l7.4 7.4L206 88" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                </div>
+                <h1 class="ob-title">Biar tombol SiPasti muncul di halaman Shopee</h1>
+                <p class="ob-lead">Aktifkan izin <strong>“Tampil di atas aplikasi lain”</strong> supaya tombol mengambang SiPasti bisa muncul saat kamu buka Shopee atau Tokopedia.</p>
+              </div>
+              <footer class="ob-foot">
+                <p class="ob-note" id="ob2Note" role="status" hidden>Izin overlay aktif (simulasi demo).</p>
+                <button class="btn btn-primary btn-block" id="ob2Activate" type="button">Aktifkan izin</button>
+                <button class="link-btn" id="ob2Later" type="button">Nanti saja</button>
+              </footer>
+            </div>
+
+            <!-- A3 Izin baca layar -->
+            <div class="ob-step" data-ob="3" hidden>
+              <header class="ob-top">
+                <button class="icon-btn" id="ob3Back" type="button" aria-label="Kembali">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-back"></use></svg>
+                </button>
+                <span class="ob-progress" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i></i></span>
+                <span class="t-caption text-tertiary ob-step-label">Langkah 3 dari 4</span>
+              </header>
+              <div class="ob-body">
+                <div class="ob-icon-tile" aria-hidden="true">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:44px"><use href="#i-eye"></use></svg>
+                </div>
+                <h1 class="ob-title">Izin baca layar</h1>
+                <p class="ob-lead">Kami hanya membaca judul, harga, dan info produk yang sedang kamu buka. Tidak menyimpan layar dan tidak menekan tombol.</p>
+                <button class="help-toggle" id="ob3HelpToggle" type="button" aria-expanded="false" aria-controls="ob3Help">
+                  <span>Bantuan: pengaturan terbatas (Android 13+)</span>
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-chev-down"></use></svg>
+                </button>
+                <p class="help-body" id="ob3Help" hidden>Kalau tombol izin tidak bisa ditekan, buka Setelan → Aplikasi → SiPasti → menu tiga titik → Izinkan pengaturan terbatas, lalu coba lagi.</p>
+              </div>
+              <footer class="ob-foot">
+                <p class="ob-note" id="ob3Note" role="status" hidden>Izin baca layar aktif (simulasi demo).</p>
+                <button class="btn btn-primary btn-block" id="ob3Activate" type="button">Aktifkan</button>
+                <button class="link-btn" id="ob3Later" type="button">Nanti saja</button>
+              </footer>
+            </div>
+
+            <!-- A4 Selesai -->
+            <div class="ob-step" data-ob="4" hidden>
+              <header class="ob-top">
+                <button class="icon-btn" id="ob4Back" type="button" aria-label="Kembali">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-back"></use></svg>
+                </button>
+                <span class="ob-progress" aria-hidden="true"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i></span>
+                <span class="t-caption text-tertiary ob-step-label">Langkah 4 dari 4</span>
+              </header>
+              <div class="ob-body">
+                <div class="ob-icon-tile ob-icon-tile--success" aria-hidden="true">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:44px"><use href="#i-check"></use></svg>
+                </div>
+                <h1 class="ob-title">Semua siap.</h1>
+                <p class="ob-lead">Buka Shopee/Tokopedia, lalu ketuk tombol SiPasti di halaman produk.</p>
+                <div class="perm-summary">
+                  <div class="perm-summary-row" data-summary="overlay" data-ok="false">
+                    <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-overlay"></use></svg>
+                    <span class="od-fill">Tampil di atas app lain</span>
+                    <span class="perm-summary-val">Belum aktif</span>
+                  </div>
+                  <div class="perm-summary-row" data-summary="screen" data-ok="false">
+                    <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-eye"></use></svg>
+                    <span class="od-fill">Baca layar produk</span>
+                    <span class="perm-summary-val">Belum aktif</span>
+                  </div>
+                </div>
+                <p class="ob-skip-note" id="ob4SkipNote" hidden>Kamu bisa mengaktifkan izin nanti lewat Beranda atau Pengaturan.</p>
+              </div>
+              <footer class="ob-foot">
+                <button class="btn btn-primary btn-block" id="ob4Start" type="button">Mulai</button>
+              </footer>
+            </div>
+          </section>
+
+          <!-- ============ Beranda (B) ============ -->
+          <section class="view view-home" data-view="home" hidden aria-label="Beranda SiPasti">
+            <header class="home-head">
+              <div class="brand-row">
+                <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+                  <rect width="32" height="32" rx="10" fill="currentColor"/>
+                  <path d="M9.5 16.8l4.2 4.2 8.8-9.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+                <span class="wordmark">SiPasti</span>
+              </div>
+              <button class="icon-btn" id="homeSettings" type="button" aria-label="Pengaturan">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-gear"></use></svg>
+              </button>
+            </header>
+
+            <section class="presence" id="presence" data-state="off" aria-labelledby="presenceTitle">
+              <div class="presence__head">
+                <span class="presence__bubble" aria-hidden="true">
+                  <svg viewBox="0 0 32 32"><path d="M8 16.8l4.8 4.8 11-11.6" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                </span>
+                <div class="od-field od-fill">
+                  <h2 class="presence__title" id="presenceTitle">Bubble belum aktif</h2>
+                  <p class="presence__sub" id="presenceSub">Aktifkan izin dulu supaya tombol SiPasti bisa muncul di halaman Shopee atau Tokopedia.</p>
+                </div>
+              </div>
+              <button class="presence__fix" id="homeFixPerm" type="button">Aktifkan izin</button>
+            </section>
+
+            <div class="home-actions">
+              <button class="btn btn-primary btn-block btn-hero" id="homePaste" type="button">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-link"></use></svg>
+                <span>Tempel link produk</span>
+              </button>
+              <button class="demo-row" id="homeTry" type="button">
+                <span class="demo-row__icon" aria-hidden="true">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px"><use href="#i-overlay"></use></svg>
+                </span>
+                <span class="od-field od-fill">
+                  <span class="demo-row__title">Coba di halaman produk simulasi</span>
+                  <span class="demo-row__sub">Bubble SiPasti muncul di atas halaman Shopee.</span>
+                </span>
+                <svg class="od-icon demo-row__chev" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-chev-right"></use></svg>
+              </button>
+            </div>
+
+            <p class="demo-note home-note">Versi demo. Produk, harga, dan ulasan adalah simulasi.</p>
+          </section>
+
+          <!-- ============ Pengaturan ============ -->
+          <section class="view view-settings" data-view="settings" hidden aria-label="Pengaturan SiPasti">
+            <header class="top-bar">
+              <button class="icon-btn" id="settingsBack" type="button" aria-label="Kembali ke Beranda">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-back"></use></svg>
+              </button>
+              <h1 class="t-title">Pengaturan</h1>
+              <span class="od-spacer" aria-hidden="true"></span>
+            </header>
+            <div class="view-pad">
+              <section class="card" aria-labelledby="setPermTitle">
+                <h2 class="t-label" id="setPermTitle">Izin</h2>
+                <div class="setting-row">
+                  <div class="od-field od-fill">
+                    <span class="setting-name">Tampil di atas app lain</span>
+                    <span class="setting-state" id="setOverlayState">Belum aktif</span>
+                  </div>
+                  <button class="switch-hit" id="swOverlay" type="button" role="switch" aria-checked="false" aria-label="Izin tampil di atas app lain">
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <div class="setting-row">
+                  <div class="od-field od-fill">
+                    <span class="setting-name">Baca layar produk</span>
+                    <span class="setting-state" id="setScreenState">Belum aktif</span>
+                  </div>
+                  <button class="switch-hit" id="swScreen" type="button" role="switch" aria-checked="false" aria-label="Izin baca layar produk">
+                    <span class="switch-track" aria-hidden="true"></span>
+                  </button>
+                </div>
+              </section>
+
+              <section class="card" aria-labelledby="setHelpTitle">
+                <h2 class="t-label" id="setHelpTitle">Bantuan</h2>
+                <button class="help-toggle" id="settingsHelpToggle" type="button" aria-expanded="false" aria-controls="settingsHelp">
+                  <span>Pengaturan terbatas (Android 13+)</span>
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-chev-down"></use></svg>
+                </button>
+                <p class="help-body" id="settingsHelp" hidden>Kalau tombol izin tidak bisa ditekan, buka Setelan → Aplikasi → SiPasti → menu tiga titik → Izinkan pengaturan terbatas, lalu coba lagi.</p>
+                <p class="t-caption text-tertiary">SiPasti hanya membaca judul, harga, dan info produk yang sedang dibuka. Tidak menyimpan layar dan tidak menekan tombol.</p>
+              </section>
+
+              <section class="card" aria-labelledby="setAboutTitle">
+                <h2 class="t-label" id="setAboutTitle">Tentang</h2>
+                <ul class="about-list">
+                  <li><strong>SiPasti</strong> · versi demo 0.1</li>
+                  <li>Demo-only, dipasang lewat APK. Tidak ada login, checkout, atau pembayaran di dalam app.</li>
+                  <li>Data produk, harga, dan ulasan adalah simulasi demo.</li>
+                </ul>
+              </section>
+            </div>
+          </section>
+
+          <!-- ============ Halaman produk simulasi + bubble (C) ============ -->
+          <section class="view view-market" data-view="marketplace" hidden aria-label="Simulasi halaman produk Shopee">
+            <header class="market-top">
+              <button class="icon-btn" id="marketBack" type="button" aria-label="Kembali ke Beranda">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-back"></use></svg>
+              </button>
+              <div class="market-search" aria-hidden="true">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px"><use href="#i-search"></use></svg>
+                <span class="od-truncate">charger gan 65w</span>
+              </div>
+              <span class="market-top__util" aria-hidden="true">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px"><use href="#i-share"></use></svg>
+              </span>
+              <span class="market-top__util" aria-hidden="true">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px"><use href="#i-cart"></use></svg>
+              </span>
+            </header>
+
+            <div class="market-hero">
+              <img src="assets/img/charger-65w.svg" width="960" height="960" alt="Ilustrasi charger GaN 65W tiga port" />
+              <span class="market-badge">Diskon 24%</span>
+            </div>
+
+            <div class="market-info">
+              <h1 class="market-title">Charger GaN 65W 3 Port Fast Charging, Putih</h1>
+              <div class="market-price-row">
+                <span class="market-price od-nowrap">Rp189.000</span>
+                <span class="market-price-old od-nowrap">Rp249.000</span>
+              </div>
+              <div class="market-meta">
+                <span>★ 4,8</span>
+                <span>128 ulasan</span>
+                <span>Terjual 1,2rb</span>
+              </div>
+              <span class="market-tag">Simulasi demo</span>
+            </div>
+
+            <section class="market-section" aria-label="Detail produk simulasi">
+              <h2>Spesifikasi</h2>
+              <p>2× USB-C, 1× USB-A · 65W saat 1 port, 45W saat 2 port atau lebih · PD 3.0, QC 4+ · 5,2 × 5,2 × 3 cm.</p>
+            </section>
+
+            <section class="market-section" aria-label="Ulasan simulasi">
+              <h2>Ulasan pembeli</h2>
+              <div class="market-review">
+                <p>“Kalau laptop sama HP bareng, ngecas jadi agak lambat.”</p>
+                <span>Pembeli · ★ 4 · 3 hari lalu</span>
+              </div>
+              <div class="market-review">
+                <p>“65W-nya beneran cuma saat sendiri.”</p>
+                <span>Pembeli · ★ 3 · 1 minggu lalu</span>
+              </div>
+            </section>
+          </section>
+
+        </div>
+        <!-- APP CONTENT END -->
+      </main>
+
+      <!-- Marketplace bottom bar (belongs to the simulated Shopee page, sits below the bubble) -->
+      <div class="market-bottom" id="marketBottom" hidden aria-hidden="true">
+        <span class="market-util">
+          <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px"><use href="#i-bubble"></use></svg>
+          <span>Chat</span>
+        </span>
+        <span class="market-util">
+          <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px"><use href="#i-cart"></use></svg>
+          <span>Keranjang</span>
+        </span>
+        <span class="market-buy">Beli Sekarang</span>
+      </div>
+
+      <!-- SiPasti floating bubble overlay -->
+      <button class="bubble" id="bubble" type="button" aria-label="Buka SiPasti" hidden>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path d="M8 16.8l4.8 4.8 11-11.6" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </button>
+
+      <!-- Overlay layer: scrim + bottom sheets -->
+      <div class="layer" id="layer" hidden>
+        <div class="scrim" id="scrim" aria-hidden="true"></div>
+
+        <!-- Link sheet -->
+        <section class="sheet sheet--link" id="linkSheet" role="dialog" aria-modal="true" aria-labelledby="linkTitle" hidden>
+          <div class="sheet-grip" aria-hidden="true"></div>
+          <header class="sheet-head">
+            <h2 class="t-title" id="linkTitle">Tempel link produk</h2>
+            <button class="icon-btn" type="button" data-close-sheet aria-label="Tutup">
+              <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-close"></use></svg>
+            </button>
+          </header>
+          <div class="sheet-scroll">
+            <div class="od-field">
+              <label class="t-label" for="linkInput">Link produk</label>
+              <input class="text-field" id="linkInput" type="url" inputmode="url" autocomplete="off" placeholder="https://shopee.co.id/..." aria-describedby="linkHelp linkError" />
+              <p class="t-caption text-tertiary" id="linkHelp">Tempel link dari Shopee atau Tokopedia. Untuk demo, pakai salah satu contoh di bawah.</p>
+              <p class="field-error" id="linkError" role="alert" hidden>
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px" aria-hidden="true"><use href="#i-alert-circle"></use></svg>
+                <span id="linkErrorText">Link belum dikenali.</span>
+              </p>
+            </div>
+            <div class="link-demo">
+              <button class="link-demo-btn" type="button" data-demo-link="shopee">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px" aria-hidden="true"><use href="#i-link"></use></svg>
+                <span>Contoh: produk lengkap (simulasi demo)</span>
+              </button>
+              <button class="link-demo-btn" type="button" data-demo-link="tokopedia">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px" aria-hidden="true"><use href="#i-link"></use></svg>
+                <span>Contoh: produk tanpa ulasan (simulasi demo)</span>
+              </button>
+            </div>
+          </div>
+          <footer class="sheet-foot">
+            <button class="btn btn-primary btn-block" id="linkSubmit" type="button">Cek produk</button>
+            <button class="btn btn-text btn-block" data-close-sheet type="button">Batal</button>
+          </footer>
+        </section>
+
+        <!-- Check sheet: D1–D5 + done -->
+        <section class="sheet" id="checkSheet" role="dialog" aria-modal="true" aria-labelledby="checkTitle" hidden>
+          <div class="sheet-grip" aria-hidden="true"></div>
+          <header class="sheet-head">
+            <svg class="brand-mark brand-mark--sm" viewBox="0 0 32 32" aria-hidden="true">
+              <rect width="32" height="32" rx="10" fill="currentColor"/>
+              <path d="M9.5 16.8l4.2 4.2 8.8-9.5" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+            <h2 class="t-title" id="checkTitle">SiPasti</h2>
+            <button class="icon-btn" type="button" data-close-sheet aria-label="Tutup">
+              <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-close"></use></svg>
+            </button>
+          </header>
+
+          <!-- D1 Produk siap + input -->
+          <div class="sheet-step" data-step="d1" tabindex="-1" hidden>
+            <div class="sheet-scroll">
+              <div class="product-card">
+                <span class="product-thumb">
+                  <img id="d1ProductImg" src="assets/img/charger-65w.svg" width="960" height="960" alt="Ilustrasi Charger GaN 65W 3 Port" />
+                </span>
+                <div class="product-info">
+                  <span class="product-name od-clamp-2" id="d1ProductName">Charger GaN 65W 3 Port Fast Charging</span>
+                  <span class="product-meta">
+                    <span class="product-price od-nowrap" id="d1ProductPrice">Rp189.000</span>
+                    <span class="product-source" id="d1ProductSource">Shopee</span>
+                  </span>
+                </div>
+              </div>
+              <div class="msg msg-agent"><p>Mau cek cocok buat apa? Ceritain kondisi atau barang kamu, atau kirim foto.</p></div>
+              <div class="msg msg-agent" id="d1Extra" hidden><p>Boleh kirim foto label atau tulis info produknya? Aku cek lagi setelah itu.</p></div>
+              <button class="chip chip--action assist-chip" id="d1Example" type="button">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px" aria-hidden="true"><use href="#i-bubble"></use></svg>
+                <span>Contoh: charger buat laptop &amp; HP, budget 350rb</span>
+              </button>
+            </div>
+            <footer class="sheet-foot">
+              <div class="attach-row" id="d1AttachRow" hidden>
+                <span class="file-chip">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px" aria-hidden="true"><use href="#i-photo"></use></svg>
+                  <span>foto-label.jpg</span>
+                  <button type="button" data-remove-attach="d1" aria-label="Hapus lampiran foto">
+                    <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-close"></use></svg>
+                  </button>
+                </span>
+              </div>
+              <div class="composer">
+                <button class="icon-btn" id="d1PhotoBtn" type="button" aria-label="Lampirkan foto">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-photo"></use></svg>
+                </button>
+                <label class="sr-only" for="d1Input">Tulis pertanyaan atau kondisi kamu</label>
+                <textarea class="composer-input" id="d1Input" rows="1" placeholder="Tulis pertanyaan atau kondisi kamu…"></textarea>
+                <button class="send-btn" id="d1Send" type="button" aria-label="Kirim" disabled>
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px" aria-hidden="true"><use href="#i-send"></use></svg>
+                </button>
+              </div>
+            </footer>
+          </div>
+
+          <!-- D2 Klarifikasi -->
+          <div class="sheet-step" data-step="d2" tabindex="-1" hidden>
+            <div class="sheet-scroll" id="d2Scroll">
+              <div class="msg msg-user" id="d2UserMsg"><p id="d2UserText"></p></div>
+              <div class="chips" id="d2Chips" aria-label="Konteks yang dipahami"></div>
+              <div class="msg msg-agent"><p>Boleh tahu tipe laptop dan HP kamu? Foto label di bawah laptop juga boleh.</p></div>
+              <div class="quick-replies" id="d2Quick" aria-label="Balasan cepat">
+                <button class="chip chip--action" type="button" data-quick="text">Lenovo IdeaPad 3, HP Samsung A54</button>
+                <button class="chip chip--action" type="button" data-quick="photo">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px" aria-hidden="true"><use href="#i-photo"></use></svg>
+                  <span>Kirim foto label laptop</span>
+                </button>
+              </div>
+              <div class="d2-more" id="d2More"></div>
+            </div>
+            <footer class="sheet-foot">
+              <div class="attach-row" id="d2AttachRow" hidden>
+                <span class="file-chip">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:18px" aria-hidden="true"><use href="#i-photo"></use></svg>
+                  <span>foto-label.jpg</span>
+                  <button type="button" data-remove-attach="d2" aria-label="Hapus lampiran foto">
+                    <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-close"></use></svg>
+                  </button>
+                </span>
+              </div>
+              <div class="composer">
+                <button class="icon-btn" id="d2PhotoBtn" type="button" aria-label="Lampirkan foto">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-photo"></use></svg>
+                </button>
+                <label class="sr-only" for="d2Input">Tulis jawaban kamu</label>
+                <textarea class="composer-input" id="d2Input" rows="1" placeholder="Ketik jawabanmu…"></textarea>
+                <button class="send-btn" id="d2Send" type="button" aria-label="Kirim" disabled>
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px" aria-hidden="true"><use href="#i-send"></use></svg>
+                </button>
+              </div>
+            </footer>
+          </div>
+
+          <!-- D3 Riset mandiri (work log) -->
+          <div class="sheet-step" data-step="d3" tabindex="-1" hidden>
+            <div class="sheet-scroll">
+              <div class="d3-head">
+                <div class="od-field od-fill">
+                  <h3 class="d3-title" id="d3Title">SiPasti sedang mengecek</h3>
+                  <span class="d3-summary" id="d3Summary">4 langkah · 3 sumber</span>
+                </div>
+                <button class="btn btn-text btn-sm" id="d3Toggle" type="button" aria-expanded="true">Lipat</button>
+              </div>
+              <ol class="worklog" id="worklog">
+                <li class="work-item" data-work="0">
+                  <span class="work-ind" aria-hidden="true"><span class="work-dot"></span></span>
+                  <span class="od-field od-fill">
+                    <span class="work-title">Mengenali produk &amp; model</span>
+                    <span class="work-sub">Charger GaN 65W 3 Port · dari judul dan spek produk</span>
+                  </span>
+                </li>
+                <li class="work-item" data-work="1">
+                  <span class="work-ind" aria-hidden="true"><span class="work-dot"></span></span>
+                  <span class="od-field od-fill">
+                    <span class="work-title">Membaca spesifikasi</span>
+                    <span class="work-sub">4 spek dicek · 65W (1 port), 45W (2 port atau lebih)</span>
+                  </span>
+                </li>
+                <li class="work-item" data-work="2">
+                  <span class="work-ind" aria-hidden="true"><span class="work-dot"></span></span>
+                  <span class="od-field od-fill">
+                    <span class="work-title">Membaca ulasan</span>
+                    <span class="work-sub">128 ulasan · 6 di antaranya menyebut daya turun saat 2 perangkat</span>
+                  </span>
+                </li>
+                <li class="work-item" data-work="3">
+                  <span class="work-ind" aria-hidden="true"><span class="work-dot"></span></span>
+                  <span class="od-field od-fill">
+                    <span class="work-title">Mencari alternatif ≤ Rp350rb</span>
+                    <span class="work-sub">2 kandidat dalam budget</span>
+                  </span>
+                </li>
+              </ol>
+              <p class="source-note" id="d3Source">Sumber: spek halaman produk, 128 ulasan, dan 2 halaman produk pembanding (simulasi demo).</p>
+            </div>
+            <footer class="sheet-foot" id="d3Foot" hidden>
+              <button class="btn btn-primary btn-block" id="d3ResultBtn" type="button">Lihat hasil</button>
+            </footer>
+          </div>
+
+          <!-- D4 Hasil -->
+          <div class="sheet-step" data-step="d4" tabindex="-1" hidden>
+            <div class="sheet-scroll">
+              <div class="chips" id="d4Chips" aria-label="Konteks yang dipahami"></div>
+              <article class="verdict-card" data-tone="warning" aria-labelledby="verdictTitle">
+                <div class="verdict-head">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-warn"></use></svg>
+                  <h3 class="t-verdict" id="verdictTitle">Cocok, tapi ada keterbatasan</h3>
+                </div>
+                <p class="verdict-body">Charger ini memberi 65W saat dipakai sendirian, tapi turun ke 45W saat laptop &amp; HP ikut dicolok bersamaan. Laptop berpotensi tetap berkurang baterainya saat kerja berat.</p>
+                <p class="verdict-note">
+                  <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:16px" aria-hidden="true"><use href="#i-info"></use></svg>
+                  <span>Asumsi: laptop diisi sambil dipakai kerja ringan.</span>
+                </p>
+              </article>
+
+              <button class="evidence-row" id="openEvidence" type="button" aria-haspopup="dialog">
+                <svg class="od-icon ev-icon" viewBox="0 0 24 24" style="--od-icon-size:22px" aria-hidden="true"><use href="#i-ledger"></use></svg>
+                <span class="od-fill">Dicek dari 4 spek &amp; 128 ulasan <span class="od-nowrap">(simulasi demo)</span></span>
+                <svg class="od-icon chev" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-chev-right"></use></svg>
+              </button>
+
+              <h3 class="t-title section-title">Alternatif yang lebih cocok</h3>
+              <div class="alt-list" id="altList" role="radiogroup" aria-label="Alternatif produk">
+                <button class="alt-card" type="button" role="radio" aria-checked="false" data-name="UGREEN Nexode 100W 2C1A" data-price="Rp345.000">
+                  <span class="alt-radio" aria-hidden="true"></span>
+                  <span class="alt-body">
+                    <span class="alt-name">UGREEN Nexode 100W 2C1A</span>
+                    <span class="alt-price od-nowrap">Rp345.000</span>
+                    <span class="alt-reason">Stabil 65W + 30W saat laptop &amp; HP dicolok bersamaan.</span>
+                    <span class="alt-source">Pilihan utama · di Shopee</span>
+                  </span>
+                </button>
+                <button class="alt-card" type="button" role="radio" aria-checked="false" data-name="Charger GaN 100W 2C1A" data-price="Rp319.000">
+                  <span class="alt-radio" aria-hidden="true"></span>
+                  <span class="alt-body">
+                    <span class="alt-name">Charger GaN 100W 2C1A</span>
+                    <span class="alt-price od-nowrap">Rp319.000</span>
+                    <span class="alt-reason">Daya 100W total dengan harga lebih murah.</span>
+                    <span class="alt-source">Data simulasi demo</span>
+                  </span>
+                </button>
+              </div>
+
+              <div class="followup">
+                <div class="thread" id="d4Thread" aria-live="polite"></div>
+                <label class="sr-only" for="d4Input">Tanya lagi soal produk ini</label>
+                <div class="composer composer--follow">
+                  <input class="composer-input" id="d4Input" type="text" placeholder="Tanya lagi soal charger ini…" />
+                  <button class="send-btn" id="d4Send" type="button" aria-label="Kirim pertanyaan" disabled>
+                    <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:22px" aria-hidden="true"><use href="#i-send"></use></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+            <footer class="sheet-foot">
+              <button class="btn btn-primary btn-block" id="openShopeeBtn" type="button" disabled>Pilih &amp; buka di Shopee</button>
+              <p class="foot-note" id="d4FootNote">Pilih satu alternatif dulu untuk membukanya di Shopee.</p>
+            </footer>
+          </div>
+
+          <!-- D5 Data kurang / error -->
+          <div class="sheet-step" data-step="d5" tabindex="-1" hidden>
+            <div class="sheet-scroll">
+              <div class="state-icon" data-tone="neutral" aria-hidden="true">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:36px"><use href="#i-help"></use></svg>
+              </div>
+              <h3 class="t-verdict">Data produk belum cukup</h3>
+              <p class="d5-lead">Review belum bisa dibaca untuk produk ini, dan spek baru terbaca sebagian. SiPasti belum bisa kasih verdict yang jujur tanpa itu.</p>
+              <ul class="d5-status">
+                <li>
+                  <svg class="od-icon d5-ok" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-check-circle"></use></svg>
+                  <span>Sudah ada: nama produk, harga, dan sumber link.</span>
+                </li>
+                <li>
+                  <svg class="od-icon d5-miss" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-dash"></use></svg>
+                  <span>Belum ada: ulasan pembeli dan 2 dari 4 spek.</span>
+                </li>
+              </ul>
+              <div class="retry-note" id="d5RetryNote" role="status" hidden>
+                <span class="work-spin" aria-hidden="true"></span>
+                <span>Mencoba lagi membaca ulasan…</span>
+              </div>
+              <p class="demo-note">Data simulasi demo.</p>
+            </div>
+            <footer class="sheet-foot">
+              <button class="btn btn-primary btn-block" id="d5InfoBtn" type="button">Kirim foto / ketik info</button>
+              <div class="d5-actions">
+                <button class="btn btn-outline" id="d5PasteBtn" type="button">Tempel link lain</button>
+                <button class="btn btn-text" id="d5RetryBtn" type="button">Coba lagi</button>
+              </div>
+            </footer>
+          </div>
+
+          <!-- Done: approval selesai -->
+          <div class="sheet-step" data-step="done" tabindex="-1" hidden>
+            <div class="sheet-scroll done-wrap">
+              <div class="state-icon" data-tone="success" aria-hidden="true">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:38px"><use href="#i-check"></use></svg>
+              </div>
+              <h3 class="t-verdict">Siap dibuka di Shopee</h3>
+              <p class="t-body text-secondary">Kamu memilih produk ini. SiPasti akan membuka halamannya di Shopee. Pembayaran tetap di Shopee.</p>
+              <div class="card selected-summary">
+                <span class="alt-name" id="doneName">UGREEN Nexode 100W 2C1A</span>
+                <span class="alt-price od-nowrap" id="donePrice">Rp345.000</span>
+              </div>
+              <p class="t-caption text-tertiary">Di app asli, tombol di bawah membuka halaman produk di Shopee. Ini simulasi demo.</p>
+            </div>
+            <footer class="sheet-foot">
+              <button class="btn btn-primary btn-block" id="doneOpenBtn" type="button">
+                <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:20px" aria-hidden="true"><use href="#i-external"></use></svg>
+                <span>Buka halaman Shopee</span>
+              </button>
+              <button class="btn btn-text btn-block" id="doneFinishBtn" type="button">Selesai</button>
+            </footer>
+          </div>
+        </section>
+
+        <!-- E Bukti & asumsi (sub-sheet) -->
+        <section class="sheet sheet--evidence" id="evidenceSheet" role="dialog" aria-modal="true" aria-labelledby="evidenceTitle" hidden>
+          <div class="sheet-grip" aria-hidden="true"></div>
+          <header class="sheet-head">
+            <button class="icon-btn" id="evidenceBack" type="button" aria-label="Kembali ke hasil">
+              <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-back"></use></svg>
+            </button>
+            <h2 class="t-title" id="evidenceTitle">Bukti &amp; asumsi</h2>
+            <button class="icon-btn" type="button" data-close-sheet aria-label="Tutup">
+              <svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:24px" aria-hidden="true"><use href="#i-close"></use></svg>
+            </button>
+          </header>
+          <div class="sheet-scroll">
+            <section class="evidence-group" aria-labelledby="evSpecTitle">
+              <h3 class="t-label" id="evSpecTitle">Spesifikasi yang dicek</h3>
+              <ul class="spec-list">
+                <li>
+                  <span class="spec-k">Daya total</span>
+                  <span class="spec-v">65W saat 1 port · 45W saat 2 port atau lebih</span>
+                </li>
+                <li>
+                  <span class="spec-k">Port</span>
+                  <span class="spec-v">2× USB-C, 1× USB-A</span>
+                </li>
+                <li>
+                  <span class="spec-k">Protokol</span>
+                  <span class="spec-v">PD 3.0, QC 4+</span>
+                </li>
+                <li>
+                  <span class="spec-k">Ukuran</span>
+                  <span class="spec-v">5,2 × 5,2 × 3 cm</span>
+                </li>
+              </ul>
+              <p class="t-caption text-tertiary">Sumber: spek halaman produk Shopee (simulasi demo).</p>
+            </section>
+
+            <section class="evidence-group" aria-labelledby="evReviewTitle">
+              <h3 class="t-label" id="evReviewTitle">Kutipan ulasan</h3>
+              <blockquote class="quote">
+                <p>“Kalau laptop sama HP bareng, ngecas jadi agak lambat.”</p>
+                <footer>Pembeli · ★ 4 · 128 ulasan dibaca</footer>
+              </blockquote>
+              <blockquote class="quote">
+                <p>“65W-nya beneran cuma saat sendiri.”</p>
+                <footer>Pembeli · ★ 3 · 6 ulasan menyebut daya turun</footer>
+              </blockquote>
+              <p class="t-caption text-tertiary">Sumber: 128 ulasan pembeli di halaman produk (simulasi demo).</p>
+            </section>
+
+            <section class="evidence-group" aria-labelledby="evAssumeTitle">
+              <h3 class="t-label" id="evAssumeTitle">Asumsi</h3>
+              <ul class="assume-list">
+                <li>Laptop diisi sambil dipakai kerja ringan.</li>
+                <li>HP Samsung diisi dari 20% sambil standby.</li>
+                <li>Budget maksimal Rp350.000.</li>
+              </ul>
+              <p class="t-caption text-tertiary">Asumsi dipakai kalau info itu belum kamu sebutkan.</p>
+            </section>
+
+            <p class="demo-note">Semua data di sini adalah simulasi demo.</p>
+          </div>
+        </section>
+      </div>
+
+      <div class="snackbar" id="snackbar" role="status" aria-live="polite" hidden></div>
+
+      <!-- Icon sprite (original rounded-stroke glyphs, 24px grid) -->
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+        <defs>
+          <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+          <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-check-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M8 12.3l2.7 2.7 5.5-5.7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M15.8 15.8L20 20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+          <symbol id="i-share" viewBox="0 0 24 24"><path d="M12 4v11M8 8l4-4 4 4M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-cart" viewBox="0 0 24 24"><path d="M4 5h2l2.2 10.2a1.5 1.5 0 0 0 1.5 1.2h7.8a1.5 1.5 0 0 0 1.46-1.16L20.5 8H7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="10.2" cy="19.6" r="1.3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="17.2" cy="19.6" r="1.3" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+          <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 12h2M10 12h10M4 17h10M18 17h2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="8" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="16" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+          <symbol id="i-photo" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><circle cx="8.5" cy="10" r="1.6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M4 17l4.5-4.5 3.5 3.5 3-3L20 17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V6M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-chev-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-chev-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 11v5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="8" r="1" fill="currentColor"/></symbol>
+          <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4.2l8.6 15.2H3.4L12 4.2z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M12 10v4.2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1" fill="currentColor"/></symbol>
+          <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20 12.5l-7.5 7.5a2 2 0 0 1-2.8 0L4 14.3V4h10.3l5.7 5.7a2 2 0 0 1 0 2.8z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="8.5" cy="8.5" r="1.2" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+          <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M5 20c.8-3.6 3.5-5.3 7-5.3s6.2 1.7 7 5.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+          <symbol id="i-overlay" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.9"/><rect x="11.5" y="9.5" width="6.5" height="5.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+          <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12s3.4-5.8 9.2-5.8 9.2 5.8 9.2 5.8-3.4 5.8-9.2 5.8S2.8 12 2.8 12z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.8" fill="none" stroke="currentColor" stroke-width="1.9"/></symbol>
+          <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8.5 8.5M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+          <symbol id="i-ledger" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M9 8.5h6M9 12h6M9 15.5h4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+          <symbol id="i-dash" viewBox="0 0 24 24"><path d="M6 12h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+          <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="16.6" r="1" fill="currentColor"/></symbol>
+          <symbol id="i-bubble" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-8l-4.5 3.5V17H6a2 2 0 0 1-2-2V6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></symbol>
+          <symbol id="i-link" viewBox="0 0 24 24"><path d="M10.5 13.5a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.3 1.3M13.5 10.5a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.3-1.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+          <symbol id="i-alert-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 7.5v5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="12" cy="16.5" r="1" fill="currentColor"/></symbol>
+        </defs>
+      </svg>
+
+      <div class="status-bar" aria-hidden="true">
+        <span class="status-time">9:41</span>
+        <span class="status-cutout-zone"></span>
+        <span class="status-icons">
+          <svg class="wifi" viewBox="0 0 16 12"><path d="M8 11.4 6.55 9.95a2.05 2.05 0 0 1 2.9 0L8 11.4Zm3.58-3.55-1.16 1.16a3.43 3.43 0 0 0-4.84 0L4.42 7.85a5.08 5.08 0 0 1 7.16 0Zm3-2.95-1.16 1.16a7.67 7.67 0 0 0-10.84 0L1.42 4.9a9.31 9.31 0 0 1 13.16 0Z"/></svg>
+          <svg class="cellular" viewBox="0 0 14 12"><path d="M1 11h2V8.5H1V11Zm3.35 0h2V6H4.35v5Zm3.35 0h2V3.5h-2V11Zm3.35 0h2V1h-2v10Z"/></svg>
+          <svg class="battery" viewBox="0 0 9 14"><path d="M3 0h3v1H3V0ZM2 1.5h5a1.25 1.25 0 0 1 1.25 1.25v9.75A1.5 1.5 0 0 1 6.75 14h-4.5a1.5 1.5 0 0 1-1.5-1.5V2.75A1.25 1.25 0 0 1 2 1.5Z"/></svg>
+        </span>
+      </div>
+      <div class="punch-hole" aria-hidden="true"></div>
+      <div class="gesture-indicator" aria-hidden="true"></div>
+    </section>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>
