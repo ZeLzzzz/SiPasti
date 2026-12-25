@@ -40,6 +40,10 @@
     'Membaca ulasan',
     'Mencari alternatif ≤ Rp350rb'
   ];
+  const QUICK_REPLIES = [
+    { text: 'Ada yang lebih murah?', icon: 'i-tag' },
+    { text: 'Aman buat kerja berat?', icon: 'i-help' }
+  ];
 
   const state = {
     view: 'onboarding',
@@ -259,6 +263,7 @@
     chatInput.value = '';
     chatInput.style.height = '44px';
     chatAttachRow.hidden = true;
+    hideQuickReplies();
     chatThread.innerHTML = '';
     chatSub.textContent = productSub();
     if (step === 'new') renderChatBlank();
@@ -297,7 +302,7 @@
     const avatar = document.createElement('span');
     avatar.className = 'msg-avatar';
     avatar.setAttribute('aria-hidden', 'true');
-    avatar.innerHTML = '<svg viewBox="0 0 1280 1280"><g transform="translate(18 -25)"><path fill="#0E7C6B" fill-rule="evenodd" d="M378 401C378 267 485 160 623 160C761 160 868 267 868 401H880C981 401 1050 473 1060 585L1088 858C1101 992 1023 1076 887 1076H430C409 1076 397 1080 379 1091L258 1165C233 1180 209 1161 219 1133L247 1050C178 1016 147 955 156 858L184 585C194 473 263 401 364 401ZM473 401H773C773 315 709 249 623 249C537 249 473 315 473 401Z"/><path fill="#FFFFFF" d="M355 796C302 722 409 644 469 721C499 760 540 796 561 796C595 796 719 636 822 548C891 488 978 585 906 643C789 741 688 880 611 920C526 964 418 883 355 796Z"/></g></svg>';
+    avatar.innerHTML = '<svg viewBox="0 0 1280 1280"><g transform="translate(18 -25)"><path fill="currentColor" fill-rule="evenodd" d="M378 401C378 267 485 160 623 160C761 160 868 267 868 401H880C981 401 1050 473 1060 585L1088 858C1101 992 1023 1076 887 1076H430C409 1076 397 1080 379 1091L258 1165C233 1180 209 1161 219 1133L247 1050C178 1016 147 955 156 858L184 585C194 473 263 401 364 401ZM473 401H773C773 315 709 249 623 249C537 249 473 315 473 401Z"/><path style="fill: var(--md-sys-color-on-primary)" d="M355 796C302 722 409 644 469 721C499 760 540 796 561 796C595 796 719 636 822 548C891 488 978 585 906 643C789 741 688 880 611 920C526 964 418 883 355 796Z"/></g></svg>';
     return avatar;
   }
 
@@ -371,6 +376,11 @@
   function hideSuggestChip() {
     const chip = byId('d1Example');
     if (chip) chip.hidden = true;
+  }
+
+  function hideQuickReplies() {
+    const wrap = byId('quickReplies');
+    if (wrap) wrap.hidden = true;
   }
 
   function renderChatBlank() {
@@ -504,6 +514,7 @@
     autosize(chatInput);
     setChatAttach(false);
     hideSuggestChip();
+    hideQuickReplies();
     appendUserMessage(shown, photo);
     updateChatComposer();
 
@@ -750,10 +761,39 @@
     });
     chatThread.appendChild(list);
     scrollChat();
+    appendQuickReplies();
+  }
+
+  function appendQuickReplies() {
+    const wrap = byId('quickReplies');
+    if (!wrap) return;
+    wrap.innerHTML = '';
+    QUICK_REPLIES.forEach(function (item) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'quick-reply';
+      btn.innerHTML = '<svg class="od-icon" viewBox="0 0 24 24" style="--od-icon-size:16px" aria-hidden="true"><use href="#' + item.icon + '"></use></svg><span></span>';
+      btn.querySelector('span').textContent = item.text;
+      btn.addEventListener('click', function () {
+        if (state.pending || chatInput.disabled) return;
+        hideQuickReplies();
+        chatInput.value = item.text;
+        chatInput.style.height = '44px';
+        updateChatComposer();
+        sendChat();
+      });
+      wrap.appendChild(btn);
+    });
+    wrap.hidden = false;
+    wrap.scrollLeft = 0;
+    scrollChat();
   }
 
   function followReply(text) {
     const t = text.toLowerCase();
+    if (t.indexOf('murah') !== -1) {
+      return 'Alternatif paling murah di daftar ini Rp319.000 (Charger GaN 100W). Charger asli Rp189.000 memang lebih murah, tapi dayanya turun ke 45W saat laptop + HP dicolok bersamaan. Aku belum menemukan alternatif 100W di bawah Rp319.000 (simulasi demo).';
+    }
     if (t.indexOf('garansi') !== -1) {
       return 'Halaman produk ini belum mencantumkan info garansi (simulasi demo). Coba cek bagian deskripsi toko sebelum membeli.';
     }
@@ -1003,6 +1043,7 @@
     state.attach = false;
     chatInput.disabled = false;
     chatAttachRow.hidden = true;
+    hideQuickReplies();
   }
 
   function bootFromLocation() {
