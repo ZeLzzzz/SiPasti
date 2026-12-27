@@ -66,6 +66,8 @@ describe("SiPasti Hono API", () => {
       llm_model: "gemini-2.5-flash",
       vision_model: "gemini-2.5-flash",
       analysis_mode: "mock",
+      search_usage: null,
+      search_paused: false,
     });
   });
 

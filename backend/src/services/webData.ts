@@ -1,8 +1,11 @@
 import type { AppConfig } from "../config.js";
 import type { AlternativeProduct, ProductPreview } from "../schemas.js";
-
-const TAVILY_SEARCH_ENDPOINT = "https://api.tavily.com/search";
-const TAVILY_EXTRACT_ENDPOINT = "https://api.tavily.com/extract";
+import {
+  tavilyReadPage,
+  tavilySearch,
+  type TavilyPage,
+  type TavilySearchResultItem,
+} from "./tavily.js";
 const APIFY_CHEERIO_SYNC_ENDPOINT =
   "https://api.apify.com/v2/acts/apify~cheerio-scraper/run-sync-get-dataset-items?timeout=12&memory=256";
 const BRIGHTDATA_ENDPOINT = "https://api.brightdata.com/request";
@@ -131,33 +134,6 @@ export interface SpecLookupResult {
   specs: Record<string, string>;
   notes: string[];
   source: "live" | "mock" | "unavailable";
-}
-
-interface TavilySearchResultItem {
-  title?: string;
-  url?: string;
-  content?: string;
-  score?: number;
-}
-
-interface TavilySearchResponse {
-  answer?: string;
-  results?: TavilySearchResultItem[];
-  images?: Array<string | { url?: string }>;
-}
-
-interface TavilyExtractItem {
-  url?: string;
-  raw_content?: string;
-  images?: string[];
-}
-
-interface TavilyExtractResponse {
-  results?: TavilyExtractItem[];
-  failed_results?: Array<{
-    url?: string;
-    error?: string;
-  }>;
 }
 
 export function isShortlinkUrl(url?: string | null): boolean {
@@ -611,90 +587,10 @@ export function extractRatingAndReviews(text: string): {
 }
 
 function firstTrustedMarketplaceImage(
-  images: Array<string | { url?: string }> | undefined,
+  images: string[] | undefined,
   marketplace: string,
 ): string | null {
-  if (!images || images.length === 0) return null;
-  for (const item of images) {
-    const url = typeof item === "string" ? item : item?.url;
-    if (url && isTrustedMarketplaceImageUrl(url, marketplace)) {
-      return url;
-    }
-  }
-  return null;
-}
-
-async function tavilySearch(
-  query: string,
-  config: AppConfig,
-  options: {
-    maxResults?: number;
-    includeImages?: boolean;
-    includeAnswer?: boolean;
-    includeDomains?: readonly string[];
-  } = {},
-): Promise<TavilySearchResponse> {
-  const started = Date.now();
-  const response = await fetch(TAVILY_SEARCH_ENDPOINT, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.tavilyApiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      query,
-      search_depth: "basic",
-      max_results: options.maxResults ?? 5,
-      include_answer: options.includeAnswer ?? true,
-      include_images: options.includeImages ?? false,
-      ...(options.includeDomains && options.includeDomains.length > 0
-        ? { include_domains: [...options.includeDomains] }
-        : {}),
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-
-  if (!response.ok) {
-    const errText = (await response.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 200);
-    throw new Error(`Tavily Search HTTP ${response.status}: ${errText || response.statusText}`);
-  }
-
-  const data = (await response.json()) as TavilySearchResponse;
-  console.info(
-    `[SiPasti] Tavily search ok (results=${data.results?.length ?? 0}, hasAnswer=${Boolean(data.answer)}, ms=${Date.now() - started})`,
-  );
-  return data;
-}
-
-async function tavilyExtractUrls(
-  urls: string[],
-  config: AppConfig,
-  timeoutMs = 10_000,
-): Promise<TavilyExtractResponse> {
-  const started = Date.now();
-  const response = await fetch(TAVILY_EXTRACT_ENDPOINT, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.tavilyApiKey}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      urls,
-      include_images: true,
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-
-  if (!response.ok) {
-    const errText = (await response.text().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 200);
-    throw new Error(`Tavily Extract HTTP ${response.status}: ${errText || response.statusText}`);
-  }
-
-  const data = (await response.json()) as TavilyExtractResponse;
-  console.info(
-    `[SiPasti] Tavily extract finished (requested=${urls.length}, results=${data.results?.length ?? 0}, failed=${data.failed_results?.length ?? 0}, ms=${Date.now() - started})`,
-  );
-  return data;
+  return images?.find((url) => isTrustedMarketplaceImageUrl(url, marketplace)) ?? null;
 }
 
 async function fetchViaApify(
@@ -985,9 +881,11 @@ export async function scrapeProduct(
   // 1. Primary live path: Tavily Extract directly on the RESOLVED URL.
   if (config.tavilyConfigured && url) {
     try {
-      const extracted = await tavilyExtractUrls([url], config, 10_000);
-      const page = extracted.results?.[0];
-      if (page?.raw_content && !isBlockedContent(page.raw_content)) {
+      const page = await tavilyReadPage(cleanTrackingParams(url), config, {
+        waitMs: 10_000,
+        isBlocked: isBlockedContent,
+      });
+      if (page) {
         const rawContent = page.raw_content;
         const headingTitle = extractMarkdownHeadingTitle(rawContent);
         const text = rawContent.replace(/\s+/g, " ").trim();
@@ -1030,9 +928,10 @@ export async function scrapeProduct(
         const query = `${searchSubject} spesifikasi harga Indonesia`.trim();
         const searchData = await tavilySearch(query, config, {
           maxResults: 4,
-          includeImages: false,
+          includeAnswer: true,
+          forPrices: true,
         });
-        const results = searchData.results ?? [];
+        const results = searchData.results;
         const webContext = [
           searchData.answer ?? "",
           ...results.map((r) => `${r.title ?? ""}: ${(r.content ?? "").slice(0, 350)}`),
@@ -1233,7 +1132,7 @@ export async function searchSpecs(
       // No generated answer: it can contradict the pages it cites, and differs between runs.
       const data = await tavilySearch(query, config, { maxResults: 5, includeAnswer: false });
       const specs: Record<string, string> = {};
-      for (const item of data.results ?? []) {
+      for (const item of data.results) {
         const snippet = (item.content ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
         if (snippet && item.url) specs[item.url] = `${item.title ?? ""}: ${snippet}`;
       }
@@ -1460,35 +1359,37 @@ export async function searchAlternatives(
       const data = await tavilySearch(searchQuery, config, {
         maxResults: 10,
         includeAnswer: false,
-        includeDomains: INDONESIAN_MARKETPLACE_DOMAINS,
+        domains: INDONESIAN_MARKETPLACE_DOMAINS,
+        forPrices: true,
       });
 
       // Step 1: keep only real PDP URLs on tokopedia.com / shopee.co.id / blibli.com
       const pdpItems: TavilySearchResultItem[] = [];
       const seenUrls = new Set<string>();
-      for (const item of data.results ?? []) {
+      for (const item of data.results) {
         const u = item.url?.trim();
         if (!u || !isRealMarketplaceProductPageUrl(u)) continue;
         const cleaned = cleanTrackingParams(u);
         if (seenUrls.has(cleaned)) continue;
         seenUrls.add(cleaned);
         pdpItems.push({ ...item, url: cleaned });
-        if (pdpItems.length >= 5) break;
+        if (pdpItems.length >= 4) break;
       }
 
       // Step 2: read each page on its own, so one slow page does not lose the others
       // (Shopee blocks automated extract).
-      const extractedByUrl = new Map<string, TavilyExtractItem>();
+      const extractedByUrl = new Map<string, TavilyPage>();
       await Promise.all(
         pdpItems
           .map((p) => p.url!)
           .filter((u) => !u.includes("shopee.co.id"))
           .map(async (u) => {
             try {
-              const page = (await tavilyExtractUrls([u], config, 5_000)).results?.[0];
-              if (page?.raw_content && !isBlockedContent(page.raw_content)) {
-                extractedByUrl.set(u, page);
-              }
+              const page = await tavilyReadPage(u, config, {
+                waitMs: 5_000,
+                isBlocked: isBlockedContent,
+              });
+              if (page) extractedByUrl.set(u, page);
             } catch (extractErr) {
               const msg = extractErr instanceof Error ? extractErr.message : String(extractErr);
               console.warn(`[SiPasti] Alternative page extract skipped: ${msg}`);

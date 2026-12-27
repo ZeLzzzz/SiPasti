@@ -112,6 +112,16 @@ export const HealthResponseSchema = z.object({
   llm_model: z.string(),
   vision_model: z.string(),
   analysis_mode: z.enum(["live", "mock"]),
+  search_usage: z
+    .object({
+      month: z.string(),
+      credits: z.number(),
+      searches: z.number().int(),
+      pages: z.number().int(),
+      cache_hits: z.number().int(),
+    })
+    .nullable(),
+  search_paused: z.boolean(),
 });
 
 export type UserProfile = z.infer<typeof UserProfileSchema>;

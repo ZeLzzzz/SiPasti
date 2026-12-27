@@ -15,6 +15,7 @@ import {
 import { apiKeyAuth, rateLimiter } from "./middleware/security.js";
 import { buildOpenApiSpec, renderSwaggerUiHtml } from "./openapi.js";
 import { AnalyzeRequestSchema, HealthResponseSchema } from "./schemas.js";
+import { creditsUsed, isSearchPaused, monthlySearchUsage } from "./services/tavily.js";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -72,6 +73,7 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     const store = resolveSessionStore();
     const databaseConfigured = Boolean(store?.configured);
     const databaseOk = store && databaseConfigured ? await store.ping() : false;
+    const usage = databaseOk ? await monthlySearchUsage(config) : null;
 
     const body = HealthResponseSchema.parse({
       ok: true,
@@ -87,6 +89,8 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
       llm_model: config.llmModel,
       vision_model: config.visionModel,
       analysis_mode: config.analysisMode,
+      search_usage: usage && { ...usage, credits: creditsUsed(usage) },
+      search_paused: isSearchPaused(config),
     });
     return c.json(body);
   });

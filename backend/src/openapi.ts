@@ -310,6 +310,24 @@ export function buildOpenApiSpec() {
               example: "deepseek/deepseek-v4.1-flash-1214-abliterated",
             },
             analysis_mode: { type: "string", enum: ["live", "mock"], example: "live" },
+            search_usage: {
+              type: "object",
+              nullable: true,
+              description:
+                "Pemakaian pencarian bulan ini (UTC) menurut hitungan server sendiri; `null` jika database tidak bisa dibaca.",
+              properties: {
+                month: { type: "string", example: "2026-12" },
+                credits: { type: "number", example: 42.6 },
+                searches: { type: "integer", example: 38 },
+                pages: { type: "integer", example: 23 },
+                cache_hits: { type: "integer", example: 57 },
+              },
+            },
+            search_paused: {
+              type: "boolean",
+              description: "`true` saat kuota pencarian habis dan provider sedang tidak dipanggil.",
+              example: false,
+            },
           },
         },
         ErrorResponse: {

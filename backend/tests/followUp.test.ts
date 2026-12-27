@@ -259,7 +259,7 @@ describe("follow-up turn", () => {
     const llm = stubLlm({
       web: () => {
         requests += 1;
-        return new Response("quota", { status: 432 });
+        return new Response("down", { status: 500 });
       },
       followUp: [search, search, search, replyJson()],
     });
@@ -270,16 +270,74 @@ describe("follow-up turn", () => {
 
   it("caps the searches one message may spend", async () => {
     let requests = 0;
-    const search = { name: "search_web", input: { query: "lagi" } };
-    stubLlm({
-      web: (url, body) => {
-        requests += 1;
-        return web(url, body);
-      },
-      followUp: [{ tools: Array(9).fill(search) }, replyJson()],
-    });
+    const topics = ["mic", "kabel", "berat", "warna", "daya", "bahan", "ukuran", "garansi", "suara"];
+    const all = { tools: topics.map((query) => ({ name: "search_web", input: { query } })) };
+    const counted = (url: string, body: Record<string, unknown>) => {
+      requests += 1;
+      return web(url, body);
+    };
+    // Three run at once; the rest must be asked for again, up to six.
+    stubLlm({ web: counted, followUp: [all, replyJson()] });
+    await ask("cari semuanya");
+    expect(requests).toBe(3);
+
+    requests = 0;
+    stubLlm({ web: counted, followUp: [all, all, all, replyJson()] });
     await ask("cari semuanya");
     expect(requests).toBe(6);
+  });
+
+  it("does not pay for the same search twice, but allows a near-duplicate the model insists on", async () => {
+    const queries: unknown[] = [];
+    const search = (query: string) => ({ tools: [{ name: "search_web", input: { query } }] });
+    const llm = stubLlm({
+      web: (url, body) => {
+        queries.push(body.query);
+        return web(url, body);
+      },
+      followUp: [
+        search("EPZ Q1 Pro mic review"),
+        search("review mic: epz q1 pro"),
+        search("EPZ Q1 mic review"),
+        search("EPZ Q1 mic review"),
+        replyJson(),
+      ],
+    });
+    await ask("mic-nya bagus?");
+    expect(queries).toEqual(["EPZ Q1 Pro mic review", "EPZ Q1 mic review"]);
+    expect(llm.prompts.followUp).toContain("Sudah dicari");
+    expect(llm.prompts.followUp).toContain("Mirip dengan pencarian");
+  });
+
+  it("answers a reworded product search with the earlier results, checked against the new budget", async () => {
+    const queries: unknown[] = [];
+    stubLlm({
+      web: (url, body) => {
+        if (body.query) queries.push(body.query);
+        return web(url, body);
+      },
+      followUp: [
+        { tools: [{ name: "search_alternatives", input: { query: "adaptor lenovo round tip 65W murah" } }] },
+        replyJson({ alternatives: [{ url: PRICEY_PAGE, solves: true, reason: "Original." }] }),
+      ],
+    });
+    const session = sessionRecord({
+      profile: { devices: ["Lenovo IdeaPad 3"], budget_idr: 500000 },
+      research_notes: {
+        spec_lookups: [{ query: "produk dijual: adaptor lenovo round tip 65W", specs: {}, notes: [] }],
+        reviews_checked: false,
+      },
+    });
+    const result = await ask("ada yang lain?", { session });
+    if (result.kind !== "answer") throw new Error("expected an answer");
+    expect(queries).toEqual([expect.stringMatching(/^adaptor lenovo round tip 65W harga/)]);
+    expect(result.alternatives.map((a) => a.url)).toEqual([PRICEY_PAGE]);
+  });
+
+  it("asks once more for a reply that is not valid JSON", async () => {
+    const llm = stubLlm({ web, followUp: ["{rusak", replyJson({ answer: "Bisa." })] });
+    expect(await ask("bisa?")).toMatchObject({ answer: "Bisa." });
+    expect(llm.calls.followUp).toBe(2);
   });
 
   it("refuses to open a link the user did not send", async () => {

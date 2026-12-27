@@ -36,11 +36,18 @@ import {
   slugToTitle,
   type ScrapedProductData,
 } from "../services/webData.js";
+import {
+  isSearchPaused,
+  readFindings,
+  saveFindings,
+  withCreditLog,
+} from "../services/tavily.js";
 import { runFollowUp } from "./followUp.js";
 import { extractJsonObject, stripThinkingTags } from "./modelOutput.js";
 import {
   ANSWER_STYLE,
   ALTERNATIVES_SPEC,
+  SEARCH_UNAVAILABLE_NOTE,
   SUGGESTIONS_SPEC,
   VERDICT_SPEC,
   asData,
@@ -1226,7 +1233,25 @@ async function runCoreAnalysis(
       .flatMap((m) => extractUrls(m.content))
       .filter((u) => u !== request.url && u !== effectiveRequest.url),
     deadline: Date.now() + FIRST_RESEARCH_MS,
+    earlierQueries: [],
+    // The product page itself could not be read.
+    searchUnavailable:
+      isSearchPaused(config) &&
+      Boolean(effectiveRequest.url) &&
+      initialScrape.specs.data_source === "title_only",
+    incomplete: false,
   };
+  // Everything the research depends on. A photo's reading varies, so those are never shared.
+  const findingsKey = visionContext
+    ? null
+    : [
+        initialScrape.preview,
+        initialScrape.description,
+        effectiveRequest.question?.toLowerCase().replace(/\s+/g, " ").trim() ?? null,
+        effectiveRequest.conversation ?? [],
+        effectiveRequest.profile ?? null,
+        research.budgetIdr,
+      ];
 
   try {
     await onProgress?.({
@@ -1235,25 +1260,45 @@ async function runCoreAnalysis(
     });
 
     const model = resolveLanguageModel(config);
-    const tools = createResearchTools(research, config, onProgress);
+
+    let agentNotes = "";
+    const known = findingsKey
+      ? ((await readFindings(findingsKey, config)) as Pick<
+          ResearchState,
+          "lookups" | "alternatives"
+        > & { agentNotes: string } | null)
+      : null;
+    if (known) {
+      research.lookups = known.lookups;
+      research.alternatives = known.alternatives;
+      agentNotes = known.agentNotes;
+    }
 
     const otherProducts = understanding?.other_products ?? [];
-    if (understanding && otherProducts.length > 0) {
+    if (!known && understanding && otherProducts.length > 0) {
       await onProgress?.({
         step: "search_specs",
         tool: "search_specs",
         message: "Mengecek spesifikasi kedua produk...",
       });
-      // A guessed name can be wrong, so the user's own spelling is searched too: the search engine
-      // corrects typos, and the results decide which product was meant.
-      const names = [
-        understanding.product,
-        ...otherProducts.flatMap((p) => (p.is_guess ? [p.mentioned, p.likely_name] : [p.likely_name])),
-      ];
-      const queries = new Set(names.map((name) => `${name} ${understanding.product_kind}`));
+      // A guessed name can be wrong, so the user's own spelling is searched: the search engine
+      // corrects typos, and the results decide which product was meant. The "vs" query covers
+      // both the comparison and PRODUK itself.
+      const kind = understanding.product_kind;
       const lookups = await Promise.all(
-        [...queries].map((query) => searchSpecs({ query: `${query} specs review` }, config)),
+        otherProducts
+          .map((p) => (p.is_guess ? p.mentioned : p.likely_name))
+          .flatMap((name) => [
+            `${name} ${kind} specs review`,
+            `${understanding.product} vs ${name} ${kind}`,
+          ])
+          .slice(0, 4)
+          .map((query) => searchSpecs({ query }, config)),
       );
+      if (lookups.some((l) => l.source === "unavailable")) {
+        research.incomplete = true;
+        research.searchUnavailable ||= isSearchPaused(config);
+      }
       research.lookups.push(
         ...lookups
           .filter((l) => l.source !== "unavailable")
@@ -1286,45 +1331,57 @@ async function runCoreAnalysis(
       .filter(Boolean)
       .join("\n\n");
 
-    let agentNotes = "";
-    try {
-      const researchResult = await generateText({
-        model,
-        system: `${ANSWER_STYLE}
+    // Created here so the lookups above count towards the message's search limit.
+    const tools = createResearchTools(research, config, onProgress);
+    if (!known) {
+      try {
+        const researchResult = await generateText({
+          model,
+          system: `${ANSWER_STYLE}
 
-Tugasmu sekarang hanya riset untuk menjawab pertanyaan user soal PRODUK. Tentukan fakta apa yang menentukan jawabannya, cari yang belum ada, dan berhenti begitu cukup. Panggil beberapa tool sekaligus kalau tidak saling bergantung. Kalau PRODUK tidak bermerek, jangan mencari spesifikasinya.
+Tugasmu sekarang hanya riset untuk menjawab pertanyaan user soal PRODUK. Tentukan dulu fakta apa yang bisa mengubah jawabannya. Cari hanya yang belum ada di data atau di SUDAH DICARI, satu query per fakta, lalu berhenti begitu cukup; biasanya 1-3 pencarian. Pengetahuan umum yang tidak mengubah jawaban tidak perlu dicari. Panggil beberapa tool sekaligus kalau tidak saling bergantung. Kalau PRODUK tidak bermerek, jangan mencari spesifikasinya.
 Kalau ternyata PRODUK tidak menyelesaikan kebutuhan user, cari alternatif yang menyelesaikannya. Kalau tidak ada masalah, tidak perlu mencari alternatif.
 Setelah selesai, tulis catatan temuan yang menentukan, maksimal 5 kalimat, dengan sumbernya.`,
-        messages: [
-          {
-            role: "user",
-            content: [
-              productData,
-              userContext,
-              research.lookups.length > 0 ? asData("SUDAH DICARI", research.lookups) : "",
-            ]
-              .filter(Boolean)
-              .join("\n\n"),
+          messages: [
+            {
+              role: "user",
+              content: [
+                productData,
+                userContext,
+                research.lookups.length > 0 ? asData("SUDAH DICARI", research.lookups) : "",
+              ]
+                .filter(Boolean)
+                .join("\n\n"),
+            },
+          ],
+          tools,
+          temperature: SYNTHESIS_TEMPERATURE,
+          abortSignal: AbortSignal.timeout(RESEARCH_CALL_MS),
+          stopWhen: stepCountIs(4),
+          onStepFinish: async (stepResult) => {
+            if (stepResult.toolCalls.length > 0) {
+              const names = stepResult.toolCalls.map((c) => c.toolName).join(", ");
+              await onProgress?.({
+                step: "agent_step",
+                message: `Agen menyelesaikan langkah tool: ${names}`,
+              });
+            }
           },
-        ],
-        tools,
-        temperature: SYNTHESIS_TEMPERATURE,
-        abortSignal: AbortSignal.timeout(RESEARCH_CALL_MS),
-        stopWhen: stepCountIs(4),
-        onStepFinish: async (stepResult) => {
-          if (stepResult.toolCalls.length > 0) {
-            const names = stepResult.toolCalls.map((c) => c.toolName).join(", ");
-            await onProgress?.({
-              step: "agent_step",
-              message: `Agen menyelesaikan langkah tool: ${names}`,
-            });
-          }
-        },
-      });
-      agentNotes = stripThinkingTags(researchResult.text);
-    } catch (toolError) {
-      const msg = toolError instanceof Error ? toolError.message : String(toolError);
-      console.warn(`[SiPasti] Research phase failed (${msg}); answering with what was found.`);
+        });
+        agentNotes = stripThinkingTags(researchResult.text);
+        const { lookups, alternatives, incomplete } = research;
+        if (
+          findingsKey &&
+          !incomplete &&
+          lookups.length > 0 &&
+          lookups.every((l) => Object.keys(l.specs).length > 0)
+        ) {
+          await saveFindings(findingsKey, { lookups, alternatives, agentNotes }, config);
+        }
+      } catch (toolError) {
+        const msg = toolError instanceof Error ? toolError.message : String(toolError);
+        console.warn(`[SiPasti] Research phase failed (${msg}); answering with what was found.`);
+      }
     }
 
     await onProgress?.({
@@ -1414,7 +1471,9 @@ Setelah selesai, tulis catatan temuan yang menentukan, maksimal 5 kalimat, denga
     );
 
     return {
-      response,
+      response: research.searchUnavailable
+        ? { ...response, summary: `${response.summary} ${SEARCH_UNAVAILABLE_NOTE}` }
+        : response,
       scraped: initialScrape,
       profile: effectiveProfile,
       specLookups: research.lookups,
@@ -1573,6 +1632,15 @@ function toStoredVerdict(response: AnalyzeResponse): StoredVerdict {
  * stateless fallback on initial requests when DB is unavailable.
  */
 export async function runCompatibilityAgent(
+  request: AnalyzeRequest,
+  config: AppConfig,
+  onProgress?: ProgressCallback,
+  sessionStore?: SessionStore | null,
+): Promise<AnalyzeResponse> {
+  return withCreditLog(() => handleMessage(request, config, onProgress, sessionStore));
+}
+
+async function handleMessage(
   request: AnalyzeRequest,
   config: AppConfig,
   onProgress?: ProgressCallback,

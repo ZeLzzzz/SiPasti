@@ -7,6 +7,7 @@ import { extractJsonObject, stripThinkingTags } from "./modelOutput.js";
 import {
   ALTERNATIVES_SPEC,
   ANSWER_STYLE,
+  SEARCH_UNAVAILABLE_NOTE,
   SUGGESTIONS_SPEC,
   VERDICT_SPEC,
   asData,
@@ -195,6 +196,9 @@ export async function runFollowUp(
       ...session.messages.filter((m) => m.role === "user").flatMap((m) => extractUrls(m.content)),
     ],
     deadline: started + limits.researchMs,
+    earlierQueries: session.research_notes.spec_lookups.map((l) => l.query),
+    searchUnavailable: false,
+    incomplete: false,
   };
 
   const saveFacts = (facts: Facts) => {
@@ -242,6 +246,7 @@ export async function runFollowUp(
   ];
   let stepsLeft = limits.toolSteps;
   let verdictReviewed = false;
+  let askedForJson = false;
   let reply: z.infer<typeof ReplySchema> | null = null;
   const abortSignal = AbortSignal.timeout(limits.totalMs);
   try {
@@ -306,9 +311,20 @@ export async function runFollowUp(
         `[SiPasti] Follow-up done (steps=${result.steps.length}, lookups=${state.lookups.length}, parsed=${reply != null}, todo=${todo ?? "-"}, ms=${Date.now() - started})`,
       );
       stepsLeft -= result.steps.length;
+      // What was searched is already paid for, so an unreadable reply is asked for once more.
+      if (!reply && !askedForJson && Date.now() - started < limits.totalMs - REVIEW_MS) {
+        askedForJson = true;
+        stepsLeft = 0;
+        messages = [
+          ...messages,
+          ...result.response.messages,
+          { role: "user", content: "Balasanmu belum berupa objek JSON yang valid. Kirim ulang lengkap." },
+        ];
+        continue;
+      }
       if (!todo) break;
       // A verdict review can still be done from what is known, without another search.
-      const canSearch = stepsLeft > 0 && Date.now() < state.deadline;
+      const canSearch = stepsLeft > 0 && Date.now() < state.deadline && !state.searchUnavailable;
       const canReview = needsReview && Date.now() - started < limits.totalMs - REVIEW_MS;
       if (!canSearch && !canReview) break;
       if (!canSearch) stepsLeft = 0;
@@ -357,7 +373,7 @@ export async function runFollowUp(
         profile.notes !== session.profile.notes);
   return {
     kind: "answer",
-    answer: reply.answer,
+    answer: state.searchUnavailable ? `${reply.answer} ${SEARCH_UNAVAILABLE_NOTE}` : reply.answer,
     suggestions: cleanSuggestions(reply.suggestions),
     alternatives: pickAlternatives(
       reply.alternatives,

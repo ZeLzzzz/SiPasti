@@ -1,6 +1,9 @@
+import "dotenv/config";
+import pg from "pg";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
+import { PostgresSessionStore } from "../src/db/sessionStore.js";
 import { AnalyzeResponseSchema } from "../src/schemas.js";
 import { STUB_LLM_ENV, stubLlm, understandingJson } from "./stubLlm.js";
 
@@ -26,6 +29,9 @@ const CLARIFICATION = {
   question: "Motor kamu tipe apa dan tahun berapa? Biar aku cek kampasnya pas.",
   missing_fields: ["tipe_motor", "tahun_motor"],
 };
+
+const baseUrl = process.env.DATABASE_URL?.trim();
+const testDbUrl = baseUrl ? Object.assign(new URL(baseUrl), { pathname: "/sipasti_test" }).toString() : null;
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -79,14 +85,60 @@ describe("request understanding", () => {
     });
     expect(llm.calls).toMatchObject({ understanding: 1, synthesis: 1 });
     expect(llm.prompts.synthesis).toContain("DUGAAN awal: EPZ Q1 Pro");
-    // Both the user's spelling and the guess are researched.
-    expect(queries).toEqual(
-      expect.arrayContaining([
-        expect.stringContaining("eqz q1 pro barang uji"),
-        expect.stringContaining("EPZ Q1 Pro barang uji"),
-      ]),
-    );
+    // The user's own spelling is researched; paying for the guess as well adds nothing.
+    expect(queries).toEqual([
+      "eqz q1 pro barang uji specs review",
+      "Produk uji vs eqz q1 pro barang uji",
+    ]);
     expect(llm.prompts.synthesis).toContain("https://epz.test/q1");
+  });
+
+  it.skipIf(!testDbUrl)("reuses complete findings when the same question is asked again", async () => {
+    const store = new PostgresSessionStore(testDbUrl!);
+    expect(await store.init()).toBe(true);
+    await store.close();
+    const pool = new pg.Pool({ connectionString: testDbUrl! });
+    await pool.query("TRUNCATE TABLE search_cache");
+    let requests = 0;
+    let status = 500;
+    const start = () =>
+      stubLlm({
+        web: () => {
+          requests += 1;
+          return status === 200
+            ? Response.json({ results: [{ url: "https://epz.test/q1", title: "Q1", content: "IEM" }] })
+            : new Response("down", { status });
+        },
+        understanding: understandingJson({
+          intent: "compare",
+          other_products: [{ mentioned: "epz q1", likely_name: "EPZ Q1", is_guess: false }],
+        }),
+      });
+    const send = (question: string) =>
+      analyze(
+        { raw_text: "Moondrop Chu 2 DSP", question },
+        { TAVILY_API_KEY: "dummy-findings", DATABASE_URL: testDbUrl! },
+      );
+    try {
+      start();
+      await send("mending ini atau epz q1?");
+      // The failed searches were not kept, so the next message researches again.
+      status = 200;
+      expect((start(), await send("mending ini atau epz q1?")).status).toBe("complete");
+      expect(requests).toBe(4);
+
+      const repeat = start();
+      await send("Mending ini atau  EPZ Q1?");
+      expect(requests).toBe(4);
+      expect(repeat.calls).toMatchObject({ research: 0, synthesis: 1 });
+      expect(repeat.prompts.synthesis).toContain("https://epz.test/q1");
+
+      const other = start();
+      await send("bagus mana sama epz q1 buat game?");
+      expect(other.calls.research).toBe(1);
+    } finally {
+      await pool.end();
+    }
   });
 
   it("never lets a comparison, a known fact, or an earlier answer end in a question", async () => {
