@@ -50,6 +50,8 @@ export interface UnderstandingInput {
   productTitle: string | null;
   productText: string | null;
   question: string | null;
+  /** Product the user attached to compare with, when its name is known. */
+  comparedTitle?: string | null;
   profile: UserProfile;
   conversation: ConversationMessage[];
   image: { summary: string; device_name: string | null; specs: Record<string, string> } | null;
@@ -88,6 +90,9 @@ function buildPrompt(input: UnderstandingInput): string {
     "",
     `PRODUK: ${input.productTitle ?? `(${UNKNOWN_PRODUCT})`}`,
     input.productText ? `TEKS PRODUK: ${input.productText.slice(0, 1200)}` : "",
+    input.comparedTitle
+      ? `PEMBANDING YANG DILAMPIRKAN USER: ${input.comparedTitle} (masukkan ke other_products dengan merek dan model singkatnya, is_guess false; intent "compare")`
+      : "",
     `PERTANYAAN USER: ${input.question?.trim() || "(tidak ada)"}`,
     `PROFIL USER: ${JSON.stringify(input.profile)}`,
     input.conversation.length > 0

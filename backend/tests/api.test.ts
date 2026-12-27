@@ -102,6 +102,7 @@ describe("SiPasti Hono API", () => {
         "/health",
         "/api/v1/analyze",
         "/api/v1/analyze/stream",
+        "/api/v1/preview",
         "/api/v1/identify-device",
       ]),
     );

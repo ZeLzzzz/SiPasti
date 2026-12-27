@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
@@ -57,7 +58,7 @@ describe.skipIf(!TEST_DB_URL)("PostgreSQL Session Persistence (sipasti_test)", (
   });
 
   beforeEach(async () => {
-    await adminPool.query("TRUNCATE TABLE session_messages, analysis_sessions RESTART IDENTITY CASCADE");
+    await adminPool.query("TRUNCATE TABLE session_messages, analysis_sessions, search_cache RESTART IDENTITY CASCADE");
   });
 
   afterEach(() => {
@@ -67,6 +68,33 @@ describe.skipIf(!TEST_DB_URL)("PostgreSQL Session Persistence (sipasti_test)", (
   afterAll(async () => {
     await store.close();
     await adminPool.end();
+  });
+
+  it("keeps the second product of a comparison for later questions", async () => {
+    const page = readFileSync(new URL("./fixtures/shopee-product.html", import.meta.url), "utf8");
+    const llm = stubLlm({ web: () => new Response(page) });
+    const app = createApp({ config: makeMockConfig(STUB_LLM_ENV), sessionStore: store });
+    const send = async (body: Record<string, unknown>) => {
+      const res = await app.request("/api/v1/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return AnalyzeResponseSchema.parse(await res.json());
+    };
+    const first = await send({
+      url: "https://shopee.co.id/product/171064051/25935268986",
+      compare_with: { url: "https://shopee.co.id/product/59380628/24529004769" },
+      question: "mending yang mana?",
+    });
+    const second = first.compared_product!.title;
+    expect(second).toContain("celana pendek");
+
+    const reply = await send({ session_id: first.session_id, question: "yang kedua bahannya apa?" });
+    expect(reply.product.title).toBe(first.product.title);
+    expect(reply.compared_product!.title).toBe(second);
+    expect(llm.prompts.followUp).toContain("PRODUK KEDUA");
+    expect(llm.prompts.followUp).toContain("Bahan : Lotto");
   });
 
   it("persists clarification -> answer -> follow-ups with locked product and survives store restart", async () => {

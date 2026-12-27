@@ -14,7 +14,8 @@ import {
 } from "./db/sessionStore.js";
 import { apiKeyAuth, rateLimiter } from "./middleware/security.js";
 import { buildOpenApiSpec, renderSwaggerUiHtml } from "./openapi.js";
-import { AnalyzeRequestSchema, HealthResponseSchema } from "./schemas.js";
+import { AnalyzeRequestSchema, HealthResponseSchema, PreviewRequestSchema } from "./schemas.js";
+import { previewProduct } from "./services/webData.js";
 import { creditsUsed, isSearchPaused, monthlySearchUsage } from "./services/tavily.js";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -93,6 +94,25 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
       search_paused: isSearchPaused(config),
     });
     return c.json(body);
+  });
+
+  app.post("/api/v1/preview", async (c) => {
+    const body: unknown = await c.req.json().catch(() => undefined);
+    if (body === undefined) return c.json({ detail: "Invalid JSON request body." }, 400);
+    const parsed = PreviewRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return c.json(
+        {
+          detail: "Validation error",
+          errors: parsed.error.issues.map((issue) => ({
+            path: issue.path.join("."),
+            message: issue.message,
+          })),
+        },
+        422,
+      );
+    }
+    return c.json(await previewProduct(parsed.data, resolveConfig()));
   });
 
   app.post("/api/v1/analyze", async (c) => {

@@ -10,6 +10,7 @@ import {
   ANSWER_STYLE,
   SEARCH_UNAVAILABLE_NOTE,
   SUGGESTIONS_SPEC,
+  MAX_DESCRIPTION_CHARS,
   VERDICT_SPEC,
   asData,
   cleanSuggestions,
@@ -125,8 +126,14 @@ function buildContext(
   return [
     asData("PRODUK", {
       ...session.locked_product,
-      deskripsi: session.product_specs.description.slice(0, 1500),
+      deskripsi: session.product_specs.description.slice(0, MAX_DESCRIPTION_CHARS),
     }),
+    session.research_notes.compared_product
+      ? asData(
+          "PRODUK KEDUA (dilampirkan user bersama PRODUK; rinciannya ada di temuan)",
+          session.research_notes.compared_product,
+        )
+      : "",
     `HASIL CEK SEBELUMNYA: ${JSON.stringify(session.verdict)}`,
     asData("TEMUAN TERSIMPAN", session.research_notes.spec_lookups),
     asData("ALTERNATIF TERSIMPAN", session.alternatives.map(({ image_url: _image, ...alt }) => alt)),

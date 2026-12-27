@@ -3,6 +3,7 @@ import pg from "pg";
 import type {
   AlternativeProduct,
   ConversationMessage,
+  PreviewRequest,
   ProductPreview,
   UserProfile,
 } from "../schemas.js";
@@ -41,6 +42,9 @@ export interface StoredResearchNotes {
   agent_notes?: string;
   vision_summary?: string | null;
   reviews_checked: boolean;
+  /** The second product as the client sent it, and as it was read. */
+  compare_with?: PreviewRequest | null;
+  compared_product?: ProductPreview | null;
 }
 
 export interface SessionRecord {

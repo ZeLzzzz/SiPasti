@@ -18,6 +18,7 @@ import {
   type AnalyzeResponse,
   type ConversationMessage,
   type IdentifyDeviceResponse,
+  type PreviewRequest,
   type ProductPreview,
   type UserProfile,
 } from "../schemas.js";
@@ -37,6 +38,7 @@ import {
   searchAlternatives,
   searchSpecs,
   slugToTitle,
+  useSeenPrice,
   type ScrapedProductData,
 } from "../services/webData.js";
 import {
@@ -52,6 +54,7 @@ import {
   ALTERNATIVES_SPEC,
   SEARCH_UNAVAILABLE_NOTE,
   SUGGESTIONS_SPEC,
+  MAX_DESCRIPTION_CHARS,
   VERDICT_SPEC,
   asData,
   cleanSuggestions,
@@ -104,7 +107,7 @@ const VisionContextSchema = z.object({
 });
 
 /** Where a price was read from the product's own page. */
-const PAGE_SOURCES = new Set(["tavily_extract", "apify", "brightdata_web_unlocker"]);
+const PAGE_SOURCES = new Set(["shop_page", "tavily_extract", "apify", "brightdata_web_unlocker"]);
 
 /** Low, so the same product and question do not flip verdicts between runs. */
 const SYNTHESIS_TEMPERATURE = 0.2;
@@ -463,6 +466,7 @@ function hasPrice(value: number, texts: string[]): boolean {
 function noteSeenPrice(scraped: ScrapedProductData, seenPrice: number | null): void {
   if (seenPrice == null) return;
   const { preview } = scraped;
+  useSeenPrice(preview, seenPrice);
   const fromPage = PAGE_SOURCES.has(scraped.specs.data_source ?? "") ? preview.price_idr : null;
   preview.price_idr = fromPage ?? seenPrice;
   if (preview.url) {
@@ -1067,7 +1071,74 @@ interface InitialAnalysisBundle {
   resolvedUrl: string | null;
 }
 
+/** Reads the second product of a comparison. Its name, too, must come from somewhere real. */
+async function readCompared(
+  request: PreviewRequest,
+  config: AppConfig,
+): Promise<ScrapedProductData> {
+  const rawText = request.raw_text ?? null;
+  const url = request.url ?? findMarketplaceLink(rawText ?? "");
+  const nameFromUser = async () => {
+    if (!rawText || !config.llmConfigured) return null;
+    const read = await understandRequest(
+      {
+        productTitle: null,
+        productText: rawText,
+        question: null,
+        profile: { devices: [] },
+        conversation: [],
+        image: null,
+        allowClarification: false,
+      },
+      resolveLanguageModel(config),
+    );
+    const named = read?.product_in_message;
+    return named && isWrittenIn(named, [rawText]) ? extractRawTextTitle(named) : null;
+  };
+  return scrapeProduct({ url, rawText, nameFromUser }, config);
+}
+
+/** Checks the product, next to a second one when the user attached it. */
 async function runCoreAnalysis(
+  request: AnalyzeRequest,
+  ...options: Parameters<typeof analyzeProduct> extends [unknown, unknown, ...infer Rest] ? Rest : never
+): Promise<InitialAnalysisBundle> {
+  const [config] = options;
+  const comparedRead = request.compare_with
+    ? readCompared(request.compare_with, config)
+        .then((read) => (read.unresolved_product ? null : read))
+        .catch((error: unknown) => {
+          console.warn(`[SiPasti] Compared product not read: ${String(error).slice(0, 160)}`);
+          return null;
+        })
+    : Promise.resolve(null);
+  const [bundle, compared] = await Promise.all([
+    analyzeProduct(comparedRead, request, ...options),
+    comparedRead,
+  ]);
+  if (!compared) return bundle;
+  const { title, url, price_idr } = compared.preview;
+  return {
+    ...bundle,
+    response: { ...bundle.response, compared_product: compared.preview },
+    // Stored with the findings, so follow-ups know the second product too.
+    specLookups: [
+      {
+        query: url ?? title,
+        specs: {
+          title,
+          price_idr: price_idr == null ? "tidak diketahui" : String(price_idr),
+          description: compared.description.slice(0, 3000),
+        },
+        notes: ["Produk pembanding yang dilampirkan user."],
+      },
+      ...bundle.specLookups,
+    ],
+  };
+}
+
+async function analyzeProduct(
+  comparedRead: Promise<ScrapedProductData | null>,
   request: AnalyzeRequest,
   config: AppConfig,
   baseProfile?: UserProfile | null,
@@ -1127,17 +1198,19 @@ async function runCoreAnalysis(
     photoIsProduct ? null : (visionContext?.device_name ?? null),
     baseProfile,
   );
-  const understand = (productTitle: string | null) =>
+  const understand = async (productTitle: string | null) =>
     config.llmConfigured
       ? understandRequest(
           {
             productTitle,
             productText,
             question: effectiveRequest.question ?? null,
+            comparedTitle: (await comparedRead)?.preview.title ?? null,
             profile: statedProfile,
             conversation: effectiveRequest.conversation ?? [],
             image: visionContext,
-            allowClarification,
+            // A comparison is answered straight away.
+            allowClarification: allowClarification && !request.compare_with,
           },
           resolveLanguageModel(config),
         )
@@ -1205,10 +1278,12 @@ async function runCoreAnalysis(
     const mp = scraped.preview.marketplace;
     const targetUrl = scraped.preview.url;
     const clarificationQuestion = alreadyAsked
-      ? "Aku belum nemu nama barangnya di balasanmu. Boleh ketik judul produknya, atau kirim screenshot yang judulnya kelihatan?"
+      ? "Aku belum nemu nama barangnya di balasanmu. Boleh ketik nama barangnya, atau kirim link produknya?"
       : !targetUrl
-        ? `Dari ${rawText ? "teks" : "foto"} ini aku belum tahu barangnya apa. Boleh paste judul produknya, link-nya, atau unggah screenshot halaman produknya?`
-        : `Link ${mp} ini mengarah ke URL ID produk (${targetUrl}) tanpa nama produk di tautannya, dan halaman ${mp} memblokir pembacaan otomatis. Boleh paste judul produknya atau unggah screenshot halaman produknya supaya aku bisa analisis secara akurat?`;
+        ? `Dari ${rawText ? "teks" : "foto"} ini aku belum tahu barangnya apa. Boleh kirim link produknya, atau ketik nama barangnya?`
+        : scraped.page_gone
+          ? `Produk di link ${mp} ini sudah tidak ada di tokonya. Boleh kirim link lain, atau ketik nama barang yang kamu maksud?`
+          : `Halaman ${mp} dari link ini lagi tidak bisa kubuka, dan link-nya tidak memuat nama barang. Boleh ketik nama barangnya?`;
     await onProgress?.({
       step: "needs_clarification",
       message: "Nama produknya belum diketahui...",
@@ -1222,18 +1297,10 @@ async function runCoreAnalysis(
         clarification_question: clarificationQuestion,
         missing_fields: [PRODUCT_NAME_FIELD],
         verdict: "yellow",
-        headline: targetUrl
-          ? `Butuh judul atau screenshot produk ${mp} ini`
-          : "Butuh judul atau screenshot produknya",
+        headline: scraped.page_gone ? "Produk ini sudah tidak ada" : "Nama barangnya belum ketahuan",
         summary: clarificationQuestion,
-        reasons: targetUrl
-          ? [
-              `URL ${mp} yang sudah di-resolve tidak memuat nama produk di path-nya dan halaman memblokir pembacaan otomatis.`,
-            ]
-          : [],
-        evidence: targetUrl
-          ? [`URL hasil redirect: ${targetUrl}`, `Marketplace terdeteksi: ${mp}`]
-          : [],
+        reasons: [],
+        evidence: [],
         product: scraped.preview,
         alternatives: [],
         reviews_checked: false,
@@ -1305,6 +1372,7 @@ async function runCoreAnalysis(
     };
   }
 
+  const compared = await comparedRead;
   const research: ResearchState = {
     lockedProduct: initialScrape.preview,
     budgetIdr: effectiveProfile.budget_idr ?? null,
@@ -1331,6 +1399,7 @@ async function runCoreAnalysis(
         initialScrape.preview.url,
         initialScrape.preview.price_idr,
         initialScrape.description,
+        compared?.description ?? request.compare_with ?? null,
         effectiveRequest.question?.toLowerCase().replace(/\s+/g, " ").trim() ?? null,
         effectiveRequest.conversation ?? [],
         effectiveRequest.profile ?? null,
@@ -1358,7 +1427,16 @@ async function runCoreAnalysis(
       agentNotes = known.agentNotes;
     }
 
-    const otherProducts = understanding?.other_products ?? [];
+    // An attached product is known from its own page; the model only shortens its name.
+    const otherProducts = compared
+      ? [
+          {
+            mentioned: compared.preview.title,
+            likely_name: understanding?.other_products[0]?.likely_name ?? compared.preview.title,
+            is_guess: false,
+          },
+        ]
+      : (understanding?.other_products ?? []);
     if (!known && understanding && otherProducts.length > 0) {
       await onProgress?.({
         step: "search_specs",
@@ -1407,8 +1485,16 @@ async function runCoreAnalysis(
 
     const productData = asData("PRODUK", {
       ...initialScrape.preview,
-      deskripsi: initialScrape.description.slice(0, 1500),
+      deskripsi: initialScrape.description.slice(0, MAX_DESCRIPTION_CHARS),
     });
+    const comparedData = compared
+      ? asData("PRODUK PEMBANDING (dilampirkan user)", {
+          ...compared.preview,
+          deskripsi: compared.description.slice(0, MAX_DESCRIPTION_CHARS),
+        })
+      : request.compare_with
+        ? "User juga melampirkan produk kedua, tapi halamannya tidak terbaca dan namanya tidak diketahui. Bilang itu, dan minta user menyebut nama barangnya. Jangan menebak barangnya."
+        : "";
     const userContext = [
       comparisonText ? `PEMBANDING DARI USER: ${comparisonText}` : "",
       `USER: ${JSON.stringify(effectiveProfile)}`,
@@ -1435,6 +1521,7 @@ Setelah selesai, tulis catatan temuan yang menentukan, maksimal 5 kalimat, denga
               role: "user",
               content: [
                 productData,
+                comparedData,
                 userContext,
                 research.lookups.length > 0 ? asData("SUDAH DICARI", research.lookups) : "",
               ]
@@ -1495,6 +1582,7 @@ Setelah selesai, tulis catatan temuan yang menentukan, maksimal 5 kalimat, denga
         : "",
       "",
       productData,
+      comparedData,
       userContext,
       asData("TEMUAN (kunci = sumber)", research.lookups),
       asData(
@@ -1696,6 +1784,8 @@ function buildInitialUserMessage(request: AnalyzeRequest): string {
   const parts: string[] = [];
   if (request.url) parts.push(`URL: ${request.url.trim()}`);
   if (request.raw_text) parts.push(`Produk: ${request.raw_text.trim()}`);
+  const compared = [request.compare_with?.url, request.compare_with?.raw_text].filter(Boolean);
+  if (compared.length > 0) parts.push(`Pembanding: ${compared.join(" ")}`);
   if (request.question) parts.push(`Pertanyaan: ${request.question.trim()}`);
   if (request.image_base64) parts.push("(melampirkan foto)");
   return parts.join("\n") || "Analisis produk";
@@ -1728,12 +1818,16 @@ export async function runCompatibilityAgent(
   return withCreditLog(async () => {
     const response = await handleMessage(request, config, onProgress, sessionStore);
     // Stored sessions and cached pages can hold photo links that have expired since.
-    const [productImage, ...alternativeImages] = await Promise.all(
-      [response.product, ...response.alternatives].map((p) => lastingImageUrl(p.image_url)),
+    const { product, compared_product } = response;
+    const [productImage, comparedImage, ...alternativeImages] = await Promise.all(
+      [product, compared_product, ...response.alternatives].map((p) =>
+        lastingImageUrl(p?.image_url ?? null),
+      ),
     );
     return {
       ...response,
-      product: { ...response.product, image_url: productImage },
+      product: { ...product, image_url: productImage },
+      compared_product: compared_product && { ...compared_product, image_url: comparedImage },
       alternatives: response.alternatives.map((a, i) => ({ ...a, image_url: alternativeImages[i] })),
     };
   });
@@ -1830,6 +1924,7 @@ async function handleMessage(
           question: nextQuestion,
           image_base64: request.image_base64 ?? null,
           conversation: updatedConversation,
+          compare_with: existing.research_notes.compare_with,
         };
 
         // Asked at most once per product: only a reply that first told us what the product is
@@ -1865,6 +1960,8 @@ async function handleMessage(
             agent_notes: bundle.agentNotes,
             vision_summary: bundle.visionSummary ?? existing.research_notes.vision_summary ?? null,
             reviews_checked: bundle.response.reviews_checked,
+            compare_with: existing.research_notes.compare_with,
+            compared_product: bundle.response.compared_product,
           },
           verdict: bundle.response.status === "complete" ? toStoredVerdict(bundle.response) : null,
           alternatives: bundle.response.alternatives,
@@ -1985,6 +2082,7 @@ async function handleMessage(
         evidence: storedVerdict?.evidence ?? [],
         // 100% locked product from DB!
         product: existing.locked_product,
+        compared_product: existing.research_notes.compared_product ?? null,
         alternatives,
         suggestions: result.suggestions,
         reviews_checked: existing.research_notes.reviews_checked,
@@ -2041,6 +2139,8 @@ async function startNewSession(
         agent_notes: bundle.agentNotes,
         vision_summary: bundle.visionSummary ?? null,
         reviews_checked: bundle.response.reviews_checked,
+        compare_with: request.compare_with,
+        compared_product: bundle.response.compared_product,
       },
       verdict: bundle.response.status === "complete" ? toStoredVerdict(bundle.response) : null,
       alternatives: bundle.response.alternatives,

@@ -1,9 +1,14 @@
 import type { AppConfig } from "../config.js";
-import type { AlternativeProduct, ProductPreview } from "../schemas.js";
+import type {
+  AlternativeProduct,
+  PreviewRequest,
+  PreviewResponse,
+  ProductPreview,
+} from "../schemas.js";
+import { readShopPage, type ShopPage } from "./shopPage.js";
 import {
   tavilyReadPage,
   tavilySearch,
-  type TavilyPage,
   type TavilySearchResultItem,
 } from "./tavily.js";
 const APIFY_CHEERIO_SYNC_ENDPOINT =
@@ -128,6 +133,17 @@ export interface ScrapedProductData {
   scrape_mode: "live" | "mock";
   reviews_checked: boolean;
   unresolved_product?: boolean;
+  /** The shop answered that this product does not exist. */
+  page_gone?: boolean;
+}
+
+/** One product page, as far as it could be read. */
+interface ProductPage {
+  status: "read" | "unreadable" | "gone";
+  source: "shop_page" | "tavily_extract";
+  title: string | null;
+  details: Omit<ProductPreview, "title" | "marketplace" | "url">;
+  description: string;
 }
 
 export interface SpecLookupResult {
@@ -900,6 +916,162 @@ function mockScrapeProduct(params: {
   };
 }
 
+const NO_DETAILS: ProductPage["details"] = {
+  price_idr: null,
+  rating: null,
+  review_count: null,
+  image_url: null,
+};
+
+/**
+ * Reads a product page: from the shop itself where possible, which is free, and otherwise through
+ * Tavily. Tavily cannot read Shopee and charges for trying, so Shopee gets no fallback.
+ */
+async function readProductPage(
+  url: string,
+  config: AppConfig,
+  options: { waitMs: number },
+): Promise<ProductPage> {
+  const direct = await readShopPage(url, config);
+  if (direct.status === "read") {
+    const { page } = direct;
+    const prices = page.variants.flatMap((v) => v.price_idr ?? []);
+    const dependsOnVariant = new Set(prices).size > 1;
+    return {
+      status: "read",
+      source: "shop_page",
+      title: page.title,
+      details: {
+        ...NO_DETAILS,
+        price_idr: page.price_idr,
+        rating: page.rating,
+        image_url: await lastingImageUrl(page.image_url),
+        shop: page.shop,
+        rating_count: page.rating_count,
+        variant: page.variant,
+        ...(dependsOnVariant
+          ? { price_min_idr: Math.min(...prices), price_max_idr: Math.max(...prices) }
+          : {}),
+        ...(page.variants.length > 0 ? { variants: page.variants } : {}),
+      },
+      description: describeShopPage(page),
+    };
+  }
+
+  const marketplace = detectMarketplace(url);
+  const failed = {
+    source: "shop_page" as const,
+    title: null,
+    details: NO_DETAILS,
+    description: "",
+  };
+  if (direct.status === "gone") return { ...failed, status: "gone" };
+  if (!config.tavilyConfigured || marketplace === "Shopee") return { ...failed, status: "unreadable" };
+  const page = await tavilyReadPage(cleanTrackingParams(url), config, {
+    waitMs: options.waitMs,
+    isBlocked: isBlockedContent,
+  });
+  if (!page) return { ...failed, status: "unreadable" };
+  const text = page.raw_content.replace(/\s+/g, " ").trim();
+  const { rating, reviewCount } = extractRatingAndReviews(text);
+  return {
+    status: "read",
+    source: "tavily_extract",
+    title: extractMarkdownHeadingTitle(page.raw_content),
+    details: {
+      price_idr: extractPriceIdr(page.raw_content),
+      rating,
+      review_count: reviewCount,
+      image_url: await lastingImageUrl(firstTrustedMarketplaceImage(page.images, marketplace)),
+    },
+    description: text.slice(0, 6_000),
+  };
+}
+
+/** The page as text for the model: the facts first, because long descriptions get cut. */
+function describeShopPage(page: ShopPage): string {
+  const number = new Intl.NumberFormat("id-ID");
+  const lines: string[] = [];
+  if (page.rating != null) {
+    const perStar = page.stars
+      ?.map((n, i) => `bintang ${i + 1}: ${number.format(n)}`)
+      .reverse()
+      .join(", ");
+    lines.push(
+      `Rating ${number.format(page.rating)} dari ${number.format(page.rating_count ?? 0)} penilaian${perStar ? ` (${perStar})` : ""}.`,
+    );
+  }
+  if (page.variants.length > 0) {
+    const byPrice = new Map<number | null, string[]>();
+    for (const { name, price_idr } of page.variants) {
+      byPrice.set(price_idr, [...(byPrice.get(price_idr) ?? []), name]);
+    }
+    const groups = [...byPrice].map(
+      ([price, names]) => `${price == null ? "" : `Rp${number.format(price)} untuk `}${names.join("; ")}`,
+    );
+    lines.push(`Varian: ${groups.join(" | ")}.`);
+    if (page.variant) lines.push(`Link ini membuka varian ${page.variant}.`);
+  }
+  if (page.price_idr == null) lines.push("Harga tidak ditampilkan di halaman yang terbaca.");
+  const attributes = Object.entries(page.attributes).filter(
+    ([name, value]) => name && value && value !== "-" && value !== "Lainnya",
+  );
+  if (attributes.length > 0) {
+    lines.push(`Atribut: ${attributes.map(([name, value]) => `${name}: ${value}`).join("; ")}.`);
+  }
+  return [...lines, `Deskripsi penjual: ${page.description || "(kosong)"}`].join("\n");
+}
+
+/** When the user saw the price of another variant than the link opens, that variant is meant. */
+export function useSeenPrice(preview: ProductPreview, seenPrice: number): void {
+  if (preview.price_idr === seenPrice) return;
+  const matches = (preview.variants ?? []).filter((v) => v.price_idr === seenPrice);
+  if (matches.length === 0) return;
+  preview.price_idr = seenPrice;
+  preview.variant = matches.length === 1 ? matches[0].name : null;
+}
+
+function pricesIn(text: string): number[] {
+  return [...text.matchAll(/Rp\.?\s*(\d{1,3}(?:[.,]\d{3})+|\d{4,9})/gi)].map((m) =>
+    Number(m[1].replace(/\D/g, "")),
+  );
+}
+
+/** What a link or shared text points to, without any model call. */
+export async function previewProduct(
+  request: PreviewRequest,
+  config: AppConfig,
+): Promise<PreviewResponse> {
+  const link = request.url || findMarketplaceLink(request.raw_text ?? "");
+  if (!link) {
+    return {
+      ...NO_DETAILS,
+      title: null,
+      name_found: false,
+      page_status: "no_link",
+      marketplace: detectMarketplace(null),
+      url: null,
+    };
+  }
+  const resolved = await resolveProductUrl(link);
+  const url = resolved.resolvedUrl;
+  const page = await readProductPage(url, config, { waitMs: 10_000 }).catch((error: unknown) => {
+    console.warn(`[SiPasti] Preview could not read the page: ${String(error).slice(0, 160)}`);
+    return null;
+  });
+  const title = page?.title ?? (page?.status === "gone" ? null : resolved.titleHint);
+  const preview = {
+    ...(page?.details ?? NO_DETAILS),
+    title,
+    marketplace: resolved.marketplace,
+    url,
+  };
+  for (const price of pricesIn(request.raw_text ?? "")) {
+    useSeenPrice(preview as ProductPreview, price);
+  }
+  return { ...preview, name_found: title != null, page_status: page?.status ?? "unreadable" };
+}
+
 /**
  * Names the product from its page, then from the link, and only then from `nameFromUser`. Without
  * any of these the result is marked `unresolved_product`.
@@ -938,34 +1110,27 @@ export async function scrapeProduct(
   const fallbackName = async () =>
     slugTitle || (await (userName ??= params.nameFromUser?.() ?? Promise.resolve(null)));
 
-  // 1. Primary live path: Tavily Extract directly on the RESOLVED URL.
-  if (config.tavilyConfigured && url) {
+  // 1. Primary live path: the product page itself.
+  let pageGone = false;
+  if ((config.tavilyConfigured || config.llmConfigured) && url) {
     try {
-      const page = await tavilyReadPage(cleanTrackingParams(url), config, {
-        waitMs: 10_000,
-        isBlocked: isBlockedContent,
-      });
-      const title = page && (extractMarkdownHeadingTitle(page.raw_content) || (await fallbackName()));
-      if (page && title) {
-        const rawContent = page.raw_content;
-        const text = rawContent.replace(/\s+/g, " ").trim();
-        const priceIdr = extractPriceIdr(rawContent) ?? extractPriceIdr(rawText ?? "");
-        const { rating, reviewCount } = extractRatingAndReviews(text);
-        const imageUrl = await lastingImageUrl(firstTrustedMarketplaceImage(page.images, marketplace));
-
+      const page = await readProductPage(url, config, { waitMs: 10_000 });
+      pageGone = page.status === "gone";
+      const title = page.status === "read" ? page.title || (await fallbackName()) : null;
+      if (title) {
+        const preview: ProductPreview = {
+          ...page.details,
+          title: title.slice(0, 180),
+          price_idr: page.details.price_idr ?? extractPriceIdr(rawText ?? ""),
+          marketplace,
+          url,
+        };
+        for (const price of pricesIn(rawText ?? "")) useSeenPrice(preview, price);
         return {
-          preview: {
-            title: title.slice(0, 180),
-            price_idr: priceIdr,
-            marketplace,
-            rating,
-            review_count: reviewCount,
-            url,
-            image_url: imageUrl,
-          },
-          description: text.slice(0, 2200),
+          preview,
+          description: page.description,
           specs: {
-            data_source: "tavily_extract",
+            data_source: page.source,
             resolved_url: url,
             marketplace,
             ...(slugTitle ? { url_slug_title: slugTitle } : {}),
@@ -976,8 +1141,11 @@ export async function scrapeProduct(
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[SiPasti] Tavily extract skipped (${msg}); checking slug/text enrichment.`);
+      console.warn(`[SiPasti] Product page skipped (${msg}); checking slug/text enrichment.`);
     }
+  }
+
+  if (config.tavilyConfigured && url && !pageGone) {
 
     // If the URL could not be extracted directly, only enrich from a real readable slug or user-supplied product title.
     // Keep image_url = null (never attach an unrelated search image!).
@@ -1037,7 +1205,7 @@ export async function scrapeProduct(
   }
 
   // 2. Secondary live path: Apify lightweight scrape if configured.
-  if (config.apifyConfigured && url) {
+  if (config.apifyConfigured && url && !pageGone) {
     try {
       const apifyResult = await fetchViaApify(url, config);
       const title = apifyResult && (apifyResult.title || (await fallbackName()));
@@ -1076,7 +1244,7 @@ export async function scrapeProduct(
   }
 
   // 3. Optional Bright Data fallback if configured.
-  if (config.brightdataConfigured && url) {
+  if (config.brightdataConfigured && url && !pageGone) {
     try {
       const html = await fetchViaBrightData(url, config);
       const titleTag = html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim() || null;
@@ -1157,10 +1325,11 @@ export async function scrapeProduct(
       scrape_mode: "live",
       reviews_checked: false,
       unresolved_product: true,
+      page_gone: pageGone,
     };
   }
 
-  if (!config.allowMockFallback && hasLiveWebProvider) {
+  if (!config.allowMockFallback && hasLiveWebProvider && !pageGone) {
     throw new Error("Live product scraping failed and mock fallback is disabled.");
   }
 
@@ -1179,7 +1348,9 @@ export async function scrapeProduct(
       url,
       image_url: null,
     },
-    description: rawText ?? "Detail halaman produk tidak bisa dibaca; hanya nama produk yang diketahui.",
+    description: pageGone
+      ? "Toko menjawab bahwa produk ini sudah tidak ada. Yang diketahui hanya namanya, dari link."
+      : (rawText ?? "Detail halaman produk tidak bisa dibaca; hanya nama produk yang diketahui."),
     specs: { data_source: "title_only", marketplace },
     scrape_mode: "live",
     reviews_checked: false,
@@ -1441,26 +1612,14 @@ export async function searchAlternatives(
         if (pdpItems.length >= 4) break;
       }
 
-      // Step 2: read each page on its own, so one slow page does not lose the others
-      // (Shopee blocks automated extract).
-      const extractedByUrl = new Map<string, TavilyPage>();
-      const imageByUrl = new Map<string, string | null>();
+      // Step 2: read each page on its own, so one slow page does not lose the others.
+      const pageByUrl = new Map<string, ProductPage>();
       await Promise.all(
         pdpItems
           .map((p) => p.url!)
-          .filter((u) => !u.includes("shopee.co.id"))
           .map(async (u) => {
             try {
-              const page = await tavilyReadPage(u, config, {
-                waitMs: 5_000,
-                isBlocked: isBlockedContent,
-              });
-              if (!page) return;
-              extractedByUrl.set(u, page);
-              imageByUrl.set(
-                u,
-                await lastingImageUrl(firstTrustedMarketplaceImage(page.images, detectMarketplace(u))),
-              );
+              pageByUrl.set(u, await readProductPage(u, config, { waitMs: 5_000 }));
             } catch (extractErr) {
               const msg = extractErr instanceof Error ? extractErr.message : String(extractErr);
               console.warn(`[SiPasti] Alternative page extract skipped: ${msg}`);
@@ -1472,11 +1631,10 @@ export async function searchAlternatives(
       for (const item of pdpItems) {
         const itemUrl = item.url!;
         const marketplace = detectMarketplace(itemUrl);
-        const extracted = extractedByUrl.get(itemUrl);
-        const rawContent = extracted?.raw_content ?? "";
-        const headingTitle = rawContent ? extractMarkdownHeadingTitle(rawContent) : null;
+        const page = pageByUrl.get(itemUrl);
+        if (page?.status === "gone") continue;
         const itemTitle =
-          headingTitle ||
+          page?.title ||
           item.title?.replace(/\s*\|\s*(?:Tokopedia|Shopee Indonesia|Blibli).*$/i, "").trim() ||
           slugToTitle(itemUrl) ||
           "";
@@ -1484,18 +1642,17 @@ export async function searchAlternatives(
 
         const rawSnippet = (item.content ?? "").replace(/\s+/g, " ").trim();
         const detectedPrice =
-          (rawContent ? extractPriceIdr(rawContent) : null) ??
-          extractPriceIdr(`${itemTitle} ${rawSnippet}`);
-        const imageUrl = imageByUrl.get(itemUrl) ?? null;
+          page?.details.price_idr ?? extractPriceIdr(`${itemTitle} ${rawSnippet}`);
         const isNavBoilerplate =
           /download tokopedia app|tentang tokopedia|mulai berjualan|tokopedia care|kejar diskon|atur jumlah dan catatan|kategori\s*#{2,}/i.test(
             rawSnippet,
           );
         // What the page says, for the model to judge; it writes the reason shown to the user.
-        const pageText = rawContent.replace(/\s+/g, " ").trim();
-        const descriptionAt = pageText.search(/deskripsi|detail produk/i);
+        const pageText = page?.description ?? "";
+        const descriptionAt =
+          page?.source === "tavily_extract" ? Math.max(0, pageText.search(/deskripsi|detail produk/i)) : 0;
         const excerpt = pageText
-          ? pageText.slice(Math.max(0, descriptionAt), Math.max(0, descriptionAt) + 500)
+          ? pageText.slice(descriptionAt, descriptionAt + 700)
           : isNavBoilerplate
             ? ""
             : rawSnippet.slice(0, 500);
@@ -1506,7 +1663,7 @@ export async function searchAlternatives(
           reason: excerpt,
           url: itemUrl,
           marketplace,
-          image_url: imageUrl,
+          image_url: page?.details.image_url ?? null,
         });
       }
 

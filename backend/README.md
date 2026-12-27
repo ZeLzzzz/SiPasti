@@ -24,6 +24,7 @@ backend/
 │   │   └── security.ts              # Constant-time X-API-Key auth + per-IP rate limiting
 │   ├── services/
 │   │   ├── tavily.ts                # Tavily calls: cache, credit log, quota pause
+│   │   ├── shopPage.ts              # Reads Shopee and Tokopedia product pages directly
 │   │   └── webData.ts               # Tavily + Apify + strict PDP alternative & product locking helpers
 │   ├── agent/
 │   │   ├── compatibilityAgent.ts    # First analysis, locked product, and session flow
@@ -39,6 +40,7 @@ backend/
 │   ├── followUp.test.ts             # Follow-up behaviour with a stubbed model and web (also sipasti_test)
 │   ├── searchCache.test.ts          # Cache, credit count and quota pause (sipasti_test)
 │   ├── understanding.test.ts        # Clarification and first analysis with a stubbed model
+│   ├── shopPage.test.ts             # Shop pages, preview and two products, with recorded pages in fixtures/
 │   └── sessions.test.ts             # PostgreSQL session integration tests (runs against sipasti_test)
 ├── .env.example
 ├── package.json
@@ -109,6 +111,8 @@ Never commit `.env`; it is in `.gitignore`.
     The log shows `Message credits=...` per message, and `GET /health` shows this month's own count in `search_usage`. When the plan limit is reached (HTTP 432 or 433) the service stops calling Tavily for 30 minutes (`search_paused: true`); it keeps answering, still uses cached results, and says in one sentence that live search is unavailable.
   - `APIFY_API_TOKEN` (secondary/optional): enables Apify sync scrape fallback when Tavily is unavailable or returns empty content.
   - `BRIGHTDATA_API_KEY` (optional): kept for backward compatibility if configured.
+  - **Product pages** need no key and no credits: Shopee and Tokopedia pages are read directly with one ordinary request (6 s limit, cached 6 hours, 10 minutes' pause after a refusal). Tavily is the fallback, except for Shopee, which it cannot read. Shopee pages hold no price. Blibli refuses direct requests.
+- **Preview and comparing:** `POST /api/v1/preview` with `url` or `raw_text` returns the product for a card (name, photo, price or price range, shop) without a model call; `/api/v1/analyze` reuses that page. `compare_with: { url, raw_text }` in the first message attaches a second product, returned as `compared_product`. `product` stays the locked one.
 - **LLM & Vision providers:** Switch providers with a single `LLM_PROVIDER` line (`gemini`, `openai`, `openrouter`, or `arnict`) while keeping all API keys in `.env`:
   - `LLM_PROVIDER=gemini` with `GEMINI_API_KEY`
   - `LLM_PROVIDER=openai` with `OPENAI_API_KEY`
@@ -117,7 +121,7 @@ Never commit `.env`; it is in `.gitignore`.
   - Optional `VISION_PROVIDER` and `VISION_MODEL` override the vision model used for `/api/v1/identify-device` and `image_base64` in `/api/v1/analyze`.
 - **Multi-turn clarification:** Pass `conversation: [{ role: "user" | "assistant", content: "..." }]` to `/api/v1/analyze` or `/api/v1/analyze/stream`. Each analysis starts with one short model call that reads the product, question, profile, conversation and photo, and decides what the user wants and which other products they are comparing with. If one missing fact about the user could change the verdict, the API returns `status: "needs_clarification"`, a `clarification_question` written for that product, and `missing_fields` (emitted as SSE `event: clarification` on `/api/v1/analyze/stream`). `missing_fields` values are free-form, so clients must not rely on a fixed list.
   - Comparisons ("mending A atau B") are never held up by a question. A likely misspelled product name is matched to the closest real one and reported as a guess.
-  - The user is asked at most once per product. The product is named by its page, then by the link, and only then by the user's text or photo, when the model judges that these really name it. If nothing does, the API asks for the title or a screenshot (`missing_fields: ["product_name_or_screenshot"]`), again if the reply has no name either.
+  - The user is asked at most once per product. The product is named by its page, then by the link, and only then by the user's text or photo, when the model judges that these really name it. Only when nothing does, the API asks for the name (`missing_fields: ["product_name_or_screenshot"]`), again if the reply has no name either.
   - `raw_text` can be the whole text of a marketplace share: without `url`, the first marketplace link in it is used. A price in that text is kept next to the page's own price, because it can include a personal discount.
   - Expired photo links are never returned: signed Tokopedia links are swapped for the public copy of the same photo, or `image_url` is `null`.
   - If this call fails or returns invalid output, the analysis continues without a clarification. Mock mode (no LLM key) never asks.

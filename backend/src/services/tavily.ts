@@ -9,7 +9,7 @@ const TAVILY_EXTRACT_ENDPOINT = "https://api.tavily.com/extract";
 
 /** Facts stay true for days; listings and prices do not. */
 const FACT_TTL_S = 7 * 24 * 60 * 60;
-const PRICE_TTL_S = 6 * 60 * 60;
+export const PRICE_TTL_S = 6 * 60 * 60;
 
 /** 432: plan limit reached. 433: pay-as-you-go limit reached. */
 const QUOTA_STATUSES = new Set([432, 433]);
@@ -143,10 +143,11 @@ async function callTavily(
  * Answers from the cache, joins an identical lookup already running, or pays for a new one.
  * Results with `keep: false` (empty or blocked) are returned but not cached.
  */
-async function lookup<T>(
+export async function lookup<T>(
   keyParts: unknown[],
   ttlSeconds: number,
-  kind: "searches" | "pages",
+  /** What a fresh lookup costs; null when it is free, which leaves the usage counts alone. */
+  kind: "searches" | "pages" | null,
   config: AppConfig,
   fetchFresh: () => Promise<{ value: T; keep: boolean; paid: boolean }>,
 ): Promise<T> {
@@ -155,6 +156,7 @@ async function lookup<T>(
   const flightKey = `${config.databaseUrl} ${key}`;
   const tally = tallies.getStore();
   const countHit = () => {
+    if (!kind) return;
     if (tally) tally.hits += 1;
     void cache?.count("cache_hits");
   };
@@ -173,7 +175,7 @@ async function lookup<T>(
       return cached as T;
     }
     const { value, keep, paid } = await fetchFresh();
-    if (paid) {
+    if (paid && kind) {
       if (tally) tally[kind] += 1;
       void cache?.count(kind);
     }

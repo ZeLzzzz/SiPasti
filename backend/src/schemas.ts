@@ -13,6 +13,44 @@ export const ConversationMessageSchema = z.object({
   content: z.string(),
 });
 
+export const ProductPreviewSchema = z.object({
+  title: z.string(),
+  price_idr: z.number().int().nullable().optional().default(null),
+  marketplace: z.string(),
+  rating: z.number().nullable().optional().default(null),
+  review_count: z.number().int().nullable().optional().default(null),
+  url: z.string().nullable().optional().default(null),
+  image_url: z.string().nullable().optional().default(null),
+  shop: z.string().nullable().optional(),
+  /** How many people gave stars. Not the number of written reviews. */
+  rating_count: z.number().int().nullable().optional(),
+  /** The variant `price_idr` belongs to. */
+  variant: z.string().nullable().optional(),
+  /** Set when the price depends on the variant. */
+  price_min_idr: z.number().int().nullable().optional(),
+  price_max_idr: z.number().int().nullable().optional(),
+  variants: z
+    .array(z.object({ name: z.string(), price_idr: z.number().int().nullable() }))
+    .optional(),
+});
+
+export const PreviewRequestSchema = z
+  .object({
+    url: z.string().trim().min(1).nullable().optional(),
+    raw_text: z.string().trim().min(1).nullable().optional(),
+  })
+  .refine((data) => data.url || data.raw_text, {
+    message: "At least one of 'url' or 'raw_text' must be provided.",
+    path: ["url"],
+  });
+
+export const PreviewResponseSchema = ProductPreviewSchema.extend({
+  title: z.string().nullable(),
+  name_found: z.boolean(),
+  /** `gone`: the shop says the product does not exist. `no_link`: nothing to open. */
+  page_status: z.enum(["read", "unreadable", "gone", "no_link"]),
+});
+
 export const AnalyzeRequestSchema = z
   .object({
     session_id: z.string().trim().min(1).nullable().optional(),
@@ -22,6 +60,8 @@ export const AnalyzeRequestSchema = z
     question: z.string().nullable().optional(),
     image_base64: z.string().nullable().optional(),
     conversation: z.array(ConversationMessageSchema).optional().default([]),
+    /** A second product to compare the first with. Only used in the first message. */
+    compare_with: PreviewRequestSchema.nullable().optional(),
   })
   .superRefine((data, ctx) => {
     const hasSession = Boolean(data.session_id && data.session_id.trim().length > 0);
@@ -51,16 +91,6 @@ export const AnalyzeRequestSchema = z
     }
   });
 
-export const ProductPreviewSchema = z.object({
-  title: z.string(),
-  price_idr: z.number().int().nullable().optional().default(null),
-  marketplace: z.string(),
-  rating: z.number().nullable().optional().default(null),
-  review_count: z.number().int().nullable().optional().default(null),
-  url: z.string().nullable().optional().default(null),
-  image_url: z.string().nullable().optional().default(null),
-});
-
 export const AlternativeProductSchema = z.object({
   title: z.string(),
   price_idr: z.number().int().nullable().optional().default(null),
@@ -85,6 +115,8 @@ export const AnalyzeResponseSchema = z.object({
   reasons: z.array(z.string()),
   evidence: z.array(z.string()),
   product: ProductPreviewSchema,
+  /** The product from `compare_with`, for the whole session. */
+  compared_product: ProductPreviewSchema.nullable().optional().default(null),
   alternatives: z.array(AlternativeProductSchema),
   suggestions: z.array(z.string()).optional().default([]),
   reviews_checked: z.boolean().optional().default(false),
@@ -127,6 +159,8 @@ export const HealthResponseSchema = z.object({
 export type UserProfile = z.infer<typeof UserProfileSchema>;
 export type ConversationMessage = z.infer<typeof ConversationMessageSchema>;
 export type AnalyzeRequest = z.infer<typeof AnalyzeRequestSchema>;
+export type PreviewRequest = z.infer<typeof PreviewRequestSchema>;
+export type PreviewResponse = z.infer<typeof PreviewResponseSchema>;
 export type ProductPreview = z.infer<typeof ProductPreviewSchema>;
 export type AlternativeProduct = z.infer<typeof AlternativeProductSchema>;
 export type AnalyzeResponse = z.infer<typeof AnalyzeResponseSchema>;

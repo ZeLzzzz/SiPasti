@@ -27,6 +27,8 @@ function web(options: { target?: string; page?: string; queries?: unknown[] } = 
     if (url.endsWith("/extract")) {
       return Response.json({ results: options.page ? [{ raw_content: options.page }] : [] });
     }
+    // The shop itself cannot be opened here, so the page comes from Tavily or not at all.
+    if (!url.startsWith("https://api.tavily.com/")) return new Response("", { status: 500 });
     options.queries?.push(body.query);
     return Response.json({ results: [{ url: "https://x.test", title: "Lain", content: "Rp247.800" }] });
   };

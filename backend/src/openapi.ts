@@ -91,6 +91,12 @@ export function buildOpenApiSpec() {
               nullable: true,
               description: "Foto perangkat/label/size-chart dalam format base64 atau data URL",
             },
+            compare_with: {
+              allOf: [{ $ref: "#/components/schemas/PreviewRequest" }],
+              nullable: true,
+              description:
+                "Produk kedua untuk dibandingkan dengan produk pertama. Hanya dipakai di pesan pertama; pesan lanjutan cukup `session_id` + `question`.",
+            },
             conversation: {
               type: "array",
               items: { $ref: "#/components/schemas/ConversationMessage" },
@@ -119,7 +125,71 @@ export function buildOpenApiSpec() {
               description: "URL gambar terverifikasi dari halaman listing marketplace (atau `null` jika tidak tersedia).",
               example: null,
             },
+            shop: { type: "string", nullable: true, example: "URBAN GEEKS" },
+            rating_count: {
+              type: "integer",
+              nullable: true,
+              description: "Jumlah orang yang memberi bintang, bukan jumlah ulasan tertulis.",
+              example: 583,
+            },
+            variant: {
+              type: "string",
+              nullable: true,
+              description: "Varian yang harganya ada di `price_idr`.",
+              example: "DSP",
+            },
+            price_min_idr: {
+              type: "integer",
+              nullable: true,
+              description: "Harga termurah; hanya ada jika harga tergantung varian.",
+              example: 449000,
+            },
+            price_max_idr: { type: "integer", nullable: true, example: 565000 },
+            variants: {
+              type: "array",
+              description: "Shopee tidak menampilkan harga, jadi `price_idr` varian Shopee selalu `null`.",
+              items: {
+                type: "object",
+                properties: {
+                  name: { type: "string", example: "NON DSP" },
+                  price_idr: { type: "integer", nullable: true, example: 449000 },
+                },
+              },
+            },
           },
+        },
+        PreviewRequest: {
+          type: "object",
+          description: "Minimal satu dari `url` atau `raw_text`.",
+          properties: {
+            url: { type: "string", nullable: true, example: "https://id.shp.ee/fFseuwPn" },
+            raw_text: {
+              type: "string",
+              nullable: true,
+              description: "Seluruh teks Share. Link di dalamnya ditemukan sendiri.",
+            },
+          },
+        },
+        PreviewResponse: {
+          description: "Sama dengan ProductPreview, ditambah status halamannya.",
+          allOf: [
+            { $ref: "#/components/schemas/ProductPreview" },
+            {
+              type: "object",
+              required: ["name_found", "page_status"],
+              properties: {
+                title: { type: "string", nullable: true, description: "`null` jika `name_found` false." },
+                name_found: { type: "boolean", example: true },
+                page_status: {
+                  type: "string",
+                  enum: ["read", "unreadable", "gone", "no_link"],
+                  description:
+                    "`read`: halaman terbaca. `unreadable`: halaman tidak terbaca, nama mungkin tetap ada dari link. `gone`: toko menjawab produknya tidak ada. `no_link`: tidak ada link di teks.",
+                  example: "read",
+                },
+              },
+            },
+          ],
         },
         AlternativeProduct: {
           type: "object",
@@ -223,6 +293,11 @@ export function buildOpenApiSpec() {
             reasons: { type: "array", items: { type: "string" }, description: "Boleh kosong." },
             evidence: { type: "array", items: { type: "string" }, description: "Boleh kosong." },
             product: { $ref: "#/components/schemas/ProductPreview" },
+            compared_product: {
+              allOf: [{ $ref: "#/components/schemas/ProductPreview" }],
+              nullable: true,
+              description: "Produk dari `compare_with`; `null` jika tidak ada atau tidak terbaca.",
+            },
             alternatives: {
               type: "array",
               items: { $ref: "#/components/schemas/AlternativeProduct" },
@@ -565,6 +640,44 @@ export function buildOpenApiSpec() {
                 },
               },
             },
+          },
+        },
+      },
+      "/api/v1/preview": {
+        post: {
+          tags: ["Analysis"],
+          summary: "Lihat produk dari link atau teks Share, sebelum bertanya",
+          description:
+            "Membuka halaman produknya dan mengembalikan nama, foto, harga, dan toko untuk kartu produk. Tidak memanggil model. Halaman yang sama dipakai lagi oleh `/api/v1/analyze`.",
+          security: [{ ApiKeyAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": { schema: { $ref: "#/components/schemas/PreviewRequest" } },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Produknya, atau keterangan kenapa tidak terbaca",
+              content: {
+                "application/json": { schema: { $ref: "#/components/schemas/PreviewResponse" } },
+              },
+            },
+            ...Object.fromEntries(
+              [
+                ["401", "Header X-API-Key tidak ada atau tidak valid"],
+                ["422", "Tidak ada `url` maupun `raw_text`"],
+                ["429", "Terlalu banyak permintaan"],
+              ].map(([status, description]) => [
+                status,
+                {
+                  description,
+                  content: {
+                    "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } },
+                  },
+                },
+              ]),
+            ),
           },
         },
       },
