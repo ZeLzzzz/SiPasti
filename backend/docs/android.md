@@ -126,9 +126,35 @@ data class AnalyzeRequest(
     @SerialName("session_id") val sessionId: String? = null,
     val url: String? = null,
     @SerialName("raw_text") val rawText: String? = null,
+    /** Barang kedua untuk dibandingkan. Hanya di pesan pertama. */
+    @SerialName("compare_with") val compareWith: ProductLink? = null,
     val question: String? = null,
     val profile: UserProfile? = null,
     @SerialName("image_base64") val imageBase64: String? = null,
+)
+
+/** Satu barang: link-nya, seluruh teks Share-nya, atau keduanya. Ini juga isi permintaan /preview. */
+@Serializable
+data class ProductLink(
+    val url: String? = null,
+    @SerialName("raw_text") val rawText: String? = null,
+)
+
+/** Jawaban /preview: isi kartu barang. */
+@Serializable
+data class ProductPreview(
+    val title: String? = null,
+    @SerialName("name_found") val nameFound: Boolean,
+    /** "read", "unreadable", "gone", atau "no_link". */
+    @SerialName("page_status") val pageStatus: String,
+    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("price_idr") val priceIdr: Long? = null,
+    @SerialName("price_min_idr") val priceMinIdr: Long? = null,
+    @SerialName("price_max_idr") val priceMaxIdr: Long? = null,
+    val variant: String? = null,
+    val shop: String? = null,
+    val marketplace: String,
+    val url: String? = null,
 )
 
 @Serializable
@@ -169,6 +195,7 @@ data class AnalyzeResponse(
     val reasons: List<String> = emptyList(),
     val evidence: List<String> = emptyList(),
     val product: Product,
+    @SerialName("compared_product") val comparedProduct: Product? = null,
     val alternatives: List<Alternative> = emptyList(),
     val suggestions: List<String> = emptyList(),
     @SerialName("reviews_checked") val reviewsChecked: Boolean = false,
@@ -182,6 +209,9 @@ data class Product(
     val marketplace: String,
     val rating: Double? = null,
     @SerialName("review_count") val reviewCount: Int? = null,
+    @SerialName("rating_count") val ratingCount: Int? = null,
+    val variant: String? = null,
+    val shop: String? = null,
     val url: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
 )
@@ -223,6 +253,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.encodeToString
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -241,7 +272,7 @@ sealed class SiPastiException(message: String) : Exception(message) {
     class ServerError(detail: String) : SiPastiException(detail)
 }
 
-class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
+class SiPastiClient(internal val baseUrl: String, internal val apiKey: String) {
     // Satu OkHttpClient untuk seluruh aplikasi.
     internal val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -249,11 +280,16 @@ class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
         .readTimeout(120, TimeUnit.SECONDS) // analisis bisa 20 detik atau lebih; bawaan OkHttp cuma 10
         .build()
 
-    suspend fun analyze(request: AnalyzeRequest): AnalyzeResponse = withContext(Dispatchers.IO) {
+    suspend fun analyze(request: AnalyzeRequest): AnalyzeResponse = send(post("/api/v1/analyze", request))
+
+    /** Nama, foto, dan harga untuk kartu barang. Biasanya sekitar satu detik. */
+    suspend fun preview(link: ProductLink): ProductPreview = send(post("/api/v1/preview", link))
+
+    private suspend inline fun <reified T> send(request: Request): T = withContext(Dispatchers.IO) {
         try {
-            http.newCall(post("/api/v1/analyze", request)).await().use { response ->
+            http.newCall(request).await().use { response ->
                 if (!response.isSuccessful) throw response.toException()
-                SiPastiJson.decodeFromString<AnalyzeResponse>(response.body!!.string())
+                SiPastiJson.decodeFromString<T>(response.body!!.string())
             }
         } catch (e: IOException) {
             throw e.toSiPasti()
@@ -262,13 +298,13 @@ class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
         }
     }
 
-    internal fun post(path: String, request: AnalyzeRequest): Request = Request.Builder()
+    internal inline fun <reified T> post(path: String, body: T): Request = Request.Builder()
         .url(baseUrl + path)
         .header("X-API-Key", apiKey)
-        .post(SiPastiJson.encodeToString(AnalyzeRequest.serializer(), request).toRequestBody(JSON_TYPE))
+        .post(SiPastiJson.encodeToString(body).toRequestBody(JSON_TYPE))
         .build()
 
-    private companion object {
+    internal companion object {
         val JSON_TYPE = "application/json".toMediaType()
     }
 }
@@ -358,7 +394,10 @@ Kalau muncul pertanyaan soal merek laptopmu, sambungannya sudah benar. Itu bukan
 
 ```mermaid
 flowchart TD
-    A["Pesan pertama<br/>url / raw_text / foto + question<br/>tanpa session_id"] --> B{status}
+    S["User menekan Share<br/>atau menempel link"] --> P["/preview:<br/>kartu barang di kolom chat"]
+    P --> Q["User mengetik pertanyaan"]
+    Q --> A["Pesan pertama<br/>url / raw_text / foto + question<br/>tanpa session_id"]
+    A --> B{status}
     B -- needs_clarification --> C["Tampilkan clarification_question"]
     C --> D["Kirim jawaban user:<br/>session_id + question"]
     D --> B
@@ -370,6 +409,7 @@ flowchart TD
 
 | Langkah | Yang dikirim | Yang diterima |
 |---|---|---|
+| Barang dibagikan | `/preview` dengan `raw_text` atau `url` | Nama, foto, harga, toko. Belum ada yang dianalisis |
 | Pesan pertama | `url`, `raw_text`, atau `image_base64` (minimal satu), plus `question` kalau ada | `session_id` dan `status` |
 | Menjawab pertanyaan SiPasti | `session_id` + `question` berisi jawaban user | `status` lagi: biasanya `complete` |
 | Pertanyaan lanjutan | `session_id` + `question` | `is_follow_up: true` dan `answer` |
@@ -378,6 +418,7 @@ Aturan yang wajib diingat:
 
 - **Selalu simpan `session_id` dari jawaban terakhir.** Kalau user bilang "sekarang cek yang ini aja" sambil mengirim link lain, server membuka sesi baru. `session_id` berubah dan `is_follow_up` jadi `false`.
 - Pesan lanjutan tidak perlu mengirim ulang link, teks barang, atau isi obrolan. Link pembanding cukup ditulis di dalam `question`.
+- Mau membandingkan dua barang dari awal? Barang pertama di `url`/`raw_text`, barang kedua di `compare_with`. `product` tetap barang pertama selama sesinya sama; yang kedua ada di `compared_product`.
 - `profile` (tinggi, berat, budget, barang milik user) boleh dikirim di pesan pertama. Yang diketik user di chat juga dibaca, jadi `profile` tidak wajib.
 
 ### Contoh nyata
@@ -544,7 +585,7 @@ Pertanyaan lanjutan. Contoh ini dari obrolan charger lain, setelah user mengirim
 | `session_id` | Kunci obrolan | `null` kalau database server mati | Simpan, jangan ditampilkan |
 | `status` | `complete` atau `needs_clarification` | Tidak | Penentu tampilan |
 | `clarification_question` | Pertanyaan SiPasti | `null` kalau `complete` | Gelembung chat |
-| `missing_fields` | Apa yang belum diketahui | Bisa `[]` | Jangan ditampilkan. Isinya bebas, kecuali satu yang tetap: `product_name_or_screenshot` ([bagian 7](#shopee-sering-minta-judul-atau-screenshot)) |
+| `missing_fields` | Apa yang belum diketahui | Bisa `[]` | Jangan ditampilkan. Isinya bebas, kecuali satu yang tetap: `product_name_or_screenshot` ([bagian 7](#kalau-nama-barangnya-tidak-ketemu)) |
 | `is_follow_up` | `true` untuk jawaban lanjutan | Tidak | Penentu tampilan |
 | `answer` | Balasan lanjutan | `null` kalau bukan lanjutan | Gelembung chat |
 | `verdict` | `green`, `yellow`, `red` | Tidak | Warna |
@@ -554,8 +595,10 @@ Pertanyaan lanjutan. Contoh ini dari obrolan charger lain, setelah user mengirim
 | `summary` | Penjelasan pendek. Pada jawaban lanjutan isinya sama dengan `answer` | Tidak | Isi hasil |
 | `reasons`, `evidence` | Alasan dan sumbernya | **Ya, `[]`** | Daftar; sembunyikan judulnya kalau kosong |
 | `product` | Barang yang dicek. Tetap sama selama sesinya sama | Tidak | Kartu barang |
-| `product.price_idr` | Harga di halaman toko. Kalau halamannya tidak terbaca: harga dari teks user | **Ya, `null`** | Sembunyikan kalau kosong, jangan tulis Rp0. Harga di HP user bisa beda karena diskon akun |
-| `product.rating`, `review_count` | Rating di halaman toko | **Ya, `null`** | Boleh dilewati |
+| `compared_product` | Barang kedua dari `compare_with`, bentuknya sama dengan `product` | **Ya, `null`** | Kartu barang kedua |
+| `product.price_idr` | Harga di halaman toko, untuk varian di `product.variant`. Kalau halamannya tidak terbaca: harga dari teks user | **Ya, `null`, dan di Shopee hampir selalu** | Sembunyikan kalau kosong, jangan tulis Rp0. Harga di HP user bisa beda karena diskon akun |
+| `product.price_min_idr`, `price_max_idr` | Rentang harga, kalau harganya tergantung varian | **Ya, tidak dikirim** | Boleh dilewati |
+| `product.rating`, `rating_count` | Bintang dan jumlah yang memberi bintang. Bukan jumlah ulasan tertulis; `review_count` hanya terisi dari jalur cadangan | **Ya, `null`** | Boleh dilewati |
 | `product.url`, `image_url` | Link dan foto | **Ya, `null`** | Siapkan gambar pengganti |
 | `alternatives` | Barang lain yang disarankan, paling banyak 3 | **Ya, `[]`, dan itu sering** | Kartu, dengan tombol ke `url` |
 | `suggestions` | Usulan pertanyaan berikutnya, paling banyak 3 | **Ya, `[]`** | Tombol yang langsung mengirim teksnya |
@@ -608,6 +651,8 @@ package com.satriabajaringan.sipasti.data
 import kotlinx.coroutines.flow.Flow
 
 class CheckRepository(private val client: SiPastiClient) {
+    suspend fun preview(link: ProductLink): ProductPreview = client.preview(link)
+
     /** Pesan pertama: tanpa session_id. */
     fun start(request: AnalyzeRequest): Flow<StreamEvent> = client.analyzeStream(request)
 
@@ -629,6 +674,8 @@ import androidx.lifecycle.viewModelScope
 import com.satriabajaringan.sipasti.data.AnalyzeRequest
 import com.satriabajaringan.sipasti.data.AnalyzeResponse
 import com.satriabajaringan.sipasti.data.CheckRepository
+import com.satriabajaringan.sipasti.data.ProductLink
+import com.satriabajaringan.sipasti.data.ProductPreview
 import com.satriabajaringan.sipasti.data.SiPastiClient
 import com.satriabajaringan.sipasti.data.SiPastiException
 import com.satriabajaringan.sipasti.data.Status
@@ -647,13 +694,32 @@ sealed interface ChatItem {
     data class FromSiPasti(val response: AnalyzeResponse) : ChatItem
 }
 
+/** Barang yang menempel di kolom chat dan ikut terkirim bersama pertanyaan berikutnya. */
+data class ProductCard(
+    val link: ProductLink,
+    /** null selama masih dibuka, atau kalau gagal (lihat error). */
+    val preview: ProductPreview? = null,
+    val error: String? = null,
+    /** Diketik user kalau namanya tidak terbaca. */
+    val typedName: String = "",
+) {
+    val gone get() = preview?.pageStatus == "gone"
+    val ready get() = preview != null && !gone
+
+    fun toRequest() = ProductLink(
+        url = preview?.url ?: link.url,
+        rawText = typedName.trim().ifBlank { link.rawText },
+    )
+}
+
 data class CheckState(
     val items: List<ChatItem> = emptyList(),
     val sessionId: String? = null,
+    val cards: List<ProductCard> = emptyList(),
     /** Teks "sedang apa" dari server; null kalau tidak sedang bekerja. */
     val working: String? = null,
     val error: String? = null,
-    /** SiPasti minta judul atau screenshot karena halaman tokonya tidak terbaca. */
+    /** SiPasti minta nama barangnya karena halaman tokonya tidak terbaca. */
     val needsProductName: Boolean = false,
 )
 
@@ -668,17 +734,58 @@ class CheckViewModel : ViewModel() {
     private var firstRequest: AnalyzeRequest? = null
     private var lastTry: (() -> Unit)? = null
 
-    /** Kolom chat: pesan pertama atau lanjutan, tergantung sudah ada sesi atau belum. */
-    fun send(text: String, photoBase64: String? = null) {
-        val sessionId = _state.value.sessionId
-        if (sessionId == null) {
-            start(requestFromTyped(text, photoBase64), shownText = text.ifBlank { "(foto)" })
-        } else {
-            run(text.ifBlank { "(foto)" }) { repository.reply(sessionId, text.ifBlank { null }, photoBase64) }
+    /** Dari Share atau link yang ditempel: pasang kartunya, belum bertanya apa-apa. */
+    fun attach(link: ProductLink) {
+        if (_state.value.cards.size >= MAX_CARDS || _state.value.cards.any { it.link == link }) return
+        _state.update { it.copy(cards = it.cards + ProductCard(link)) }
+        load(link)
+    }
+
+    fun load(link: ProductLink) {
+        changeCard(link) { it.copy(preview = null, error = null) }
+        viewModelScope.launch {
+            try {
+                val preview = repository.preview(link)
+                changeCard(link) { it.copy(preview = preview) }
+            } catch (e: SiPastiException) {
+                changeCard(link) { it.copy(error = messageFor(e)) }
+            }
         }
     }
 
-    /** Cek baru, misalnya dari Share: obrolan lama ditutup dulu. */
+    fun remove(link: ProductLink) = _state.update { s -> s.copy(cards = s.cards.filter { it.link != link }) }
+
+    fun typeName(link: ProductLink, name: String) = changeCard(link) { it.copy(typedName = name) }
+
+    private fun changeCard(link: ProductLink, change: (ProductCard) -> ProductCard) =
+        _state.update { s -> s.copy(cards = s.cards.map { if (it.link == link) change(it) else it }) }
+
+    /** Kolom chat: pesan pertama atau lanjutan, tergantung sudah ada sesi atau belum. */
+    fun send(text: String, photoBase64: String? = null) {
+        val (_, sessionId, cards) = _state.value
+        val products = cards.map { it.toRequest() }
+        val names = cards.map { it.preview?.title ?: it.typedName }.filter { it.isNotBlank() }
+        val shown = (names + text.ifBlank { "(foto)" }).joinToString("\n")
+        if (sessionId != null) {
+            // Di obrolan yang sudah jalan, link barangnya cukup ditulis di dalam pesannya.
+            val question = (listOf(text) + products.mapNotNull { it.url }).filter { it.isNotBlank() }.joinToString("\n")
+            _state.update { it.copy(cards = emptyList()) }
+            run(shown) { repository.reply(sessionId, question.ifBlank { null }, photoBase64) }
+        } else if (products.isNotEmpty()) {
+            val request = AnalyzeRequest(
+                url = products[0].url,
+                rawText = products[0].rawText,
+                compareWith = products.getOrNull(1),
+                question = text.ifBlank { null },
+                imageBase64 = photoBase64,
+            )
+            start(request, shownText = shown)
+        } else {
+            start(requestFromTyped(text, photoBase64), shownText = shown)
+        }
+    }
+
+    /** Cek baru: obrolan lama ditutup dulu. */
     fun start(request: AnalyzeRequest, shownText: String) {
         job?.cancel()
         firstRequest = request
@@ -731,16 +838,21 @@ class CheckViewModel : ViewModel() {
             _state.update { it.copy(sessionId = null) }
             firstRequest?.let { first -> lastTry = { collect { repository.start(first) } } }
         }
-        val message = when (e) {
-            is SiPastiException.WrongKey -> "Kunci API salah atau belum diisi. Cek local.properties."
-            is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau dicek ulang dari awal?"
-            is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
-            is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
-            is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."
-            is SiPastiException.TooSlow -> "Jawabannya kelamaan. Coba lagi ya."
-            is SiPastiException.ServerError -> "Ada yang salah di server. Coba lagi ya."
-        }
-        _state.update { it.copy(error = message) }
+        _state.update { it.copy(error = messageFor(e)) }
+    }
+
+    private fun messageFor(e: SiPastiException) = when (e) {
+        is SiPastiException.WrongKey -> "Kunci API salah atau belum diisi. Cek local.properties."
+        is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau dicek ulang dari awal?"
+        is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
+        is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
+        is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."
+        is SiPastiException.TooSlow -> "Jawabannya kelamaan. Coba lagi ya."
+        is SiPastiException.ServerError -> "Ada yang salah di server. Coba lagi ya."
+    }
+
+    private companion object {
+        const val MAX_CARDS = 2
     }
 }
 ```
@@ -783,6 +895,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.satriabajaringan.sipasti.data.AnalyzeResponse
 import com.satriabajaringan.sipasti.data.Status
 import com.satriabajaringan.sipasti.data.photoAsBase64
+import com.satriabajaringan.sipasti.data.productFromText
 import java.text.NumberFormat
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -815,25 +928,72 @@ fun CheckScreen(viewModel: CheckViewModel) {
                 Text(message, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { viewModel.retry() }) { Text("Coba lagi") }
             }
+            state.cards.forEach { card ->
+                ProductCardRow(
+                    card,
+                    onRemove = { viewModel.remove(card.link) },
+                    onRetry = { viewModel.load(card.link) },
+                    onName = { viewModel.typeName(card.link, it) },
+                )
+            }
             OutlinedTextField(
                 value = input,
-                onValueChange = { input = it },
+                onValueChange = { text ->
+                    // Link yang ditempel jadi kartu; sisanya tetap di kolom chat.
+                    val product = if (text.length > input.length + 1) productFromText(text) else null
+                    if (product == null) input = text else { viewModel.attach(product); input = "" }
+                },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = {
-                    Text(if (state.needsProductName) "Tempel judul barangnya" else "Tanya soal barang ini")
+                    Text(if (state.needsProductName) "Ketik nama barangnya" else "Tanya soal barang ini")
                 },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(
-                    enabled = state.working == null,
+                    enabled = state.working == null && state.cards.all { it.ready },
                     onClick = { pickPhoto.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
                 ) { Text("Foto") }
                 Button(
-                    enabled = input.isNotBlank() && state.working == null,
+                    enabled = input.isNotBlank() && state.working == null && state.cards.all { it.ready },
                     onClick = { viewModel.send(input); input = "" },
                 ) { Text("Kirim") }
             }
         }
+    }
+}
+
+@Composable
+private fun ProductCardRow(
+    card: ProductCard,
+    onRemove: () -> Unit,
+    onRetry: () -> Unit,
+    onName: (String) -> Unit,
+) {
+    val preview = card.preview
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            when {
+                card.error != null -> Text(card.error)
+                preview == null -> Text("Membuka produk...")
+                card.gone -> Text("Produk ini sudah tidak ada.")
+                !preview.nameFound -> OutlinedTextField(
+                    value = card.typedName,
+                    onValueChange = onName,
+                    label = { Text("Nama barangnya tidak terbaca, boleh diketik") },
+                )
+                else -> {
+                    // preview.imageUrl adalah fotonya; tampilkan dengan Coil (AsyncImage).
+                    Text(preview.title.orEmpty(), maxLines = 1)
+                    preview.priceIdr?.let { Text(listOfNotNull(rupiah(it), preview.variant).joinToString(" · ")) }
+                    Text(
+                        listOfNotNull(preview.marketplace, preview.shop).joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        }
+        if (card.error != null) TextButton(onClick = onRetry) { Text("Coba lagi") }
+        TextButton(onClick = onRemove) { Text("Hapus") }
     }
 }
 
@@ -1039,7 +1199,75 @@ Isinya cuma harga dan link, tanpa nama barang. Tidak apa-apa: kirim **seluruh te
 - Nama barang diambil dari halaman toko, lalu dari link-nya. Kalimat promo tidak akan dikira nama barang. Kalau namanya tidak ketemu di mana pun, SiPasti menanyakannya, bukan menebak.
 - Harga di teks dianggap harga yang dilihat user, karena bisa termasuk diskon khusus akunnya. Kalau beda dengan harga di halaman toko, SiPasti diminta menyebut keduanya.
 
-Kami belum punya contoh teks Share asli dari Shopee.
+Teks Share dari Shopee yang kami punya cuma link pendek, misalnya `https://id.shp.ee/fFseuwPn`. Itu juga sudah cukup.
+
+### Pasang kartu dulu, jangan langsung menganalisis
+
+User cukup menekan Share, melihat kartu barangnya, lalu mengetik pertanyaan. Tidak perlu screenshot atau menyalin nama barang.
+
+1. Kirim teks Share ke `/api/v1/preview`. Biasanya selesai sekitar satu detik, tidak memanggil model AI, dan tidak memakai jatah pencarian. Kunci dan batas 15 permintaan per menitnya sama dengan `/analyze`.
+2. Tampilkan hasilnya sebagai kartu di atas kolom chat.
+3. Setelah user bertanya, kirim `url` + `raw_text` yang sama bersama `question` ke `/analyze/stream`. Halaman yang tadi dibaca dipakai lagi.
+
+```json
+{ "raw_text": "🤩 Ada diskon 40% jadi Rp565.000, nih. Cek di Tokopedia sebelum diskonnya kehabisan! https://tk.tokopedia.com/ZStLt9VgT/" }
+```
+
+```json
+{
+  "title": "Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
+  "name_found": true,
+  "page_status": "read",
+  "image_url": "https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/f7f2dbdbf7174207bdc18972d3718abf~.jpeg",
+  "price_idr": 565000,
+  "price_min_idr": 449000,
+  "price_max_idr": 565000,
+  "variant": "DSP",
+  "variants": [
+    {
+      "name": "DSP",
+      "price_idr": 565000
+    },
+    {
+      "name": "NON DSP",
+      "price_idr": 449000
+    },
+    {
+      "name": "CHU 3 Black Jack 3.5",
+      "price_idr": 499000
+    }
+  ],
+  "shop": "URBAN GEEKS",
+  "marketplace": "Tokopedia",
+  "rating": 4.9,
+  "rating_count": 583,
+  "review_count": null,
+  "url": "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518"
+}
+```
+
+| `page_status` | Artinya | Kartunya |
+|---|---|---|
+| `read` | Halaman terbaca | Foto, nama, harga, toko |
+| `unreadable` | Halaman tidak terbaca. Namanya mungkin tetap ada, diambil dari link; cek `name_found` | Kalau `name_found` false: "Namanya tidak terbaca", dengan kolom untuk mengetik nama |
+| `gone` | Toko menjawab barangnya sudah tidak ada | "Produk ini sudah tidak ada", tombol Hapus |
+| `no_link` | Tidak ada link di teksnya | Sama dengan nama yang tidak terbaca |
+
+- **Shopee tidak menampilkan harga** di halaman yang bisa dibaca server, jadi `price_idr`-nya `null`. Itu normal: kartunya tetap ada nama, foto, dan toko, dan SiPasti tetap menjawab.
+- Kalau harga di teks Share sama dengan harga salah satu varian, `variant` dan `price_idr` mengikuti varian itu.
+- Nama yang diketik user dikirim sebagai `raw_text`, menggantikan teks Share-nya.
+
+Dua kartu berarti user mau membandingkan. Barang pertama dikirim seperti biasa, yang kedua di `compare_with`:
+
+```json
+{
+  "url": "https://id.shp.ee/fFseuwPn",
+  "compare_with": { "raw_text": "🤩 Ada diskon 40% jadi Rp565.000, nih. … https://tk.tokopedia.com/ZStLt9VgT/" },
+  "question": "mending yang mana?"
+}
+```
+
+Kalau barang kedua tidak terbaca sama sekali, `compared_product` berisi `null` dan SiPasti bilang begitu di jawabannya.
 
 `data/FirstMessage.kt`
 
@@ -1050,15 +1278,9 @@ private val LINK = Regex("""https?://[^\s<>"{}|\\^`\[\]]+""", RegexOption.IGNORE
 
 fun findLink(text: String): String? = LINK.find(text)?.value?.trimEnd('.', ',', '!', '?', ';', ':', ')')
 
-/** Teks dari tombol Share: seluruh teks jadi raw_text, link-nya jadi url. */
-fun requestFromShare(sharedText: String, question: String?): AnalyzeRequest {
-    val link = findLink(sharedText)
-    val hasOtherText = sharedText.replace(link.orEmpty(), "").isNotBlank()
-    return AnalyzeRequest(
-        url = link,
-        rawText = sharedText.trim().takeIf { hasOtherText },
-        question = question?.trim()?.ifBlank { null },
-    )
+/** Teks dari tombol Share atau yang ditempel: seluruh teks jadi raw_text, link-nya jadi url. */
+fun productFromText(text: String): ProductLink? = findLink(text)?.let { link ->
+    ProductLink(url = link, rawText = text.trim().takeIf { it != link })
 }
 
 /** Pesan pertama yang diketik sendiri, dengan atau tanpa link. */
@@ -1090,8 +1312,9 @@ import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
 import com.satriabajaringan.sipasti.data.AnalyzeRequest
+import com.satriabajaringan.sipasti.data.ProductLink
 import com.satriabajaringan.sipasti.data.photoAsBase64
-import com.satriabajaringan.sipasti.data.requestFromShare
+import com.satriabajaringan.sipasti.data.productFromText
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import kotlinx.coroutines.launch
 
@@ -1121,7 +1344,7 @@ class MainActivity : ComponentActivity() {
         val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
         val photo = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         when {
-            text.isNotEmpty() -> viewModel.start(requestFromShare(text, question = null), shownText = text)
+            text.isNotEmpty() -> viewModel.attach(productFromText(text) ?: ProductLink(rawText = text))
             photo != null -> lifecycleScope.launch {
                 val base64 = runCatching { contentResolver.photoAsBase64(photo) }.getOrNull() ?: return@launch
                 viewModel.start(AnalyzeRequest(imageBase64 = base64), shownText = "(screenshot)")
@@ -1131,17 +1354,17 @@ class MainActivity : ComponentActivity() {
 }
 ```
 
-Contoh ini langsung mengecek tanpa pertanyaan, jadi SiPasti menilai barangnya secara umum. Lebih bagus lagi kalau aplikasinya menampilkan teks Share dulu dan menanyakan "Mau dicek soal apa?", lalu mengisi `question`.
+Share kedua menambah kartu kedua, jadi user bisa membandingkan. Kalau obrolannya sudah berjalan, link barang yang baru ditambahkan ke dalam `question`; server yang menentukan itu pembanding atau barang baru.
 
-### Shopee sering minta judul atau screenshot
+### Kalau nama barangnya tidak ketemu
 
-Kalau link-nya cuma berisi angka, halamannya diblokir, dan teksnya tidak menyebut nama barang, jawabannya `needs_clarification` dengan `missing_fields` berisi `product_name_or_screenshot`:
+Ini jarang: halamannya tidak terbaca, link-nya cuma berisi angka, dan teksnya tidak menyebut nama barang. Atau barangnya memang sudah dihapus dari toko. Jawaban `/analyze` jadi `needs_clarification` dengan `missing_fields` berisi `product_name_or_screenshot`:
 
 ```json
 {
-  "session_id": "ses_MhTTSPQZ…",
+  "session_id": "ses_J8bklAdE…",
   "status": "needs_clarification",
-  "clarification_question": "Link Shopee ini mengarah ke URL ID produk (https://shopee.co.id/product/123456789/9876543210) tanpa nama produk di tautannya, dan halaman Shopee memblokir pembacaan otomatis. Boleh paste judul produknya atau unggah screenshot halaman produknya supaya aku bisa analisis secara akurat?",
+  "clarification_question": "Produk di link Shopee ini sudah tidak ada di tokonya. Boleh kirim link lain, atau ketik nama barang yang kamu maksud?",
   "missing_fields": [
     "product_name_or_screenshot"
   ],
@@ -1149,17 +1372,9 @@ Kalau link-nya cuma berisi angka, halamannya diblokir, dan teksnya tidak menyebu
 }
 ```
 
-Yang harus dikirim sesudahnya:
+Kirim balasannya sebagai `session_id` + `question`. Isinya cukup nama barang, atau link lain. Screenshot di `image_base64` juga diterima, tapi jangan jadikan itu permintaan utama. Kalau balasannya tetap tidak memuat nama, SiPasti bertanya lagi dengan `missing_fields` yang sama. Di kode atas, `needsProductName` dipakai untuk mengganti petunjuk di kolom chat jadi "Ketik nama barangnya".
 
-| User memberi | Kirim | Catatan |
-|---|---|---|
-| Judul barang (paling bagus) | `session_id` + `question` berisi judulnya, boleh dengan harga | Barangnya langsung dikenali |
-| Screenshot | `session_id` + `image_base64`, `question` boleh diisi | Judul yang terbaca di gambar jadi nama barangnya |
-| Judul dan screenshot | Ketiganya | Paling lengkap |
-
-Balasan seperti "ini screenshot-nya" tidak akan dikira nama barang. Kalau balasannya tetap tidak memuat nama, SiPasti bertanya lagi dengan `missing_fields` yang sama. Di kode atas, `needsProductName` dipakai untuk mengganti petunjuk di kolom chat jadi "Tempel judul barangnya".
-
-Setelah judulnya masuk, SiPasti masih bisa bertanya satu kali lagi soal barang milik user, jadi siap-siap menerima `needs_clarification` lebih dari sekali.
+Setelah namanya masuk, SiPasti masih bisa bertanya satu kali lagi soal barang milik user, jadi siap-siap menerima `needs_clarification` lebih dari sekali.
 
 ## 8. Foto
 

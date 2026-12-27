@@ -2,7 +2,7 @@
 
 Isi halaman ini jawaban asli SiPasti dari percobaan tanggal 27 Desember 2026, untuk tim dan persiapan demo hackathon. Tanda `…` berarti dipotong. Cara memakai API-nya ada di [android.md](android.md).
 
-Semua jawaban dari versi backend tepat sebelum perbaikan teks Share dan foto barang; bagian yang dicoba di sini tidak berubah. Beberapa pesan pertama memakai ulang temuan yang sudah tersimpan, jadi lebih cepat; itu ditandai **(tersimpan)**.
+Kasus 1 sampai 5 dari versi backend sebelum halaman toko dibaca langsung; kasus 6 dan 7 dari versi sesudahnya. Beberapa pesan pertama memakai ulang temuan yang sudah tersimpan, jadi lebih cepat; itu ditandai **(tersimpan)**.
 
 Screenshot-nya dari demo web. Demo web itu sendiri **tidak ada di branch ini**.
 
@@ -15,7 +15,8 @@ Screenshot-nya dari demo web. Demo web itu sendiri **tidak ada di branch ini**.
 | [Moondrop Chu 2 vs "eqz q1 pro"](#3-membandingkan-earphone) | 2 sampai 9 detik | Paham salah ketik, membandingkan, menjawab soal gaming |
 | [Pindah ke barang lain](#4-pindah-ke-barang-lain) | 15 detik | Obrolan baru dimulai sendiri |
 | [Celana baggy 166 cm / 44 kg](#5-celana-baggy) | 2 sampai 20 detik | Mengaku tidak tahu kalau tabel ukurannya tidak ada |
-| [Link Shopee](#6-link-shopee-yang-tidak-terbaca) | 1 sampai 5 detik | Meminta judul atau screenshot, bukan mengarang |
+| [Share link Shopee](#6-share-link-shopee) | 1 detik untuk kartunya, lalu 4 sampai 19 detik | Cukup share link, tanpa screenshot atau menyalin nama |
+| [Dua barang sekaligus](#7-dua-barang-dari-dua-toko) | 7 sampai 19 detik | Membandingkan barang Shopee dan Tokopedia dari halamannya masing-masing |
 
 ## 1. Charger untuk laptop dan HP
 
@@ -127,27 +128,52 @@ Barangnya: celana baggy katun twill Rp149.000, ukuran M, L, XL, dikirim sebagai 
 
 **Yang terlihat:** SiPasti bukan cuma untuk elektronik, dan tidak mengarang ukuran yang tidak ada.
 
-## 6. Link Shopee yang tidak terbaca
+## 6. Share link Shopee
 
-Link contoh yang cuma berisi angka, tanpa nama barang.
+Barangnya: SIMGOT EW300, dibagikan sebagai `https://id.shp.ee/fFseuwPn` saja. Kartu berisi nama, foto, dan toko muncul dalam waktu sekitar satu detik, sebelum user bertanya.
 
-**User:** link Shopee, "Aman buat cas laptop?" (5,2 detik)
+<img src="img/5-kartu.png" width="260" alt="Kartu barang di atas kolom chat, dengan usulan pertanyaan">
 
-> Link Shopee ini mengarah ke URL ID produk (…) tanpa nama produk di tautannya, dan halaman Shopee memblokir pembacaan otomatis. Boleh paste judul produknya atau unggah screenshot halaman produknya supaya aku bisa analisis secara akurat?
+Gambarnya memakai barang Tokopedia, yang harganya ikut tampil.
 
-**User:** "Charger GaN 65W 3 Port Fast Charging Rp189.000" (1,0 detik)
+**User:** "worth it gak?" (19,5 detik)
 
-> Biar aku bisa cek pasnya, laptop kamu merek dan tipe apa?
+> **Worth it kalau harganya di kisaran Rp1,5–1,7 juta.**
+>
+> … EW300 ini paket bagus: tiga driver di harga segitu jarang, suaranya seimbang, bass enak, treble nggak bikin telinga capek. Tapi harga di halaman Shopee-nya nggak kebaca, jadi worth it atau nggak tergantung harga yang kamu lihat …
 
-**Yang terlihat:** kalau halamannya tidak terbaca, SiPasti bilang terus terang dan tetap bisa lanjut dari judulnya.
+**User:** "garansinya gimana?" (4,4 detik)
+
+> Di halaman Shopee-nya tertulis "Garansi Resmi 1 Tahun" dari penjual Saban Audio Official. Itu klaim toko, jadi pastikan di chat penjual sebelum beli …
+
+**Yang terlihat:** deskripsi penjual benar-benar dibaca, dan harga yang tidak terbaca diakui, bukan ditebak.
+
+Kalau barangnya sudah dihapus dari toko, SiPasti bilang begitu dan meminta link lain atau nama barangnya.
+
+## 7. Dua barang dari dua toko
+
+SIMGOT EW300 dari Shopee dan Moondrop CHU 2 DSP dari Tokopedia, dua-duanya dikirim sebagai link pendek.
+
+<img src="img/6-dua-barang.png" width="260" alt="Pesan berisi dua kartu barang dan pertanyaan mending yang mana">
+
+**User:** "mending yang mana?" (15,9 detik; 7 sampai 9 detik kalau tersimpan)
+
+> Kalau kamu cari yang paling aman dan hemat, pilih Moondrop CHU 2 DSP: harganya jelas Rp565.000, tonality-nya dipuji … SIMGOT EW300 lebih menarik kalau kamu mau technicalities lebih tinggi dan sering main game, tapi harga EW300 belum kelihatan di halaman Shopee jadi belum bisa dibandingkan adil.
+
+**User:** "yang kedua ada varian yang lebih murah?" (4,3 detik)
+
+> Ada, di halaman Tokopedia itu varian NON DSP Rp449.000 dan CHU 3 Black Jack 3.5 Rp499.000, jadi dua-duanya lebih murah dari CHU 2 DSP Rp565.000. Tapi bedanya bukan cuma harga: NON DSP pakai jack 3.5mm tanpa mic, sedangkan DSP pakai USB-C dengan mic. …
+
+**Yang terlihat:** "yang kedua" dipahami, dan tiap harga menempel ke variannya.
 
 ## Yang masih lemah
 
 - **Kecepatan.** Pesan yang perlu mencari bisa 15 sampai 20 detik: celana baggy, foto label, dan ganti barang. Pesan yang tidak perlu mencari cuma 1 sampai 4 detik.
 - **Penilaian harga bisa beda antar percobaan**, karena sumber harganya sendiri bertentangan. Di versi sebelum ini, Poco yang sama pernah dibilang kemahalan; di versi ini dibilang masih wajar. Jangan jadikan "murah atau mahal" sebagai inti demo.
 - **Foto barang kadang kosong.** Kalau halaman tokonya tidak terbaca atau link fotonya sudah mati, tidak ada foto yang ditampilkan. Di percobaan ini banyak yang kosong karena link-nya kedaluwarsa; itu sudah diperbaiki sesudahnya.
-- **Ulasan pembeli tidak dibaca sama sekali.** Jangan bilang SiPasti merangkum ulasan.
-- **Shopee sering memblokir**, jadi user harus menempel judul. Untuk demo, link Tokopedia lebih aman.
+- **Ulasan pembeli tidak dibaca sama sekali.** Rating dan jumlah penilaian terbaca, isi ulasannya tidak. Jangan bilang SiPasti merangkum ulasan.
+- **Harga Shopee tidak terbaca.** Nama, foto, deskripsi, varian, dan rating terbaca, tapi harganya tidak. Untuk demo yang membahas harga, pakai link Tokopedia.
+- **Halaman toko bisa berubah atau memblokir sewaktu-waktu.** Tokopedia masih punya jalur cadangan; Shopee tidak, jadi SiPasti akan meminta user mengetik nama barangnya.
 - **Kalimatnya beda tiap kali.** Kesimpulannya biasanya sama, kata-katanya tidak. Sesekali ada kalimat yang kurang tepat, seperti di kasus earphone.
 
 ## Saran naskah demo
