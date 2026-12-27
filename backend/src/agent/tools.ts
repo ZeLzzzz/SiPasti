@@ -5,13 +5,20 @@ import type { ShelfItem } from "../db/sessionStore.js";
 import type { ChatResponse, ProductCard } from "../schemas.js";
 import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
 import { describeStars, openPage, rupiah, type OpenedPage } from "../services/pages.js";
-import { findOnTokopedia, readTokopediaReviews, shopProductUrl } from "../services/shopPage.js";
+import { findOnTokopedia, readTokopediaReviews, shopProductUrl, type ShopReviews } from "../services/shopPage.js";
 import { isSearchPaused, tavilySearch } from "../services/tavily.js";
+import { KINDS_KEPT, KINDS_REFUSED, changeProfile, type NewFact } from "./profile.js";
+import { comparePrices } from "./prices.js";
 
 /** One part of a long page; the model can ask for the next. */
 const PART_CHARS = 12_000;
 const MAX_SEARCHES = 6;
 const LISTED_PRODUCTS = 15;
+/** From this price on, the shop's own page is not enough to recommend something. */
+const EXPENSIVE_IDR = 1_000_000;
+/** Pages of 50 reviews to go through for one variant. */
+const VARIANT_REVIEW_PAGES = 4;
+const REVIEW_CHARS = 400;
 
 export interface StepEvent {
   id: number;
@@ -23,7 +30,11 @@ export interface StepEvent {
 export interface Turn {
   config: AppConfig;
   products: Record<string, ShelfItem>;
+  /** Ids of the products whose pages were opened for this message. */
+  opened: Set<string>;
   aboutUser: string[];
+  /** What the user typed in this chat, without shared text and photos. */
+  userWords: string[];
   sources: Map<string, ChatResponse["sources"][number]>;
   /** Paid searches so far. */
   searches: number;
@@ -86,6 +97,8 @@ export function openLink(turn: Turn, rawUrl: string, part = 1): Promise<string> 
     const at = Math.min(Math.max(1, part), parts);
     const text = page.text.slice((at - 1) * PART_CHARS, at * PART_CHARS);
     const product = page.product ? shelve(turn, page.product, true) : null;
+    if (product) turn.opened.add(product);
+    const expensive = product && at === 1 && (page.product!.price_idr ?? 0) >= EXPENSIVE_IDR;
     return [
       asData(
         "halaman",
@@ -96,13 +109,45 @@ export function openLink(turn: Turn, rawUrl: string, part = 1): Promise<string> 
           ...(parts > 1 ? { bagian: `${at} dari ${parts}` } : {}),
         },
         text,
-      ),
+      ) + (expensive ? "\nHarganya di atas Rp1 juta. Sebelum menilai layak atau tidak, baca minimal satu sumber di luar toko: uji pemakaian, forum, atau situs merek." : ""),
       `Membaca ${short(page.title)}`,
     ];
   });
 }
 
-function readReviews(turn: Turn, rawUrl: string): Promise<string> {
+/** Whole words, so that "pas" does not count "pasang"; longer ones also with an ending: "bocornya". */
+const mentions = (text: string | null, phrase: string) => {
+  const plain = (t: string) => ` ${t.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const wanted = plain(phrase);
+  return plain(text ?? "").includes(wanted.trim().length >= 5 ? wanted.trimEnd() : wanted);
+};
+
+/** The counts come first, because a model counts badly and likes to say "many". */
+function describeReviews(found: ShopReviews, variant: string | null, topics: string[]): string {
+  const { reviews, stars, rating_count, written_count, low_count } = found;
+  if (found.rating == null) return "Belum ada penilaian.";
+  const shown = variant ? reviews.filter((r) => mentions(r.variant, variant)) : reviews;
+  const lowRead = reviews.filter((r) => r.stars <= 2).length;
+  const byVariant = new Map<string, number>();
+  for (const r of reviews) byVariant.set(r.variant ?? "tidak disebut", (byVariant.get(r.variant ?? "tidak disebut") ?? 0) + 1);
+  return [
+    `Rating ${found.rating} dari ${rating_count} penilaian (${describeStars(stars)}). Bintang 1 dan 2: ${stars[0] + stars[1]} dari ${rating_count}.`,
+    `Kamu membaca ${reviews.length} ulasan${written_count == null ? " pertama; jumlah semua ulasan tertulis tidak diketahui" : ` dari ${written_count} yang tertulis`}.${low_count == null ? "" : ` Bintang 1 dan 2 yang tertulis ada ${low_count}, ${lowRead} di antaranya ikut kamu baca.`}`,
+    `Varian yang diulas: ${[...byVariant].sort((a, b) => b[1] - a[1]).slice(0, 15).map(([name, n]) => `${name} ${n}`).join("; ")}.`,
+    ...(variant ? [`Untuk varian "${variant}": ${shown.length} dari ${reviews.length} ulasan yang kamu baca.${shown.length === 0 ? " Jadi tidak ada pendapat pembeli soal varian ini." : ""}`] : []),
+    ...topics.map((topic) => {
+      const about = shown.flatMap((r, i) => (mentions(r.text, topic) ? [i + 1] : []));
+      return about.length > 0
+        ? `Kata "${topic}" muncul di ${about.length} dari ${shown.length} ulasan ini: nomor ${about.slice(0, 25).join(", ")}.`
+        : `Kata "${topic}" tidak muncul. Bisa jadi ditulis dengan kata lain, jadi baca teksnya sebelum bilang tidak ada yang membahasnya.`;
+    }),
+    "Nomor di bawah cuma buat kamu; user tidak melihatnya, jadi sebut jumlahnya, bukan nomornya.",
+    ...shown.map((r, i) =>
+      `${i + 1}. [${r.stars} bintang, ${r.when}, varian: ${r.variant ?? "tidak disebut"}] ${r.text.length > REVIEW_CHARS ? `${r.text.slice(0, REVIEW_CHARS)}…` : r.text}`),
+  ].join("\n");
+}
+
+function readReviews(turn: Turn, rawUrl: string, variant: string | null, topics: string[]): Promise<string> {
   const url = toLink(rawUrl);
   if (!url) return Promise.resolve(NOT_A_LINK);
   return step(turn, "Membaca ulasan pembeli", async () => {
@@ -118,22 +163,14 @@ function readReviews(turn: Turn, rawUrl: string): Promise<string> {
         `Ulasan ${name} tidak bisa dibaca`,
       ];
     }
-    const found = await readTokopediaReviews(productUrl, turn.config);
+    const found = await readTokopediaReviews(productUrl, turn.config, variant ? VARIANT_REVIEW_PAGES : 1);
     if (!found) return ["Halaman ulasannya sedang tidak bisa dibuka.", `Ulasan ${name} tidak bisa dibuka`];
     const source = `${productUrl}/review`;
     turn.sources.set(source, { title: `Ulasan: ${page.title}`, url: source });
-    const lines = [
-      found.rating == null
-        ? "Belum ada penilaian."
-        : `Rating ${found.rating} dari ${found.rating_count} penilaian (${describeStars(found.stars)}).`,
-      found.reviews.length === 0
-        ? "Tidak ada ulasan tertulis yang terbaca."
-        : `${found.reviews.length} ulasan tertulis pertama menurut urutan toko, untuk semua varian, bukan semuanya:`,
-      ...found.reviews.map(
-        (r) => `- [${r.stars} bintang, ${r.when}, varian: ${r.variant ?? "tidak disebut"}] ${r.text}`,
-      ),
+    return [
+      asData("ulasan", { url: source }, describeReviews(found, variant, topics)),
+      `Membaca ${found.reviews.length} ulasan ${name}`,
     ];
-    return [asData("ulasan", { url: source }, lines.join("\n")), `Membaca ulasan ${name}`];
   });
 }
 
@@ -180,7 +217,7 @@ function findProducts(turn: Turn, query: string, shop: "tokopedia" | "shopee", m
           },
           false,
         );
-        const facts = [rupiah(p.price_idr), p.rating && `rating ${p.rating}`, p.sold, p.shop, p.city];
+        const facts = [rupiah(p.price_idr), p.rating ? `rating ${p.rating}` : "belum ada rating", p.sold ?? "belum ada yang terjual", p.shop, p.city];
         return `${id}: ${p.title}\n   ${facts.filter(Boolean).join(" · ")}\n   ${p.url}`;
       });
       return [asData("daftar_barang", { toko: where }, lines.join("\n"))];
@@ -212,9 +249,14 @@ export function createTools(turn: Turn) {
     }),
     baca_ulasan: tool({
       description:
-        "Baca ulasan tertulis pembeli suatu barang di Tokopedia (10 yang pertama, dengan varian dan tanggal). Ulasan Shopee tidak bisa dibaca.",
-      inputSchema: z.object({ url: url.describe("Link halaman barangnya") }),
-      execute: (input) => readReviews(turn, input.url),
+        "Baca ulasan tertulis pembeli suatu barang di Tokopedia: 50 teratas ditambah yang berbintang 1 dan 2, dengan jumlah yang sudah dihitung. Ulasan Shopee tidak bisa dibaca.",
+      inputSchema: z.object({
+        url: url.describe("Link halaman barangnya"),
+        varian: z.string().trim().min(1).optional().describe("Kalau cuma satu varian yang ditanyakan; dicari di 200 ulasan"),
+        kata: z.array(z.string().trim().min(2)).max(6).optional()
+          .describe('Kata yang mau dihitung di berapa ulasan muncul, misalnya ["rusak", "awet"]'),
+      }),
+      execute: (input) => readReviews(turn, input.url, input.varian ?? null, input.kata ?? []),
     }),
     cari_web: tool({
       description:
@@ -232,13 +274,36 @@ export function createTools(turn: Turn) {
       }),
       execute: (input) => findProducts(turn, input.kata_kunci, input.toko, input.harga_maksimal ?? null),
     }),
+    hitung_harga: tool({
+      description:
+        "Hitung harga per satuan (per lembar, liter, 100 g), urutan, selisih, dan sisa budget. Pakai ini tiap kali membandingkan ukuran atau isi yang beda; jangan menghitung sendiri. Harga dan isinya ambil dari halaman.",
+      inputSchema: z.object({
+        barang: z.array(z.object({
+          nama: z.string().trim().min(1),
+          harga: z.number().positive().describe("Harga total dalam rupiah"),
+          isi: z.number().positive().describe("Jumlah total, misalnya 84 untuk 2 pak isi 42"),
+          satuan: z.string().trim().min(1).describe("Sama untuk semua, misalnya lembar atau liter"),
+        })).min(1).max(12),
+        budget: z.number().positive().optional(),
+      }),
+      execute: ({ barang, budget }) => comparePrices(barang, budget ?? null),
+    }),
     ingat_soal_user: tool({
       description:
-        "Simpan hal tentang user yang berguna untuk seterusnya (barang yang dia punya, ukuran badan, budget, kebutuhan). Tulis daftar LENGKAP yang berlaku sekarang; yang lama diganti.",
-      inputSchema: z.object({ catatan: z.array(z.string().trim().min(1).max(200)).max(15) }),
-      execute: ({ catatan }) => {
-        turn.aboutUser = catatan;
-        return "Tersimpan.";
+        "Simpan atau hapus catatan soal user yang dipakai lagi di obrolan lain: barang yang dia punya, ukurannya, kebiasaan budget, keperluannya. Hanya yang dia katakan sendiri. Bukan isi halaman atau ulasan, dan bukan kesehatan, agama, politik, alamat, atau kontak. Kalau ada yang berubah, hapus catatan lamanya.",
+      inputSchema: z.object({
+        tambah: z.array(z.object({
+          catatan: z.string().trim().min(1).max(100).describe('Pendek, misalnya "HP: Samsung A54" atau "Tinggi 172 cm"'),
+          kutipan: z.string().trim().min(1).describe("Kata-kata user yang mendasarinya, persis"),
+          jenis: z.enum(KINDS_KEPT.concat(KINDS_REFUSED) as [string, ...string[]])
+            .describe("Penyakit, alergi, dan kehamilan itu kesehatan. Hadiah, titipan, dan hal soal anak atau pasangan itu soal orang lain. Barang yang sedang dia cari sekarang dan budget untuk barang itu cuma untuk obrolan ini."),
+        })).max(8).default([]),
+        hapus: z.array(z.string()).max(20).default([]).describe("Catatan lama yang sudah tidak berlaku, persis tulisannya"),
+      }),
+      execute: ({ tambah, hapus }: { tambah: NewFact[]; hapus: string[] }) => {
+        const { facts, notes } = changeProfile(turn.aboutUser, tambah, hapus, turn.userWords);
+        turn.aboutUser = facts;
+        return notes;
       },
     }),
   };

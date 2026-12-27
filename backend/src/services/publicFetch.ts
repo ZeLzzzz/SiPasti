@@ -76,17 +76,19 @@ const dispatcher = new Agent({ connect: { lookup: publicLookup } });
 /** One request to a public address. Redirects are returned, so every hop is checked by the caller. */
 export async function publicFetch(
   url: string,
-  options: { userAgent: string; timeoutMs: number },
+  options: { userAgent: string; timeoutMs: number; /** Sent as JSON with POST. */ json?: unknown },
 ): Promise<Response> {
   assertPublicUrl(new URL(url));
   try {
     return await fetch(url, {
       dispatcher,
       redirect: "manual",
+      ...(options.json === undefined ? {} : { method: "POST", body: JSON.stringify(options.json) }),
       headers: {
         "User-Agent": options.userAgent,
         Accept: "text/html,application/xhtml+xml,*/*;q=0.8",
         "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
+        ...(options.json === undefined ? {} : { "Content-Type": "application/json" }),
       },
       signal: AbortSignal.timeout(options.timeoutMs),
     } as unknown as RequestInit);

@@ -101,10 +101,14 @@ export async function readShopPage(url: string, config: AppConfig): Promise<Shop
   const shop = shopFor(url);
   if (!shop) return { status: "unreadable" };
   const gone = { status: "gone" } as const;
-  return (await readShop(["shop-page-2", shop.url], shop.url, MOBILE_USER_AGENT, config, (html) => {
-    const result = html == null ? gone : shop.parse(html);
+  const read = () => readShop(["shop-page-2", shop.url], shop.url, MOBILE_USER_AGENT, config, (html) => {
+    const result: ShopPageResult = html == null ? gone : shop.parse(html);
     return { value: result, keep: result.status === "read" };
-  })) ?? { status: "unreadable" };
+  });
+  let result = await read();
+  // Now and then a page comes without its data; the next one has it. A refusal gives null: no retry.
+  if (result?.status === "unreadable") result = await read();
+  return result ?? { status: "unreadable" };
 }
 
 /** Null when the shop could not be read. `parse` gets null when it answers "not found". */
@@ -113,11 +117,12 @@ async function readShop<T>(
   url: string,
   userAgent: string,
   config: AppConfig,
-  parse: (html: string | null) => { value: T; keep: boolean },
+  parse: (body: string | null) => { value: T; keep: boolean },
+  json?: unknown,
 ): Promise<T | null> {
   try {
     return await lookup<T>(cacheKey, PRICE_TTL_S, null, config, async () => ({
-      ...parse(await requestShop(url, userAgent)),
+      ...parse(await requestShop(url, userAgent, json)),
       paid: false,
     }));
   } catch (error) {
@@ -127,15 +132,15 @@ async function readShop<T>(
   }
 }
 
-async function requestShop(url: string, userAgent: string): Promise<string | null> {
-  const { host } = new URL(url);
+async function requestShop(url: string, userAgent: string, json?: unknown): Promise<string | null> {
+  const host = new URL(url).host.replace(/^(?:www|gql)\./, "");
   if (Date.now() < (refusedUntil.get(host) ?? 0)) throw new Error(`${host} refused recently`);
 
   const startAt = Math.max(Date.now(), nextRequestAt.get(host) ?? 0);
   nextRequestAt.set(host, startAt + REQUEST_GAP_MS);
   await delay(startAt - Date.now());
 
-  const response = await publicFetch(url, { userAgent, timeoutMs: REQUEST_TIMEOUT_MS });
+  const response = await publicFetch(url, { userAgent, timeoutMs: REQUEST_TIMEOUT_MS, json });
   if (response.ok) return readLimited(response);
   await response.body?.cancel();
   if (response.status === 404 || response.status === 410) return null;
@@ -154,17 +159,50 @@ export interface Review {
 
 export interface ShopReviews {
   rating: number | null;
-  /** Everyone who gave stars; `reviews` holds only the first part of the written ones. */
+  /** Everyone who gave stars; many of them wrote nothing. */
   rating_count: number;
+  /** Ratings per star, one star first. */
   stars: number[];
+  /** All written reviews in the shop, and those with one or two stars. Null when only the page was read. */
+  written_count: number | null;
+  low_count: number | null;
+  /** The ones read here: the first in the shop's order, then the low ones that were not among them. */
   reviews: Review[];
 }
 
-/** The first written reviews of a Tokopedia product. Shopee refuses requests for its reviews. */
+const REVIEWS_PER_PAGE = 50;
+const LOW_REVIEWS = 30;
+const REVIEW_API = "https://gql.tokopedia.com/graphql/productReviewList";
+const RATING_QUERY =
+  'query($url:String!){productrevGetProductRatingAndTopics(productURL:$url productID:"" filterBy:"" pageSource:""){rating{ratingScore totalRating detail{rate totalReviews}}}}';
+const REVIEWS_QUERY =
+  'query($url:String!$page:Int!$limit:Int!$filterBy:String){productrevGetProductReviewList(productID:"" productURL:$url page:$page limit:$limit sortBy:"informative_score desc" filterBy:$filterBy){list{id:feedbackID variantName message productRating reviewCreateTimestamp} totalReviews}}';
+
+/**
+ * Written reviews of a Tokopedia product, with the low ones asked for separately. This is the request
+ * the shop's own review page makes, without a login; when it fails, that page itself still holds the
+ * first ten. Shopee refuses requests for its reviews.
+ */
 export async function readTokopediaReviews(
   productUrl: string,
   config: AppConfig,
+  /** How far to read: more pages find more reviews of one variant. */
+  pages = 1,
 ): Promise<ShopReviews | null> {
+  const list = (page: number, limit: number, filterBy: string) => ({
+    query: REVIEWS_QUERY,
+    variables: { url: productUrl, page, limit, filterBy },
+  });
+  const body = [
+    { query: RATING_QUERY, variables: { url: productUrl } },
+    list(1, LOW_REVIEWS, "rating=1,2"),
+    ...Array.from({ length: pages }, (_, i) => list(i + 1, REVIEWS_PER_PAGE, "")),
+  ];
+  const full = await readShop<ShopReviews | null>(["shop-reviews-2", productUrl, String(pages)], REVIEW_API, MOBILE_USER_AGENT, config, (json) => {
+    const value = json == null ? null : parseReviewAnswer(json);
+    return { value, keep: value != null };
+  }, body);
+  if (full) return full;
   const url = `${productUrl}/review`;
   return readShop(["shop-reviews", url], url, MOBILE_USER_AGENT, config, (html) => {
     const value = html == null ? null : parseTokopediaReviews(html);
@@ -305,6 +343,7 @@ const entryStartingWith = (root: State | undefined, prefix: string) =>
   Object.entries(root ?? {}).find(([key]) => key.startsWith(prefix))?.[1];
 
 const TokopediaReviewSchema = z.object({
+  id: z.string().optional(),
   productRating: z.number(),
   variantName: text,
   message: z.string().catch(""),
@@ -316,25 +355,64 @@ const TokopediaRatingSchema = z.object({
   detail: z.array(z.object({ rate: z.number(), totalReviews: z.number() })),
 });
 
+function readRating(data: unknown): Pick<ShopReviews, "rating" | "rating_count" | "stars"> | null {
+  const rating = TokopediaRatingSchema.safeParse(data);
+  if (!rating.success) return null;
+  const { totalRating, ratingScore, detail } = rating.data;
+  return {
+    rating: totalRating > 0 ? ratingScore : null,
+    rating_count: totalRating,
+    stars: [1, 2, 3, 4, 5].map((star) => detail.find((d) => d.rate === star)?.totalReviews ?? 0),
+  };
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
+const decodeEntities = (message: string) => message.replace(/&(amp|lt|gt|quot|#39);/g, (_, name) => ENTITIES[name]);
+
+function readReviewList(list: unknown[]): Array<Review & { id?: string }> {
+  return list.flatMap((entry) => {
+    const review = TokopediaReviewSchema.safeParse(entry);
+    if (!review.success || !review.data.message.trim()) return [];
+    const { id, productRating, variantName, message, reviewCreateTimestamp } = review.data;
+    return [{ id, stars: productRating, variant: variantName, when: reviewCreateTimestamp, text: decodeEntities(message).trim() }];
+  });
+}
+
+/** The answers to the rating, the low reviews, and one or more pages of all reviews, in that order. */
+export function parseReviewAnswer(json: string): ShopReviews | null {
+  let answers: State[];
+  try {
+    answers = JSON.parse(json);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(answers)) return null;
+  const rating = readRating(answers[0]?.data?.productrevGetProductRatingAndTopics?.rating);
+  const [low, ...pages] = answers.slice(1).map((answer) => answer?.data?.productrevGetProductReviewList);
+  if (!rating || !Array.isArray(low?.list) || !Array.isArray(pages[0]?.list)) return null;
+  const found = new Map(
+    [...pages, low].flatMap((page) => readReviewList(page?.list ?? [])).map(({ id, ...review }) => [id, review]),
+  );
+  return {
+    ...rating,
+    written_count: count.parse(pages[0].totalReviews),
+    low_count: count.parse(low.totalReviews),
+    reviews: [...found.values()],
+  };
+}
+
 export function parseTokopediaReviews(html: string): ShopReviews | null {
   const state = tokopediaState(html);
-  const rating = TokopediaRatingSchema.safeParse(
-    entryStartingWith(state?.ROOT_QUERY, "productrevGetProductRatingAndTopics")?.rating,
-  );
-  if (!rating.success) return null;
+  const rating = readRating(entryStartingWith(state?.ROOT_QUERY, "productrevGetProductRatingAndTopics")?.rating);
+  if (!rating) return null;
   const list = entryStartingWith(state!.ROOT_QUERY, "productrevGetProductReviewList")?.list ?? [];
   return {
-    rating: rating.data.totalRating > 0 ? rating.data.ratingScore : null,
-    rating_count: rating.data.totalRating,
-    stars: [1, 2, 3, 4, 5].map(
-      (star) => rating.data.detail.find((d) => d.rate === star)?.totalReviews ?? 0,
+    ...rating,
+    written_count: null,
+    low_count: null,
+    reviews: readReviewList(list.map((ref: { __ref?: string }) => (ref.__ref ? state![ref.__ref] : ref))).map(
+      ({ id: _id, ...review }) => review,
     ),
-    reviews: list.flatMap((ref: { __ref?: string }) => {
-      const review = TokopediaReviewSchema.safeParse(ref.__ref ? state![ref.__ref] : ref);
-      if (!review.success || !review.data.message.trim()) return [];
-      const { productRating, variantName, message, reviewCreateTimestamp } = review.data;
-      return [{ stars: productRating, variant: variantName, when: reviewCreateTimestamp, text: message.trim() }];
-    }),
   };
 }
 

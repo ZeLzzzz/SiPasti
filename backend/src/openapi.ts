@@ -109,6 +109,15 @@ export function buildOpenApiSpec() {
               },
             },
             image_base64: { type: "string", nullable: true, description: "Foto (data URL atau base64)" },
+            about_user: {
+              type: "array",
+              nullable: true,
+              maxItems: 30,
+              items: { type: "string", maxLength: 200 },
+              description:
+                "Catatan soal user yang disimpan aplikasi, dari `about_user` di respons sebelumnya. Kalau dikirim, menggantikan yang diingat chat ini, jadi yang sudah dihapus user ikut hilang.",
+              example: ["HP: Samsung A54"],
+            },
           },
         },
         ChatResponse: {
@@ -150,8 +159,10 @@ export function buildOpenApiSpec() {
             about_user: {
               type: "array",
               items: { type: "string" },
-              description: "Yang diingat soal user di chat ini.",
-              example: ["HP Samsung A54", "budget 300 ribu"],
+              maxItems: 30,
+              description:
+                "Semua catatan soal user sekarang. Simpan di perangkat dan kirim lagi di pesan berikutnya, juga di chat baru. Server tidak menyimpannya di luar chat ini.",
+              example: ["HP: Samsung A54", "Budget biasanya mentok Rp600.000"],
             },
           },
         },

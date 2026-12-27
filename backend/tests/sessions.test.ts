@@ -47,11 +47,11 @@ describe.skipIf(!testDbUrl)("stored chats (sipasti_test)", () => {
     stubLlm({
       web: () => new Response(page),
       steps: [
-        { tools: [{ name: "ingat_soal_user", input: { catatan: ["HP Samsung A54"] } }] },
+        { tools: [{ name: "ingat_soal_user", input: { tambah: [{ catatan: "HP Samsung A54", kutipan: "hpku samsung a54", jenis: "barang yang dia punya" }] } }] },
         "Bagus.\n@KARTU: P1\n@SARAN:",
       ],
     });
-    const first = await read(await appWith(store)({ message: "bagus?", links: [{ url: PRODUCT_URL }] }));
+    const first = await read(await appWith(store)({ message: "hpku samsung a54, bagus?", links: [{ url: PRODUCT_URL }] }));
     expect(first.session_id).toMatch(/^ses_[\w-]{20,}$/);
 
     const restarted = new PostgresSessionStore(testDbUrl!);
@@ -62,7 +62,7 @@ describe.skipIf(!testDbUrl)("stored chats (sipasti_test)", () => {
       expect(second.cards[0].url).toBe(PRODUCT_URL);
       const sent = JSON.stringify(llm.requests[0].messages);
       expect(sent).toContain("Garansi Resmi 1 Tahun");
-      expect(sent).toContain("Soal user: HP Samsung A54");
+      expect(sent).toContain("Yang kamu ingat soal user: HP Samsung A54");
       expect(sent).toContain("P1 = SIMGOT EW300");
       // Everything the model did in the first message is still there, in order.
       expect(llm.requests[0].messages.map((m) => m.role)).toEqual([

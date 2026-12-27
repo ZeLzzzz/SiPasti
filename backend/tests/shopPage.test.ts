@@ -4,6 +4,7 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { PreviewResponseSchema } from "../src/schemas.js";
 import {
+  parseReviewAnswer,
   parseShopeePage,
   parseTokopediaListing,
   parseTokopediaPage,
@@ -109,6 +110,15 @@ describe("shop pages", () => {
     expect(parseTokopediaReviews("<html>captcha</html>")).toBeNull();
   });
 
+  it("reads all counts of the reviews, and the low ones besides the first", () => {
+    const found = parseReviewAnswer(fixture("tokopedia-review-answer.json"))!;
+    expect(found).toMatchObject({ rating: 4.6, rating_count: 254, stars: [7, 5, 13, 21, 208], written_count: 149, low_count: 11 });
+    expect(found.reviews.map((r) => r.stars)).toEqual([5, 5, 5, 5, 2, 2, 2]);
+    expect(found.reviews.at(-3)).toMatchObject({ variant: "Default", text: expect.stringContaining("gagang") });
+    expect(parseReviewAnswer('[{"errors":[]}]')).toBeNull();
+    expect(parseReviewAnswer("<html>")).toBeNull();
+  });
+
   it("reads the search list with prices and product links", () => {
     const list = parseTokopediaListing(fixture("tokopedia-find.html"));
     expect(list.map((p) => p.price_idr)).toEqual([264088, 276545, 272690, 239000]);
@@ -166,6 +176,13 @@ describe("POST /api/v1/preview", () => {
     expect(await preview({ raw_text: "tanpa link" })).toMatchObject({ page_status: "no_link" });
     expect((await post("/api/v1/preview", {})).status).toBe(422);
     expect((await post("/api/v1/preview", { url: SHOPEE_URL }, { SIPASTI_API_KEY: "k" })).status).toBe(401);
+  });
+
+  it("reads a page again when it came without its data", async () => {
+    let requests = 0;
+    stubLlm({ web: (url) => (url === TOKOPEDIA_URL && ++requests === 1 ? new Response("<html></html>") : shops({ [TOKOPEDIA_URL]: TOKOPEDIA })(url)) });
+    expect(await preview({ url: TOKOPEDIA_URL })).toMatchObject({ page_status: "read", price_idr: 565000 });
+    expect(requests).toBe(2);
   });
 
   it("asks a shop that refuses only once, then uses the fallback", async () => {

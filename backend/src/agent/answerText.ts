@@ -18,15 +18,16 @@ export class AnswerText {
     return this.advance(this.visible(true));
   }
 
-  finish(): { rest: string; text: string; cardIds: string[]; suggestions: string[] } {
+  finish(): { rest: string; text: string; /** Null when the line is missing. */ cardIds: string[] | null; suggestions: string[] } {
     const text = this.visible(false);
     const trailer = stripThinkingTags(this.raw).match(TRAILER)?.[0] ?? "";
-    const line = (name: string) => trailer.match(new RegExp(`@${name}[*_ ]*:[*_]*(.*)`))?.[1] ?? "";
+    const line = (name: string) => trailer.match(new RegExp(`@${name}[*_ ]*:[*_]*(.*)`))?.[1] ?? null;
+    const cards = line("KARTU");
     return {
       rest: this.advance(text),
       text,
-      cardIds: line("KARTU").match(/P\d+/g) ?? [],
-      suggestions: line("SARAN")
+      cardIds: cards == null ? null : (cards.match(/P\d+/g) ?? []),
+      suggestions: (line("SARAN") ?? "")
         .split("|")
         .map((s) => s.replace(/^[\s"*\d.)-]+|[\s"*]+$/g, ""))
         .filter((s) => s.length > 2 && s.length <= 80)

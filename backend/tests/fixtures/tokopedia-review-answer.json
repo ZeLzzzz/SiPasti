@@ -1,0 +1,101 @@
+[
+ {
+  "data": {
+   "productrevGetProductRatingAndTopics": {
+    "rating": {
+     "ratingScore": "4.6",
+     "totalRating": 254,
+     "detail": [
+      {
+       "rate": 5,
+       "totalReviews": 208
+      },
+      {
+       "rate": 4,
+       "totalReviews": 21
+      },
+      {
+       "rate": 3,
+       "totalReviews": 13
+      },
+      {
+       "rate": 2,
+       "totalReviews": 5
+      },
+      {
+       "rate": 1,
+       "totalReviews": 7
+      }
+     ]
+    }
+   }
+  }
+ },
+ {
+  "data": {
+   "productrevGetProductReviewList": {
+    "list": [
+     {
+      "id": "2039689118",
+      "variantName": "Default",
+      "message": "gak ada gagang nya, tidak bisa dipegang ketika memasak",
+      "productRating": 2,
+      "reviewCreateTimestamp": "8 bulan lalu"
+     },
+     {
+      "id": "2327504503",
+      "variantName": "Default",
+      "message": "Diterima dlm kondisi pecah & kaca indikator  dgn 3 lubang bentuk hati yg gak tahu apa fungsinya, krn bolong 😭",
+      "productRating": 2,
+      "reviewCreateTimestamp": "2 bulan lalu"
+     },
+     {
+      "id": "1301352747",
+      "variantName": "Default",
+      "message": "Ada rupa ada harga... kaget dg harga sgitu yg datang ringkih skali nyaris kayak mainan jd sangsi ap iya ini bs awet minimal 1th ae",
+      "productRating": 2,
+      "reviewCreateTimestamp": "Lebih dari 1 tahun lalu"
+     }
+    ],
+    "totalReviews": 11
+   }
+  }
+ },
+ {
+  "data": {
+   "productrevGetProductReviewList": {
+    "list": [
+     {
+      "id": "2322551696",
+      "variantName": "Default",
+      "message": "Kapasitas: 2L\nDesain: bagus.kecil imut imut.cukup keluarga kecil\nberfungsi dengan baik",
+      "productRating": 5,
+      "reviewCreateTimestamp": "3 bulan lalu"
+     },
+     {
+      "id": "2233291419",
+      "variantName": "Default",
+      "message": "Quality of work: Baru nyoba colokan ke listrik, aman panas\nCapacity: 2 L\nDesign: Minimalis simple bagus\nNanti coba masak nasi baru review lagi",
+      "productRating": 5,
+      "reviewCreateTimestamp": "4 bulan lalu"
+     },
+     {
+      "id": "2463459241",
+      "variantName": "",
+      "message": "Sukses bikin nasi dan sup hangat utk keluarga. Mantap produk sangat bagus. Pengiriman cepat. Sampai dalam keadaan baik. Terimakasih seller sukses selalu.",
+      "productRating": 5,
+      "reviewCreateTimestamp": "5 hari lalu"
+     },
+     {
+      "id": "1301352767",
+      "variantName": "Default",
+      "message": "Kualitas pengerjaan: Sesuai dengan Harga bagus halus\nKapasitas: kecil banget pas buat anak kos\nDesain: Mantap Rapi\nPerforma: Terlalu susah tombolnya",
+      "productRating": 5,
+      "reviewCreateTimestamp": "Lebih dari 1 tahun lalu"
+     }
+    ],
+    "totalReviews": 149
+   }
+  }
+ }
+]
