@@ -58,6 +58,35 @@ function toMessage(turn: StubTurn) {
   };
 }
 
+function chatReply(reply: StubTurn): Response {
+  return Response.json({
+    id: "stub",
+    created: 0,
+    model: "stub",
+    choices: [
+      {
+        index: 0,
+        message: toMessage(reply),
+        finish_reason: typeof reply === "string" ? "stop" : "tool_calls",
+      },
+    ],
+    usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
+  });
+}
+
+/**
+ * Unless the test decides `product_in_message` itself, the stub takes the first line of the product
+ * text as the name, as the real model does for plain product text.
+ */
+function withProductName<T>(reply: T, messages: Array<{ content: unknown }>): T | string {
+  if (typeof reply !== "string" || !reply.startsWith("{") || reply.includes("product_in_message")) {
+    return reply;
+  }
+  const prompt = messages.map((m) => JSON.stringify(m.content)).join("");
+  const name = prompt.match(/TEKS PRODUK: (.*?)(?: Rp|\. |\\)/)?.[1] ?? null;
+  return JSON.stringify({ ...JSON.parse(reply), product_in_message: name });
+}
+
 /**
  * Replaces fetch with an OpenAI-compatible stub. `followUp` turns are played in order and the last
  * one repeats. Requests to other hosts go to `web`, or fail the test.
@@ -65,6 +94,8 @@ function toMessage(turn: StubTurn) {
 export function stubLlm(options: {
   understanding?: string | { status: number };
   verdict?: { status: number };
+  /** What the vision model reads from an attached photo. */
+  vision?: Record<string, unknown>;
   followUp?: StubTurn | StubTurn[];
   web?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>;
 }) {
@@ -88,6 +119,9 @@ export function stubLlm(options: {
       messages: Array<{ role: string; content: unknown }>;
     };
     const text = JSON.stringify(body.messages);
+    if (text.includes("SiPasti Vision")) {
+      return chatReply(JSON.stringify({ summary: "", specs: {}, ...options.vision }));
+    }
     const kind: keyof typeof calls = text.includes("Kamu tahap awal SiPasti")
       ? "understanding"
       : text.includes("Kamu sedang melanjutkan obrolan")
@@ -100,7 +134,7 @@ export function stubLlm(options: {
 
     const reply =
       kind === "understanding"
-        ? (options.understanding ?? understandingJson())
+        ? withProductName(options.understanding ?? understandingJson(), body.messages)
         : kind === "research"
           ? "Catatan riset."
           : kind === "followUp"
@@ -109,19 +143,7 @@ export function stubLlm(options: {
     if (typeof reply !== "string" && "status" in reply) {
       return Response.json({ error: { message: "stub failure" } }, { status: reply.status });
     }
-    return Response.json({
-      id: "stub",
-      created: 0,
-      model: "stub",
-      choices: [
-        {
-          index: 0,
-          message: toMessage(reply),
-          finish_reason: typeof reply === "string" ? "stop" : "tool_calls",
-        },
-      ],
-      usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
-    });
+    return chatReply(reply);
   });
 
   return { calls, prompts };

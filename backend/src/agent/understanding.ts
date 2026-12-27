@@ -8,10 +8,14 @@ const UNDERSTANDING_TIMEOUT_MS = 8_000;
 /** Reserved for the blocked-page flow, which treats the next reply as the product title. */
 export const PRODUCT_NAME_FIELD = "product_name_or_screenshot";
 
+/** What the model writes for a product nothing has named yet. */
+export const UNKNOWN_PRODUCT = "belum diketahui";
+
 const UnderstandingSchema = z.object({
   product: z.string().trim().min(2),
   product_kind: z.string().trim().min(2),
   product_in_message: z.string().trim().min(4).nullable().catch(null).default(null),
+  price_seen: z.number().int().positive().nullable().catch(null).default(null),
   intent: z.enum(["fit", "compare", "worth_it", "find_cheaper", "other"]),
   other_products: z
     .array(
@@ -60,7 +64,8 @@ function buildPrompt(input: UnderstandingInput): string {
     "Isi JSON dengan urutan field ini:",
     '{"product": "merek dan model singkat produk ini",',
     '"product_kind": "jenis barangnya, 1-3 kata, istilah yang umum dipakai untuk mencari di web",',
-    '"product_in_message": "judul produk (beserta harganya kalau ada) persis seperti tertulis di pesan user" | null kalau pesan user tidak menyebut nama produknya,',
+    '"product_in_message": "nama barang yang mau dicek, disalin selengkap yang tertulis di TEKS PRODUK atau pesan user, tanpa harga" | null hanya kalau namanya tidak tertulis di sana,',
+    '"price_seen": harga barang itu yang tertulis di TEKS PRODUK atau pesan user, sebagai angka: harga akhirnya, bukan besar potongan, ongkir, atau budget | null,',
     '"intent": "fit" (cocok/muat buat user) | "compare" (pilih A atau B) | "worth_it" (bagus/layak dibeli) | "find_cheaper" | "other",',
     '"other_products": [{"mentioned": "persis tulisan user", "likely_name": "merek dan model yang dimaksud", "is_guess": boolean}],',
     '"budget_idr": number | null,',
@@ -68,6 +73,7 @@ function buildPrompt(input: UnderstandingInput): string {
     '"clarification": {"question": string, "missing_fields": ["snake_case"]} | null}',
     "",
     "Aturan:",
+    `- product_in_message: tetap diisi walaupun product sudah diisi. Merek dan tipe, atau jenis barangnya kalau tidak bermerek. Kalimat promo, ajakan membuka toko, sebutan seperti 'barang ini', dan keterangan soal foto bukan nama barang. Barang milik user dan pembanding juga bukan. Jangan menebak dari harga atau link. Kalau null dan PRODUK juga belum diketahui, isi product dan product_kind dengan '${UNKNOWN_PRODUCT}' dan clarification null.`,
     "- other_products: hanya produk lain yang disebut user sebagai pembanding, bukan barang miliknya. Kalau kamu tidak yakin merek/model itu ada persis seperti yang ditulis, is_guess true dan isi likely_name dengan produk nyata sejenis yang ejaannya paling dekat: ubah sesedikit mungkin huruf, dan pertahankan nomor serta nama seri yang ditulis user.",
     "- budget_idr: hanya batas uang yang disebut user, bukan harga produk.",
     "- user_side: isi hanya kalau user bertanya kecocokan untuk dirinya atau barangnya; selain itu []. Ambil detail dari pertanyaan, profil, percakapan, dan foto. detail null hanya kalau sama sekali belum ada keterangan; satu keterangan saja (ukuran, kapasitas, atau tipe) sudah dihitung ada.",
@@ -80,7 +86,7 @@ function buildPrompt(input: UnderstandingInput): string {
       ? []
       : ["- User sudah pernah ditanya. clarification WAJIB null."]),
     "",
-    `PRODUK: ${input.productTitle ?? "(lihat foto)"}`,
+    `PRODUK: ${input.productTitle ?? `(${UNKNOWN_PRODUCT})`}`,
     input.productText ? `TEKS PRODUK: ${input.productText.slice(0, 1200)}` : "",
     `PERTANYAAN USER: ${input.question?.trim() || "(tidak ada)"}`,
     `PROFIL USER: ${JSON.stringify(input.profile)}`,

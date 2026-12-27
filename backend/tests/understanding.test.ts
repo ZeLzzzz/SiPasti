@@ -182,7 +182,8 @@ describe("request understanding", () => {
   it("reads the product name from share text when the page itself is blocked", async () => {
     stubLlm({
       understanding: understandingJson({
-        product_in_message: "Sepatu Lari Ortuseight Rp399.000",
+        product_in_message: "Sepatu Lari Ortuseight",
+        price_seen: 399000,
         clarification: null,
       }),
     });

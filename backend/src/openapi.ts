@@ -74,7 +74,8 @@ export function buildOpenApiSpec() {
             raw_text: {
               type: "string",
               nullable: true,
-              description: "Judul/deskripsi produk yang ditempel manual oleh pengguna",
+              description:
+                "Judul/deskripsi produk, atau seluruh teks Share dari marketplace. Tanpa `url`, link marketplace pertama di teks ini yang dipakai.",
             },
             profile: {
               allOf: [{ $ref: "#/components/schemas/UserProfile" }],

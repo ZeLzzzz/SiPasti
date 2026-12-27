@@ -19,6 +19,9 @@ export const INDONESIAN_MARKETPLACE_DOMAINS = [
   "blibli.com",
 ] as const;
 
+/** Followed when sent as the product link, but they can point anywhere. */
+const GENERIC_SHORTLINK_HOSTS = ["bit.ly", "tinyurl.com", "t.co"];
+
 const SHORTLINK_HOSTS = new Set([
   "tk.tokopedia.com",
   "tokopedia.link",
@@ -27,9 +30,7 @@ const SHORTLINK_HOSTS = new Set([
   "shope.ee",
   "s.shopee.co.id",
   "blibli.app.link",
-  "bit.ly",
-  "tinyurl.com",
-  "t.co",
+  ...GENERIC_SHORTLINK_HOSTS,
 ]);
 
 const WRAPPER_URL_PARAMS = ["redir", "redirect", "url", "target", "af_web_dp", "deep_link_value"];
@@ -157,6 +158,23 @@ export function isIndonesianMarketplaceUrl(url?: string | null): boolean {
   } catch {
     return false;
   }
+}
+
+/** The first marketplace link in a text the user pasted or shared. */
+export function findMarketplaceLink(text: string): string | null {
+  return (
+    extractUrls(text).find(
+      (url) =>
+        isIndonesianMarketplaceUrl(url) ||
+        (isShortlinkUrl(url) && !GENERIC_SHORTLINK_HOSTS.includes(new URL(url).hostname)),
+    ) ?? null
+  );
+}
+
+export function extractUrls(text: string): string[] {
+  return (text.match(/https?:\/\/[^\s<>"{}|\\^`[\]]+/gi) ?? []).map((u) =>
+    u.replace(/[.,!?;:)\]]+$/, ""),
+  );
 }
 
 /**
@@ -593,6 +611,34 @@ function firstTrustedMarketplaceImage(
   return images?.find((url) => isTrustedMarketplaceImageUrl(url, marketplace)) ?? null;
 }
 
+/** A photo has to stay reachable at least this long to be worth sending. */
+const MIN_IMAGE_LIFE_MS = 10 * 60 * 1000;
+
+/**
+ * A link to the same photo that will still open for a while, or null. Tokopedia signs its photo
+ * links for an hour or two; the same file is public on its older image host, which is free to
+ * check. That host answers 200 with an empty body for files it does not have.
+ */
+export async function lastingImageUrl(imageUrl: string | null): Promise<string | null> {
+  if (!imageUrl) return null;
+  const expires = imageUrl.match(/[?&](?:x-)?expires=(\d{10})(?:&|$)/i)?.[1];
+  if (!expires) return imageUrl;
+
+  const file = imageUrl.match(
+    /tokopedia-static\.net\/tos-alisg-i-aphluv4xwc-sg\/(?:img\/([\w/.-]+)|([0-9a-f]{32}))~/,
+  );
+  if (file) {
+    const publicUrl = `https://images.tokopedia.net/img/cache/700/${file[1] ?? `aphluv/1997/1/1/${file[2]}~.jpeg`}`;
+    try {
+      const response = await fetch(publicUrl, { method: "HEAD", signal: AbortSignal.timeout(2_000) });
+      if (response.ok && Number(response.headers.get("content-length")) > 0) return publicUrl;
+    } catch {
+      // Fall back to the signed link while it lasts.
+    }
+  }
+  return Number(expires) * 1000 - Date.now() > MIN_IMAGE_LIFE_MS ? imageUrl : null;
+}
+
 async function fetchViaApify(
   url: string,
   config: AppConfig,
@@ -663,12 +709,12 @@ async function fetchViaBrightData(url: string, config: AppConfig): Promise<strin
 }
 
 function buildRawTextProduct(
+  title: string,
   rawText: string,
   url: string | null,
   marketplace: string,
   mode: "live" | "mock",
 ): ScrapedProductData {
-  const title = extractRawTextTitle(rawText);
   const priceIdr = extractPriceIdr(rawText);
   const { rating, reviewCount } = extractRatingAndReviews(rawText);
 
@@ -707,7 +753,7 @@ function mockScrapeProduct(params: {
   const marketplace = detectMarketplace(url);
 
   if (!url && rawText) {
-    return buildRawTextProduct(rawText, null, marketplace, "mock");
+    return buildRawTextProduct(extractRawTextTitle(rawText), rawText, null, marketplace, "mock");
   }
 
   const combined = [url, rawText].filter(Boolean).join(" ");
@@ -854,8 +900,16 @@ function mockScrapeProduct(params: {
   };
 }
 
+/**
+ * Names the product from its page, then from the link, and only then from `nameFromUser`. Without
+ * any of these the result is marked `unresolved_product`.
+ */
 export async function scrapeProduct(
-  params: { url?: string | null; rawText?: string | null },
+  params: {
+    url?: string | null;
+    rawText?: string | null;
+    nameFromUser?: () => Promise<string | null>;
+  },
   config: AppConfig,
 ): Promise<ScrapedProductData> {
   const rawUrl = params.url?.trim() || null;
@@ -864,19 +918,25 @@ export async function scrapeProduct(
   // When the user submits raw_text WITHOUT a URL, lock strictly to the given text.
   // Never overwrite title/price/specs or attach random images from unrelated web listings!
   if (!rawUrl && rawText) {
-    return buildRawTextProduct(
-      rawText,
-      null,
-      "Manual Input",
-      config.tavilyConfigured ? "live" : "mock",
-    );
+    const name = await params.nameFromUser?.();
+    if (name) {
+      return buildRawTextProduct(
+        name,
+        rawText,
+        null,
+        "Manual Input",
+        config.tavilyConfigured ? "live" : "mock",
+      );
+    }
   }
 
   const resolved = rawUrl ? await resolveProductUrl(rawUrl) : null;
   const url = resolved?.resolvedUrl ?? rawUrl;
   const marketplace = resolved?.marketplace ?? detectMarketplace(url);
   const slugTitle = resolved?.titleHint ?? slugToTitle(url);
-  const rawTextTitle = rawText ? extractRawTextTitle(rawText) : null;
+  let userName: Promise<string | null> | undefined;
+  const fallbackName = async () =>
+    slugTitle || (await (userName ??= params.nameFromUser?.() ?? Promise.resolve(null)));
 
   // 1. Primary live path: Tavily Extract directly on the RESOLVED URL.
   if (config.tavilyConfigured && url) {
@@ -885,14 +945,13 @@ export async function scrapeProduct(
         waitMs: 10_000,
         isBlocked: isBlockedContent,
       });
-      if (page) {
+      const title = page && (extractMarkdownHeadingTitle(page.raw_content) || (await fallbackName()));
+      if (page && title) {
         const rawContent = page.raw_content;
-        const headingTitle = extractMarkdownHeadingTitle(rawContent);
         const text = rawContent.replace(/\s+/g, " ").trim();
-        const title = headingTitle || slugTitle || rawTextTitle || text.slice(0, 100);
         const priceIdr = extractPriceIdr(rawContent) ?? extractPriceIdr(rawText ?? "");
         const { rating, reviewCount } = extractRatingAndReviews(text);
-        const imageUrl = firstTrustedMarketplaceImage(page.images, marketplace);
+        const imageUrl = await lastingImageUrl(firstTrustedMarketplaceImage(page.images, marketplace));
 
         return {
           preview: {
@@ -922,10 +981,10 @@ export async function scrapeProduct(
 
     // If the URL could not be extracted directly, only enrich from a real readable slug or user-supplied product title.
     // Keep image_url = null (never attach an unrelated search image!).
-    const searchSubject = rawTextTitle || slugTitle || "";
-    if (searchSubject.length >= 4) {
+    const title = await fallbackName();
+    if (title) {
       try {
-        const query = `${searchSubject} spesifikasi harga Indonesia`.trim();
+        const query = `${title} spesifikasi harga Indonesia`.trim();
         const searchData = await tavilySearch(query, config, {
           maxResults: 4,
           includeAnswer: true,
@@ -940,8 +999,8 @@ export async function scrapeProduct(
           .join("\n")
           .trim();
 
-        const title = rawTextTitle || slugTitle || "Produk Marketplace";
-        const priceIdr = extractPriceIdr(rawText ?? "") ?? extractPriceIdr(webContext);
+        // Prices in the search results belong to other listings.
+        const priceIdr = extractPriceIdr(rawText ?? "");
 
         const specs: Record<string, string> = {
           data_source: "tavily_search_reference",
@@ -981,14 +1040,14 @@ export async function scrapeProduct(
   if (config.apifyConfigured && url) {
     try {
       const apifyResult = await fetchViaApify(url, config);
-      if (apifyResult) {
-        const title = apifyResult.title || slugTitle || rawTextTitle || "Produk Marketplace";
-        const fullText = `${title} ${apifyResult.text} ${rawText ?? ""}`;
-        const priceIdr = extractPriceIdr(fullText);
+      const title = apifyResult && (apifyResult.title || (await fallbackName()));
+      if (apifyResult && title) {
+        const fullText = `${title} ${apifyResult.text}`;
+        const priceIdr = extractPriceIdr(fullText) ?? extractPriceIdr(rawText ?? "");
         const { rating, reviewCount } = extractRatingAndReviews(fullText);
-        const imageUrl = isTrustedMarketplaceImageUrl(apifyResult.imageUrl, marketplace)
-          ? apifyResult.imageUrl
-          : null;
+        const imageUrl = await lastingImageUrl(
+          isTrustedMarketplaceImageUrl(apifyResult.imageUrl, marketplace) ? apifyResult.imageUrl : null,
+        );
 
         return {
           preview: {
@@ -1024,7 +1083,7 @@ export async function scrapeProduct(
       const title =
         extractMetaContent(html, "og:title") ||
         titleTag ||
-        slugTitle ||
+        (await fallbackName()) ||
         "Produk Marketplace";
       const plainText = stripHtml(html);
       const description =
@@ -1034,7 +1093,9 @@ export async function scrapeProduct(
         rawText ||
         title;
       const rawImg = extractMetaContent(html, "og:image");
-      const imageUrl = isTrustedMarketplaceImageUrl(rawImg, marketplace) ? rawImg : null;
+      const imageUrl = await lastingImageUrl(
+        isTrustedMarketplaceImageUrl(rawImg, marketplace) ? rawImg : null,
+      );
       const fullText = `${title} ${description} ${plainText.slice(0, 2000)}`;
       const priceIdr = extractPriceIdr(fullText) ?? extractPriceIdr(rawText ?? "");
       const { rating, reviewCount } = extractRatingAndReviews(fullText);
@@ -1071,23 +1132,27 @@ export async function scrapeProduct(
   //    and extraction was blocked -> report unresolved honestly instead of hallucinating a wrong product!
   const hasLiveWebProvider =
     config.tavilyConfigured || config.apifyConfigured || config.brightdataConfigured;
-  if ((hasLiveWebProvider || config.llmConfigured) && url && !slugTitle && !rawText) {
+  const name = await fallbackName();
+  if ((hasLiveWebProvider || config.llmConfigured) && !name) {
     return {
       preview: {
-        title: `Produk ${marketplace} (Judul tidak terbaca dari URL)`,
-        price_idr: null,
+        title: url
+          ? `Produk ${marketplace} (Judul tidak terbaca dari URL)`
+          : "Produk belum diketahui",
+        price_idr: extractPriceIdr(rawText ?? ""),
         marketplace,
         rating: null,
         review_count: null,
         url,
         image_url: null,
       },
-      description: `Halaman ${marketplace} (${url}) tidak mencantumkan nama produk pada URL dan memblokir pembacaan otomatis.`,
+      description: url
+        ? `Halaman ${marketplace} (${url}) tidak mencantumkan nama produk pada URL dan memblokir pembacaan otomatis.`
+        : (rawText ?? "Nama produknya belum diketahui."),
       specs: {
-        resolved_url: url,
+        ...(url ? { resolved_url: url } : {}),
         marketplace,
-        unresolved_reason:
-          "URL hanya berisi ID numerik tanpa judul produk dan halaman marketplace memblokir ekstraksi otomatis.",
+        unresolved_reason: "Halaman, link, maupun teks dari user tidak menyebut nama produknya.",
       },
       scrape_mode: "live",
       reviews_checked: false,
@@ -1106,7 +1171,7 @@ export async function scrapeProduct(
   // 5. A live analysis only gets what is really known: no canned price, rating, or specs.
   return {
     preview: {
-      title: rawTextTitle || slugTitle || "Produk dari foto",
+      title: name || "Produk dari foto",
       price_idr: extractPriceIdr(rawText ?? ""),
       marketplace,
       rating: null,
@@ -1379,6 +1444,7 @@ export async function searchAlternatives(
       // Step 2: read each page on its own, so one slow page does not lose the others
       // (Shopee blocks automated extract).
       const extractedByUrl = new Map<string, TavilyPage>();
+      const imageByUrl = new Map<string, string | null>();
       await Promise.all(
         pdpItems
           .map((p) => p.url!)
@@ -1389,7 +1455,12 @@ export async function searchAlternatives(
                 waitMs: 5_000,
                 isBlocked: isBlockedContent,
               });
-              if (page) extractedByUrl.set(u, page);
+              if (!page) return;
+              extractedByUrl.set(u, page);
+              imageByUrl.set(
+                u,
+                await lastingImageUrl(firstTrustedMarketplaceImage(page.images, detectMarketplace(u))),
+              );
             } catch (extractErr) {
               const msg = extractErr instanceof Error ? extractErr.message : String(extractErr);
               console.warn(`[SiPasti] Alternative page extract skipped: ${msg}`);
@@ -1415,7 +1486,7 @@ export async function searchAlternatives(
         const detectedPrice =
           (rawContent ? extractPriceIdr(rawContent) : null) ??
           extractPriceIdr(`${itemTitle} ${rawSnippet}`);
-        const imageUrl = firstTrustedMarketplaceImage(extracted?.images, marketplace);
+        const imageUrl = imageByUrl.get(itemUrl) ?? null;
         const isNavBoilerplate =
           /download tokopedia app|tentang tokopedia|mulai berjualan|tokopedia care|kejar diskon|atur jumlah dan catatan|kategori\s*#{2,}/i.test(
             rawSnippet,

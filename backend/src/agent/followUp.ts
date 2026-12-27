@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { ResearchLookup, SessionRecord } from "../db/sessionStore.js";
 import type { AlternativeProduct, UserProfile } from "../schemas.js";
+import { extractUrls } from "../services/webData.js";
 import { extractJsonObject, stripThinkingTags } from "./modelOutput.js";
 import {
   ALTERNATIVES_SPEC,
@@ -13,7 +14,6 @@ import {
   asData,
   cleanSuggestions,
   createResearchTools,
-  extractUrls,
   pickAlternatives,
   type ProgressCallback,
   type ResearchState,

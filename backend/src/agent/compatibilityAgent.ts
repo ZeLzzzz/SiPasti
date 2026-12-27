@@ -26,6 +26,9 @@ import {
   detectMarketplace,
   extractPriceIdr,
   extractRawTextTitle,
+  extractUrls,
+  findMarketplaceLink,
+  lastingImageUrl,
   filterMarketplaceAlternatives,
   guessMockCategory,
   isShortlinkUrl,
@@ -53,13 +56,13 @@ import {
   asData,
   cleanSuggestions,
   createResearchTools,
-  extractUrls,
   pickAlternatives,
   type ProgressCallback,
   type ResearchState,
 } from "./research.js";
 import {
   PRODUCT_NAME_FIELD,
+  UNKNOWN_PRODUCT,
   understandRequest,
   wantsNewCheck,
   type RequestUnderstanding,
@@ -84,6 +87,8 @@ export class SessionNotFoundError extends Error {
 interface VisionExtractionResult {
   summary: string;
   device_name: string | null;
+  /** Name of an item for sale, when the photo shows its shop page or packaging. */
+  product_title?: string | null;
   category: string | null;
   specs: Record<string, string>;
   analysis_mode: "live" | "mock";
@@ -93,9 +98,13 @@ interface VisionExtractionResult {
 const VisionContextSchema = z.object({
   summary: z.string(),
   device_name: z.string().nullable().optional().default(null),
+  product_title: z.string().trim().min(4).nullable().catch(null).default(null),
   category: z.string().nullable().optional().default(null),
   specs: z.record(z.string(), z.string()).optional().default({}),
 });
+
+/** Where a price was read from the product's own page. */
+const PAGE_SOURCES = new Set(["tavily_extract", "apify", "brightdata_web_unlocker"]);
 
 /** Low, so the same product and question do not flip verdicts between runs. */
 const SYNTHESIS_TEMPERATURE = 0.2;
@@ -432,6 +441,35 @@ function buildClarificationResponse(
   });
 }
 
+/** Whether every word of a name the model reports really occurs in what the user wrote. */
+function isWrittenIn(name: string, texts: string[]): boolean {
+  const wordsOf = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const written = new Set(texts.flatMap(wordsOf));
+  return wordsOf(name).every((word) => written.has(word));
+}
+
+/** Whether the texts contain this amount, however it is written (565.000, 565rb, 1,2 juta). */
+function hasPrice(value: number, texts: string[]): boolean {
+  const significant = (digits: string) => digits.replace(/\D/g, "").replace(/0+$/, "");
+  return texts
+    .flatMap((text) => text.match(/\d[\d.,]*/g) ?? [])
+    .some((n) => significant(n) === significant(String(value)));
+}
+
+/**
+ * Keeps the price from the user's text next to the page's own. It goes into the description, so
+ * the first answer and every follow-up see both.
+ */
+function noteSeenPrice(scraped: ScrapedProductData, seenPrice: number | null): void {
+  if (seenPrice == null) return;
+  const { preview } = scraped;
+  const fromPage = PAGE_SOURCES.has(scraped.specs.data_source ?? "") ? preview.price_idr : null;
+  preview.price_idr = fromPage ?? seenPrice;
+  if (preview.url) {
+    scraped.description = `[Harga di teks dari user: ${formatIdr(seenPrice)}, bisa termasuk diskon khusus akunnya. Harga di halaman toko: ${fromPage == null ? "tidak terbaca" : formatIdr(fromPage)}.]\n${scraped.description}`;
+  }
+}
+
 function mergeRequestProfile(
   request: AnalyzeRequest,
   userDeviceFromPhoto: string | null,
@@ -509,7 +547,7 @@ export async function extractContextFromImage(
   const system =
     "You are SiPasti Vision. Carefully read all visible text from the photo (such as laptop bottom labels, model numbers, input voltage/current/wattage ratings, or clothing size charts) and return structured JSON.";
   const promptText =
-    'Read this image carefully (device label, wattage/voltage input, product specs, or clothing size chart) and return JSON: {"summary":"concise Indonesian summary of everything visible","device_name":"string or null","category":"Laptop|Smartphone|Charger|Apparel|SizeChart|Other|null","specs":{"key":"value"}}.';
+    'Read this image carefully (device label, wattage/voltage input, product specs, or clothing size chart) and return JSON: {"summary":"concise Indonesian summary of everything visible","device_name":"string or null","product_title":"string or null","category":"Laptop|Smartphone|Charger|Apparel|SizeChart|Other|null","specs":{"key":"value"}}. product_title: only when the photo is a shop page, listing or packaging of an item for sale, its name copied exactly as written; null for a label on a device someone owns, a size chart, or when no name is readable.';
 
   try {
     try {
@@ -1035,7 +1073,15 @@ async function runCoreAnalysis(
   baseProfile?: UserProfile | null,
   onProgress?: ProgressCallback,
   allowClarification = !conversationHasUserFollowUp(request.conversation ?? []),
+  /** Product name settled in an earlier turn of this session. */
+  settledName: string | null = null,
 ): Promise<InitialAnalysisBundle> {
+  // Shared text often carries the link itself.
+  if (!request.url?.trim()) {
+    const link = findMarketplaceLink(request.raw_text?.trim() || request.question || "");
+    if (link) request = { ...request, url: link };
+  }
+
   // Step 0a: Resolve marketplace shortlinks up front
   let effectiveRequest: AnalyzeRequest = request;
   let resolvedUrl: string | null = request.url?.trim() || null;
@@ -1066,14 +1112,19 @@ async function runCoreAnalysis(
   }
 
   // Without a link or text, the photo is the product itself, not something the user owns.
-  const photoProduct =
-    !effectiveRequest.url && !effectiveRequest.raw_text?.trim() && visionContext?.device_name
-      ? `${visionContext.device_name}\n${visionContext.summary}`
-      : null;
-  let productText = effectiveRequest.raw_text?.trim() || photoProduct;
+  const rawText = effectiveRequest.raw_text?.trim() || null;
+  const photoIsProduct =
+    Boolean(visionContext?.product_title) || (!effectiveRequest.url && !rawText);
+  const photoName =
+    visionContext?.product_title ?? (photoIsProduct ? (visionContext?.device_name ?? null) : null);
+  const productText =
+    rawText ||
+    (visionContext && !effectiveRequest.url
+      ? [photoName, visionContext.summary].filter(Boolean).join("\n")
+      : null);
   const statedProfile = mergeRequestProfile(
     effectiveRequest,
-    photoProduct ? null : (visionContext?.device_name ?? null),
+    photoIsProduct ? null : (visionContext?.device_name ?? null),
     baseProfile,
   );
   const understand = (productTitle: string | null) =>
@@ -1091,48 +1142,76 @@ async function runCoreAnalysis(
           resolveLanguageModel(config),
         )
       : null;
+  const userTexts = [
+    rawText ?? "",
+    effectiveRequest.question ?? "",
+    ...(effectiveRequest.conversation ?? []).filter((m) => m.role === "user").map((m) => m.content),
+  ];
 
-  // Step 1: Read the page & lock the product deterministically. When the title is already known,
+  // Step 1: Read the page & lock the product deterministically. When the link names the product,
   // the understanding call runs alongside so it adds no wait to a full analysis.
   await onProgress?.({
     step: "scrape_product",
     tool: "scrape_product",
     message: "Mengambil detail & spesifikasi produk...",
   });
-  const scrapePromise = scrapeProduct({ url: effectiveRequest.url, rawText: productText }, config);
+  const linkTitle = slugToTitle(effectiveRequest.url);
+  let understanding = null as RequestUnderstanding | null;
+  let readWithName = !linkTitle;
+  // Asked only when neither the page nor the link names the product: does the user, or a photo?
+  const nameFromUser = async (): Promise<string | null> => {
+    if (settledName) return settledName;
+    if (!config.llmConfigured) return rawText ? extractRawTextTitle(rawText) : photoName;
+    understanding = await understand(null);
+    readWithName = false;
+    const named = [understanding?.product_in_message, understanding?.product].find(
+      (name) => name && isWrittenIn(name, userTexts),
+    );
+    if (named) return extractRawTextTitle(named);
+    if (photoName) {
+      // Read again below with the name known, so a question about the user can still be asked.
+      readWithName = true;
+      return photoName;
+    }
+    // Without the model's judgement, plain product text is still better than no answer at all.
+    return !understanding && !effectiveRequest.url && rawText ? extractRawTextTitle(rawText) : null;
+  };
+  const scrapePromise = scrapeProduct(
+    { url: effectiveRequest.url, rawText: productText, nameFromUser },
+    config,
+  );
   // A clarification returns without awaiting the scrape, so its failure must not go unhandled.
   scrapePromise.catch(() => undefined);
 
-  let knownTitle =
-    (productText ? extractRawTextTitle(productText) : null) || slugToTitle(effectiveRequest.url);
-  let understanding = knownTitle ? await understand(knownTitle) : null;
+  if (linkTitle) understanding = await understand(linkTitle);
   // Skip waiting for the page when the user has to answer something first.
-  let scraped = understanding?.clarification ? null : await scrapePromise;
+  const scraped =
+    linkTitle && understanding?.clarification ? null : await scrapePromise;
 
-  // The page is blocked, but the message itself may name the product (marketplace share text does).
-  const messageText = effectiveRequest.question?.toLowerCase() ?? "";
-  if (scraped?.unresolved_product && messageText && !knownTitle) {
-    understanding = await understand(null);
-    const named = understanding?.product_in_message ?? null;
-    if (named && messageText.includes(named.toLowerCase())) {
-      productText = named;
-      knownTitle = extractRawTextTitle(named);
-      scraped = await scrapeProduct({ url: effectiveRequest.url, rawText: named }, config);
-    }
-  }
+  const seenPrice =
+    understanding?.price_seen && hasPrice(understanding.price_seen, userTexts)
+      ? understanding.price_seen
+      : understanding
+        ? null
+        : extractPriceIdr(rawText ?? "");
+  if (scraped) noteSeenPrice(scraped, seenPrice);
 
-  // Guard unresolved numeric-only marketplace links (e.g. blocked Shopee /product/shop/item)
+  // Never analyse a guess: when nothing names the product, the user has to.
+  const alreadyAsked = conversationHasUserFollowUp(effectiveRequest.conversation ?? []);
   if (
     scraped?.unresolved_product &&
-    !visionContext?.device_name &&
-    !conversationHasUserFollowUp(effectiveRequest.conversation ?? [])
+    (config.llmConfigured || (!visionContext?.device_name && !alreadyAsked))
   ) {
     const mp = scraped.preview.marketplace;
-    const targetUrl = scraped.preview.url ?? effectiveRequest.url ?? "";
-    const clarificationQuestion = `Link ${mp} ini mengarah ke URL ID produk (${targetUrl}) tanpa nama produk di tautannya, dan halaman ${mp} memblokir pembacaan otomatis. Boleh paste judul produknya atau unggah screenshot halaman produknya supaya aku bisa analisis secara akurat?`;
+    const targetUrl = scraped.preview.url;
+    const clarificationQuestion = alreadyAsked
+      ? "Aku belum nemu nama barangnya di balasanmu. Boleh ketik judul produknya, atau kirim screenshot yang judulnya kelihatan?"
+      : !targetUrl
+        ? `Dari ${rawText ? "teks" : "foto"} ini aku belum tahu barangnya apa. Boleh paste judul produknya, link-nya, atau unggah screenshot halaman produknya?`
+        : `Link ${mp} ini mengarah ke URL ID produk (${targetUrl}) tanpa nama produk di tautannya, dan halaman ${mp} memblokir pembacaan otomatis. Boleh paste judul produknya atau unggah screenshot halaman produknya supaya aku bisa analisis secara akurat?`;
     await onProgress?.({
       step: "needs_clarification",
-      message: "Judul produk tidak bisa dibaca otomatis dari tautan marketplace ini...",
+      message: "Nama produknya belum diketahui...",
     });
     return {
       response: AnalyzeResponseSchema.parse({
@@ -1143,30 +1222,33 @@ async function runCoreAnalysis(
         clarification_question: clarificationQuestion,
         missing_fields: [PRODUCT_NAME_FIELD],
         verdict: "yellow",
-        headline: `Butuh judul atau screenshot produk ${mp} ini`,
+        headline: targetUrl
+          ? `Butuh judul atau screenshot produk ${mp} ini`
+          : "Butuh judul atau screenshot produknya",
         summary: clarificationQuestion,
-        reasons: [
-          `URL ${mp} yang sudah di-resolve tidak memuat nama produk di path-nya dan halaman memblokir pembacaan otomatis.`,
-        ],
-        evidence: [
-          `URL hasil redirect: ${targetUrl}`,
-          `Marketplace terdeteksi: ${mp}`,
-        ],
+        reasons: targetUrl
+          ? [
+              `URL ${mp} yang sudah di-resolve tidak memuat nama produk di path-nya dan halaman memblokir pembacaan otomatis.`,
+            ]
+          : [],
+        evidence: targetUrl
+          ? [`URL hasil redirect: ${targetUrl}`, `Marketplace terdeteksi: ${mp}`]
+          : [],
         product: scraped.preview,
         alternatives: [],
         reviews_checked: false,
         analysis_mode: config.analysisMode,
       }),
       scraped,
-      profile: addStatedFacts(statedProfile, null, effectiveRequest, baseProfile != null),
+      profile: addStatedFacts(statedProfile, understanding, effectiveRequest, baseProfile != null),
       specLookups: [],
       visionSummary: visionContext?.summary ?? null,
       resolvedUrl: targetUrl || resolvedUrl,
     };
   }
 
-  // The title only became known by reading the page.
-  if (!knownTitle && scraped) understanding = await understand(scraped.preview.title);
+  // The title only became known by reading the page or the photo.
+  if (readWithName && scraped) understanding = await understand(scraped.preview.title);
   const effectiveProfile = addStatedFacts(
     statedProfile,
     understanding,
@@ -1179,8 +1261,8 @@ async function runCoreAnalysis(
       message: "Membutuhkan informasi tambahan dari pengguna...",
     });
     const product: ProductPreview = scraped?.preview ?? {
-      title: knownTitle ?? understanding.product,
-      price_idr: extractPriceIdr(productText ?? ""),
+      title: linkTitle ?? understanding.product,
+      price_idr: seenPrice,
       marketplace: detectMarketplace(effectiveRequest.url),
       rating: null,
       review_count: null,
@@ -1245,7 +1327,9 @@ async function runCoreAnalysis(
   const findingsKey = visionContext
     ? null
     : [
-        initialScrape.preview,
+        // Not the title or photo: they can differ between runs for the same product.
+        initialScrape.preview.url,
+        initialScrape.preview.price_idr,
         initialScrape.description,
         effectiveRequest.question?.toLowerCase().replace(/\s+/g, " ").trim() ?? null,
         effectiveRequest.conversation ?? [],
@@ -1285,12 +1369,16 @@ async function runCoreAnalysis(
       // corrects typos, and the results decide which product was meant. The "vs" query covers
       // both the comparison and PRODUK itself.
       const kind = understanding.product_kind;
+      const product =
+        understanding.product === UNKNOWN_PRODUCT
+          ? initialScrape.preview.title
+          : understanding.product;
       const lookups = await Promise.all(
         otherProducts
           .map((p) => (p.is_guess ? p.mentioned : p.likely_name))
           .flatMap((name) => [
             `${name} ${kind} specs review`,
-            `${understanding.product} vs ${name} ${kind}`,
+            `${product} vs ${name} ${kind}`,
           ])
           .slice(0, 4)
           .map((query) => searchSpecs({ query }, config)),
@@ -1637,7 +1725,18 @@ export async function runCompatibilityAgent(
   onProgress?: ProgressCallback,
   sessionStore?: SessionStore | null,
 ): Promise<AnalyzeResponse> {
-  return withCreditLog(() => handleMessage(request, config, onProgress, sessionStore));
+  return withCreditLog(async () => {
+    const response = await handleMessage(request, config, onProgress, sessionStore);
+    // Stored sessions and cached pages can hold photo links that have expired since.
+    const [productImage, ...alternativeImages] = await Promise.all(
+      [response.product, ...response.alternatives].map((p) => lastingImageUrl(p.image_url)),
+    );
+    return {
+      ...response,
+      product: { ...response.product, image_url: productImage },
+      alternatives: response.alternatives.map((a, i) => ({ ...a, image_url: alternativeImages[i] })),
+    };
+  });
 }
 
 async function handleMessage(
@@ -1713,10 +1812,12 @@ async function handleMessage(
           ...(userReply ? [{ role: "user" as const, content: userReply }] : []),
         ];
 
-        // If user was answering an unresolved Shopee/marketplace product link with a title,
-        // pass that title as raw_text alongside the resolved marketplace URL!
+        // The reply to "what is this product?" joins the text we have. Whether it names the
+        // product is judged there; it is not a title by itself.
         const nextRawText = wasUnresolvedProduct
-          ? request.raw_text?.trim() || request.question?.trim() || existing.raw_text
+          ? [request.raw_text?.trim() || request.question?.trim(), existing.raw_text]
+              .filter(Boolean)
+              .join("\n") || null
           : existing.raw_text ?? request.raw_text ?? null;
 
         const nextQuestion =
@@ -1739,6 +1840,7 @@ async function handleMessage(
           existing.profile,
           onProgress,
           wasUnresolvedProduct,
+          wasUnresolvedProduct ? null : existing.locked_product.title,
         );
         const assistantContent =
           bundle.response.status === "needs_clarification"
