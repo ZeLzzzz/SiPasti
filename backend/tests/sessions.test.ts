@@ -9,7 +9,7 @@ import {
   type SessionStore,
 } from "../src/db/sessionStore.js";
 import { AnalyzeResponseSchema } from "../src/schemas.js";
-import { STUB_LLM_ENV, stubLlm, understandingJson } from "./stubLlm.js";
+import { STUB_LLM_ENV, replyJson, stubLlm, understandingJson } from "./stubLlm.js";
 
 function deriveTestDatabaseUrl(): string | null {
   const baseUrl = process.env.DATABASE_URL?.trim();
@@ -79,7 +79,9 @@ describe.skipIf(!TEST_DB_URL)("PostgreSQL Session Persistence (sipasti_test)", (
           missing_fields: ["laptop_model", "phone_model"],
         },
       }),
-      followUp: "Garansinya tidak tercantum di data produk, coba tanya ke penjual ya.",
+      followUp: replyJson({
+        answer: "Garansinya tidak tercantum di data produk, coba tanya ke penjual ya.",
+      }),
     });
     const app1 = createApp({ config, sessionStore: store });
 

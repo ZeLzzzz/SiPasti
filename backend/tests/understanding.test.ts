@@ -4,12 +4,11 @@ import { loadConfig } from "../src/config.js";
 import { AnalyzeResponseSchema } from "../src/schemas.js";
 import { STUB_LLM_ENV, stubLlm, understandingJson } from "./stubLlm.js";
 
-const app = createApp({
-  config: loadConfig({ ...STUB_LLM_ENV, SIPASTI_ALLOW_MOCK_FALLBACK: "true" }),
-  sessionStore: null,
-});
-
-async function analyze(body: Record<string, unknown>) {
+async function analyze(body: Record<string, unknown>, env: Record<string, string> = {}) {
+  const app = createApp({
+    config: loadConfig({ ...STUB_LLM_ENV, SIPASTI_ALLOW_MOCK_FALLBACK: "true", ...env }),
+    sessionStore: null,
+  });
   const res = await app.request("/api/v1/analyze", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -47,7 +46,14 @@ describe("request understanding", () => {
   });
 
   it("goes straight to the analysis when nothing is missing and marks a guessed name", async () => {
+    const queries: unknown[] = [];
     const llm = stubLlm({
+      web: (_url, body) => {
+        queries.push(body.query);
+        return Response.json({
+          results: [{ url: "https://epz.test/q1", title: "EPZ Q1 Pro", content: "IEM 10mm" }],
+        });
+      },
       understanding: understandingJson({
         intent: "compare",
         other_products: [
@@ -55,17 +61,32 @@ describe("request understanding", () => {
         ],
       }),
     });
-    const res = await analyze({
-      raw_text: "Moondrop Chu 2 DSP type-c earphone",
-      question: "mending ini atau eqz q1 pro ya ?",
-    });
+    const res = await analyze(
+      {
+        raw_text: "Moondrop Chu 2 DSP type-c earphone",
+        question: "mending ini atau eqz q1 pro ya ?",
+      },
+      { TAVILY_API_KEY: "dummy" },
+    );
     expect(res.status).toBe("complete");
     expect(res.analysis_mode).toBe("live");
+    // Empty reasons and evidence stay empty; suggestions are deduplicated.
+    expect(res).toMatchObject({
+      reasons: [],
+      evidence: [],
+      verdict_label: "Tergantung laptopmu",
+      suggestions: ["Bisa buat dua perangkat?", "Garansinya?"],
+    });
     expect(llm.calls).toMatchObject({ understanding: 1, synthesis: 1 });
     expect(llm.prompts.synthesis).toContain("DUGAAN awal: EPZ Q1 Pro");
     // Both the user's spelling and the guess are researched.
-    expect(llm.prompts.synthesis).toContain("eqz q1 pro barang uji");
-    expect(llm.prompts.synthesis).toContain("EPZ Q1 Pro barang uji");
+    expect(queries).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining("eqz q1 pro barang uji"),
+        expect.stringContaining("EPZ Q1 Pro barang uji"),
+      ]),
+    );
+    expect(llm.prompts.synthesis).toContain("https://epz.test/q1");
   });
 
   it("never lets a comparison, a known fact, or an earlier answer end in a question", async () => {
@@ -104,6 +125,22 @@ describe("request understanding", () => {
     expect(res.analysis_mode).toBe("live");
     expect(llm.calls).toMatchObject({ understanding: 1, synthesis: 1 });
     expect(JSON.stringify(llm.prompts)).not.toMatch(/charger|laptop_14|smartphone_fast_charge/i);
+  });
+
+  it("reads the product name from share text when the page itself is blocked", async () => {
+    stubLlm({
+      understanding: understandingJson({
+        product_in_message: "Sepatu Lari Ortuseight Rp399.000",
+        clarification: null,
+      }),
+    });
+    const url = "https://shopee.co.id/product/171064051/25935268986";
+    const named = await analyze({ url, question: "Cek Sepatu Lari Ortuseight Rp399.000 di Shopee!" });
+    expect(named.product).toMatchObject({ title: "Sepatu Lari Ortuseight", price_idr: 399000, url });
+
+    // A name the user never wrote is not locked in.
+    const invented = await analyze({ url, question: "bagus gak?" });
+    expect(invented.missing_fields).toEqual(["product_name_or_screenshot"]);
   });
 
   it("does not present canned verdicts or prices when the live analysis breaks", async () => {

@@ -627,7 +627,12 @@ function firstTrustedMarketplaceImage(
 async function tavilySearch(
   query: string,
   config: AppConfig,
-  options: { maxResults?: number; includeImages?: boolean; includeDomains?: readonly string[] } = {},
+  options: {
+    maxResults?: number;
+    includeImages?: boolean;
+    includeAnswer?: boolean;
+    includeDomains?: readonly string[];
+  } = {},
 ): Promise<TavilySearchResponse> {
   const started = Date.now();
   const response = await fetch(TAVILY_SEARCH_ENDPOINT, {
@@ -640,7 +645,7 @@ async function tavilySearch(
       query,
       search_depth: "basic",
       max_results: options.maxResults ?? 5,
-      include_answer: true,
+      include_answer: options.includeAnswer ?? true,
       include_images: options.includeImages ?? false,
       ...(options.includeDomains && options.includeDomains.length > 0
         ? { include_domains: [...options.includeDomains] }
@@ -1225,35 +1230,19 @@ export async function searchSpecs(
 
   if (config.tavilyConfigured) {
     try {
-      const data = await tavilySearch(`${query} specifications`, config, { maxResults: 4 });
-      const specs: Record<string, string> = {
-        data_source: "tavily_search",
+      // No generated answer: it can contradict the pages it cites, and differs between runs.
+      const data = await tavilySearch(query, config, { maxResults: 5, includeAnswer: false });
+      const specs: Record<string, string> = {};
+      for (const item of data.results ?? []) {
+        const snippet = (item.content ?? "").replace(/\s+/g, " ").trim().slice(0, 600);
+        if (snippet && item.url) specs[item.url] = `${item.title ?? ""}: ${snippet}`;
+      }
+      return {
+        query,
+        specs,
+        notes: Object.keys(specs).length > 0 ? [] : ["Pencarian ini tidak menemukan apa pun."],
+        source: "live",
       };
-      const notes: string[] = [];
-
-      if (data.answer) {
-        specs.summary = data.answer.slice(0, 700);
-        notes.push(data.answer.slice(0, 400));
-      }
-
-      (data.results ?? []).slice(0, 3).forEach((item, idx) => {
-        const snippet = (item.content ?? "").replace(/\s+/g, " ").trim().slice(0, 320);
-        if (snippet) {
-          specs[`ref_${idx + 1}`] = snippet;
-        }
-        if (item.url) {
-          notes.push(`Sumber: ${item.title ?? "Web"} (${item.url})`);
-        }
-      });
-
-      if (Object.keys(specs).length > 1) {
-        return {
-          query,
-          specs,
-          notes,
-          source: "live",
-        };
-      }
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[SiPasti] Tavily searchSpecs fallback: ${msg}`);
@@ -1265,7 +1254,7 @@ export async function searchSpecs(
 
   if (config.brightdataConfigured) {
     try {
-      const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(`${query} specs`)}`;
+      const searchUrl = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
       const html = await fetchViaBrightData(searchUrl, config);
       const snippet = stripHtml(html).slice(0, 800);
       return {
@@ -1466,14 +1455,11 @@ export async function searchAlternatives(
 ): Promise<AlternativeProduct[]> {
   if (config.tavilyConfigured) {
     try {
-      const budgetHint =
-        params.maxPriceIdr && params.maxPriceIdr > 0
-          ? `harga Rp`
-          : "official store harga Rp";
       // Query real product listings across Indonesian marketplaces (avoiding /find/ and /search pages)
-      const searchQuery = `${params.query} ${budgetHint} -inurl:find -inurl:search -inurl:inspirasi`;
+      const searchQuery = `${params.query} harga Rp -inurl:find -inurl:search -inurl:inspirasi`;
       const data = await tavilySearch(searchQuery, config, {
         maxResults: 10,
+        includeAnswer: false,
         includeDomains: INDONESIAN_MARKETPLACE_DOMAINS,
       });
 
@@ -1487,29 +1473,28 @@ export async function searchAlternatives(
         if (seenUrls.has(cleaned)) continue;
         seenUrls.add(cleaned);
         pdpItems.push({ ...item, url: cleaned });
-        if (pdpItems.length >= 4) break;
+        if (pdpItems.length >= 5) break;
       }
 
-      // Step 2: batch-extract Tokopedia/Blibli PDP URLs in one parallel Tavily Extract call
-      // (skip Shopee URLs in extract batch since Shopee blocks automated extract and slows the whole batch).
+      // Step 2: read each page on its own, so one slow page does not lose the others
+      // (Shopee blocks automated extract).
       const extractedByUrl = new Map<string, TavilyExtractItem>();
-      const extractableUrls = pdpItems
-        .map((p) => p.url!)
-        .filter((u) => !u.includes("shopee.co.id"))
-        .slice(0, 3);
-      if (extractableUrls.length > 0) {
-        try {
-          const extractResp = await tavilyExtractUrls(extractableUrls, config, 8_000);
-          for (const res of extractResp.results ?? []) {
-            if (res.url && res.raw_content && !isBlockedContent(res.raw_content)) {
-              extractedByUrl.set(cleanTrackingParams(res.url), res);
+      await Promise.all(
+        pdpItems
+          .map((p) => p.url!)
+          .filter((u) => !u.includes("shopee.co.id"))
+          .map(async (u) => {
+            try {
+              const page = (await tavilyExtractUrls([u], config, 5_000)).results?.[0];
+              if (page?.raw_content && !isBlockedContent(page.raw_content)) {
+                extractedByUrl.set(u, page);
+              }
+            } catch (extractErr) {
+              const msg = extractErr instanceof Error ? extractErr.message : String(extractErr);
+              console.warn(`[SiPasti] Alternative page extract skipped: ${msg}`);
             }
-          }
-        } catch (extractErr) {
-          const msg = extractErr instanceof Error ? extractErr.message : String(extractErr);
-          console.warn(`[SiPasti] Alternative batch extract skipped: ${msg}`);
-        }
-      }
+          }),
+      );
 
       const candidates: AlternativeProduct[] = [];
       for (const item of pdpItems) {
@@ -1534,15 +1519,19 @@ export async function searchAlternatives(
           /download tokopedia app|tentang tokopedia|mulai berjualan|tokopedia care|kejar diskon|atur jumlah dan catatan|kategori\s*#{2,}/i.test(
             rawSnippet,
           );
-        const cleanReason =
-          !rawSnippet || isNavBoilerplate
-            ? `Alternatif produk di ${marketplace}${detectedPrice ? ` (Rp ${detectedPrice.toLocaleString("id-ID")})` : ""} yang relevan dengan kebutuhan.`
-            : rawSnippet.slice(0, 200);
+        // What the page says, for the model to judge; it writes the reason shown to the user.
+        const pageText = rawContent.replace(/\s+/g, " ").trim();
+        const descriptionAt = pageText.search(/deskripsi|detail produk/i);
+        const excerpt = pageText
+          ? pageText.slice(Math.max(0, descriptionAt), Math.max(0, descriptionAt) + 500)
+          : isNavBoilerplate
+            ? ""
+            : rawSnippet.slice(0, 500);
 
         candidates.push({
           title: itemTitle.slice(0, 140),
           price_idr: detectedPrice,
-          reason: cleanReason,
+          reason: excerpt,
           url: itemUrl,
           marketplace,
           image_url: imageUrl,
@@ -1554,11 +1543,12 @@ export async function searchAlternatives(
       return filterMarketplaceAlternatives(candidates, {
         maxPriceIdr: params.maxPriceIdr,
         excludeProduct: params.excludeProduct,
-      }).slice(0, 3);
+      }).slice(0, 4);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       console.warn(`[SiPasti] Tavily searchAlternatives error: ${msg}`);
-      if (!config.allowMockFallback) {
+      // A live caller must be able to tell "the search failed" from "nothing was found".
+      if (config.llmConfigured || !config.allowMockFallback) {
         throw error;
       }
       return [];

@@ -1,10 +1,11 @@
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
-import { Output, generateText, stepCountIs, tool, type LanguageModel } from "ai";
+import { Output, generateText, stepCountIs, type LanguageModel } from "ai";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import {
   DatabaseUnavailableError,
+  type ResearchLookup,
   type SessionRecord,
   type SessionStore,
   type StoredVerdict,
@@ -35,20 +36,36 @@ import {
   slugToTitle,
   type ScrapedProductData,
 } from "../services/webData.js";
+import { runFollowUp } from "./followUp.js";
 import { extractJsonObject, stripThinkingTags } from "./modelOutput.js";
+import {
+  ANSWER_STYLE,
+  ALTERNATIVES_SPEC,
+  SUGGESTIONS_SPEC,
+  VERDICT_SPEC,
+  asData,
+  cleanSuggestions,
+  createResearchTools,
+  extractUrls,
+  pickAlternatives,
+  type ProgressCallback,
+  type ResearchState,
+} from "./research.js";
 import {
   PRODUCT_NAME_FIELD,
   understandRequest,
+  wantsNewCheck,
   type RequestUnderstanding,
 } from "./understanding.js";
 
-export interface ProgressEvent {
-  step: string;
-  message: string;
-  tool?: string;
-}
-
-export type ProgressCallback = (event: ProgressEvent) => void | Promise<void>;
+/** The first analysis may research longer than a follow-up. */
+const FIRST_RESEARCH_MS = 20_000;
+/** A model call that never answers must not hold the request (and the session lock) open. */
+const RESEARCH_CALL_MS = 28_000;
+const SYNTHESIS_CALL_MS = 25_000;
+const VISION_CALL_MS = 30_000;
+/** Older findings are dropped first, to keep follow-up prompts short. */
+const MAX_STORED_LOOKUPS = 12;
 
 export class SessionNotFoundError extends Error {
   constructor(sessionId: string) {
@@ -78,19 +95,13 @@ const SYNTHESIS_TEMPERATURE = 0.2;
 
 const VerdictSynthesisSchema = z.object({
   verdict: z.enum(["green", "yellow", "red"]),
+  verdict_label: z.string(),
   headline: z.string(),
   summary: z.string(),
-  reasons: z.array(z.string()).min(1),
-  evidence: z.array(z.string()).min(1),
-  alternatives: z
-    .array(
-      z.object({
-        url: z.string(),
-        reason: z.string(),
-      }),
-    )
-    .optional()
-    .default([]),
+  reasons: z.array(z.string()),
+  evidence: z.array(z.string()),
+  alternatives: z.array(z.object({ url: z.string(), solves: z.boolean(), reason: z.string() })),
+  suggestions: z.array(z.string()),
 });
 
 function formatIdr(amount?: number | null): string {
@@ -249,64 +260,6 @@ export function normalizeAndValidateAnalysis(
   verifiedAlternatives: AlternativeProduct[],
   options: ValidateAnalysisOptions = {},
 ): AnalyzeResponse {
-  const verifiedByUrl = new Map<string, AlternativeProduct>();
-  for (const alt of filterMarketplaceAlternatives(verifiedAlternatives, {
-    maxPriceIdr: options.maxPriceIdr,
-    excludeProduct: lockedProduct,
-  })) {
-    if (alt.url) {
-      verifiedByUrl.set(cleanTrackingParams(alt.url), alt);
-    }
-  }
-
-  const rawAlts = Array.isArray(raw.alternatives) ? raw.alternatives : [];
-  const resolvedAlternatives: AlternativeProduct[] = [];
-  const seenUrls = new Set<string>();
-
-  for (const item of rawAlts) {
-    if (!item || typeof item !== "object") continue;
-    const obj = item as Record<string, unknown>;
-    const rawUrl = typeof obj.url === "string" ? cleanTrackingParams(obj.url.trim()) : "";
-    if (!rawUrl || seenUrls.has(rawUrl)) continue;
-
-    const matchedVerified = verifiedByUrl.get(rawUrl);
-    if (matchedVerified) {
-      const llmReason = typeof obj.reason === "string" && obj.reason.trim().length >= 8
-        ? obj.reason.trim()
-        : matchedVerified.reason;
-      resolvedAlternatives.push({
-        ...matchedVerified,
-        reason: llmReason,
-      });
-      seenUrls.add(rawUrl);
-    } else if (verifiedByUrl.size === 0) {
-      // Allow direct unit-test inputs when verifiedAlternatives wasn't pre-populated, still strictly filtered
-      const candidate: AlternativeProduct = {
-        title: typeof obj.title === "string" ? obj.title : "",
-        price_idr: typeof obj.price_idr === "number" ? obj.price_idr : null,
-        reason: typeof obj.reason === "string" ? obj.reason : "",
-        url: rawUrl,
-        marketplace: typeof obj.marketplace === "string" ? obj.marketplace : detectMarketplace(rawUrl),
-        image_url: typeof obj.image_url === "string" ? obj.image_url : null,
-      };
-      const valid = filterMarketplaceAlternatives([candidate], {
-        maxPriceIdr: options.maxPriceIdr,
-        excludeProduct: lockedProduct,
-      });
-      if (valid[0]) {
-        resolvedAlternatives.push(valid[0]);
-        seenUrls.add(rawUrl);
-      }
-    }
-  }
-
-  const finalAlternatives =
-    resolvedAlternatives.length > 0
-      ? resolvedAlternatives
-      : raw.verdict === "green"
-        ? []
-        : Array.from(verifiedByUrl.values()).slice(0, 3);
-
   const parsed = AnalyzeResponseSchema.parse({
     session_id: options.sessionId ?? null,
     status: "complete",
@@ -315,55 +268,28 @@ export function normalizeAndValidateAnalysis(
     clarification_question: null,
     missing_fields: [],
     verdict: raw.verdict,
+    verdict_label:
+      typeof raw.verdict_label === "string" ? raw.verdict_label.trim().slice(0, 40) || null : null,
     headline: raw.headline,
     summary: raw.summary,
-    reasons: raw.reasons,
-    evidence: raw.evidence,
+    reasons: raw.reasons ?? [],
+    evidence: raw.evidence ?? [],
     // LOCKED IN CODE: model and web search results can NEVER mutate lockedProduct
     product: lockedProduct,
-    alternatives: finalAlternatives,
+    alternatives: pickAlternatives(raw.alternatives, verifiedAlternatives, {
+      maxPriceIdr: options.maxPriceIdr,
+      lockedProduct,
+    }),
+    suggestions: cleanSuggestions(raw.suggestions),
     reviews_checked: Boolean(options.reviewsChecked),
     analysis_mode: "live",
   });
 
   const headline = parsed.headline.trim();
   const summary = parsed.summary.trim();
-  let reasons = parsed.reasons.map((r) => r.trim()).filter(Boolean);
-  let evidence = parsed.evidence.map((e) => e.trim()).filter(Boolean);
-
-  // If the model produced a genuinely substantive live summary + headline but omitted bullet arrays,
-  // derive non-empty bullets from the summary/locked product instead of discarding the live response.
-  if (
-    headline.length >= 8 &&
-    !PLACEHOLDER_HEADLINE_RE.test(headline) &&
-    summary.length >= 60
-  ) {
-    if (reasons.length === 0) {
-      reasons = summary
-        .split(/(?<=[.!?])\s+/)
-        .map((s) => s.trim())
-        .filter((s) => s.length >= 15)
-        .slice(0, 3);
-    }
-    if (evidence.length === 0) {
-      const autoEvidence = [`Produk terkunci: ${lockedProduct.title} (${lockedProduct.marketplace}).`];
-      if (lockedProduct.price_idr != null) {
-        autoEvidence.push(`Harga tercantum: ${formatIdr(lockedProduct.price_idr)}.`);
-      }
-      evidence = autoEvidence;
-    }
-  }
-
-  if (
-    headline.length < 5 ||
-    PLACEHOLDER_HEADLINE_RE.test(headline) ||
-    summary.length < 15 ||
-    reasons.length === 0 ||
-    evidence.length === 0 ||
-    parsed.product.title.trim().length < 2
-  ) {
+  if (headline.length < 5 || PLACEHOLDER_HEADLINE_RE.test(headline) || summary.length < 5) {
     throw new Error(
-      `Model returned incomplete or placeholder analysis (headline="${headline.slice(0, 60)}", summaryLen=${summary.length}, reasons=${reasons.length}, evidence=${evidence.length}).`,
+      `Model returned incomplete or placeholder analysis (headline="${headline.slice(0, 60)}", summaryLen=${summary.length}).`,
     );
   }
 
@@ -371,8 +297,8 @@ export function normalizeAndValidateAnalysis(
     ...parsed,
     headline,
     summary,
-    reasons,
-    evidence,
+    reasons: parsed.reasons.map((r) => r.trim()).filter(Boolean),
+    evidence: parsed.evidence.map((e) => e.trim()).filter(Boolean),
   };
 }
 
@@ -593,6 +519,7 @@ export async function extractContextFromImage(
           },
         ],
         output: Output.object({ schema: VisionContextSchema }),
+        abortSignal: AbortSignal.timeout(VISION_CALL_MS),
       });
       return {
         ...structured.output,
@@ -612,6 +539,7 @@ export async function extractContextFromImage(
             ],
           },
         ],
+        abortSignal: AbortSignal.timeout(VISION_CALL_MS),
       });
       const parsed = VisionContextSchema.parse(extractJsonObject(plain.text));
       return {
@@ -639,72 +567,6 @@ export async function extractContextFromImage(
   }
 }
 
-interface CapturedToolData {
-  scraped: ScrapedProductData;
-  specs: Array<{ query: string; specs: Record<string, string>; notes: string[] }>;
-  alternatives: AlternativeProduct[];
-}
-
-function buildAgentTools(
-  config: AppConfig,
-  captured: CapturedToolData,
-  budgetIdr: number | null | undefined,
-  onProgress?: ProgressCallback,
-) {
-  return {
-    search_specs: tool({
-      description:
-        "Look up facts about a specific branded product, an item the user owns, or what the user's intended use requires. NEVER use this to invent specs for an unbranded manual-input listing.",
-      inputSchema: z.object({
-        query: z
-          .string()
-          .describe("Specific search query: full product name plus the property that matters"),
-      }),
-      execute: async ({ query }) => {
-        await onProgress?.({
-          step: "search_specs",
-          tool: "search_specs",
-          message: `Mengecek referensi spesifikasi untuk "${query}"...`,
-        });
-        const result = await searchSpecs({ query }, config);
-        captured.specs.push({ query: result.query, specs: result.specs, notes: result.notes });
-        return result;
-      },
-    }),
-    search_alternatives: tool({
-      description:
-        "Find real alternative product detail pages on Indonesian marketplaces (Tokopedia, Shopee, Blibli) within the user's budget.",
-      inputSchema: z.object({
-        query: z.string().describe("Alternative product search query"),
-        max_price_idr: z.number().int().positive().optional().describe("Max budget in IDR"),
-        marketplace: z.string().optional().describe("Preferred marketplace (Shopee, Tokopedia, Blibli)"),
-      }),
-      execute: async ({ query, max_price_idr, marketplace }) => {
-        await onProgress?.({
-          step: "search_alternatives",
-          tool: "search_alternatives",
-          message: "Mencari alternatif produk resmi di marketplace Indonesia...",
-        });
-        const effectiveMax =
-          budgetIdr != null && max_price_idr != null
-            ? Math.min(budgetIdr, max_price_idr)
-            : (budgetIdr ?? max_price_idr ?? null);
-        const alts = await searchAlternatives(
-          {
-            query,
-            maxPriceIdr: effectiveMax,
-            marketplace,
-            excludeProduct: captured.scraped.preview,
-          },
-          config,
-        );
-        if (alts.length > 0) captured.alternatives = alts;
-        return alts;
-      },
-    }),
-  };
-}
-
 async function runMockCompatibilityAnalysis(
   request: AnalyzeRequest,
   scraped: ScrapedProductData,
@@ -714,7 +576,7 @@ async function runMockCompatibilityAnalysis(
   onProgress?: ProgressCallback,
 ): Promise<{
   response: AnalyzeResponse;
-  specLookups: Array<{ query: string; specs: Record<string, string>; notes: string[] }>;
+  specLookups: ResearchLookup[];
 }> {
   await onProgress?.({
     step: "search_specs",
@@ -776,7 +638,7 @@ async function buildDeterministicVerdict(
   visionContext: VisionExtractionResult | null,
   config: AppConfig,
   onProgress?: ProgressCallback,
-): Promise<AnalyzeResponse> {
+): Promise<z.input<typeof AnalyzeResponseSchema>> {
   const { preview, specs } = scraped;
   const category = guessMockCategory(
     `${preview.url ?? ""} ${preview.title} ${scraped.description.slice(0, 800)}`,
@@ -1154,7 +1016,7 @@ interface InitialAnalysisBundle {
   response: AnalyzeResponse;
   scraped: ScrapedProductData | null;
   profile: UserProfile;
-  specLookups: Array<{ query: string; specs: Record<string, string>; notes: string[] }>;
+  specLookups: ResearchLookup[];
   agentNotes?: string;
   visionSummary?: string | null;
   resolvedUrl: string | null;
@@ -1201,7 +1063,7 @@ async function runCoreAnalysis(
     !effectiveRequest.url && !effectiveRequest.raw_text?.trim() && visionContext?.device_name
       ? `${visionContext.device_name}\n${visionContext.summary}`
       : null;
-  const productText = effectiveRequest.raw_text?.trim() || photoProduct;
+  let productText = effectiveRequest.raw_text?.trim() || photoProduct;
   const statedProfile = mergeRequestProfile(
     effectiveRequest,
     photoProduct ? null : (visionContext?.device_name ?? null),
@@ -1234,11 +1096,23 @@ async function runCoreAnalysis(
   // A clarification returns without awaiting the scrape, so its failure must not go unhandled.
   scrapePromise.catch(() => undefined);
 
-  const knownTitle =
+  let knownTitle =
     (productText ? extractRawTextTitle(productText) : null) || slugToTitle(effectiveRequest.url);
   let understanding = knownTitle ? await understand(knownTitle) : null;
   // Skip waiting for the page when the user has to answer something first.
-  const scraped = understanding?.clarification ? null : await scrapePromise;
+  let scraped = understanding?.clarification ? null : await scrapePromise;
+
+  // The page is blocked, but the message itself may name the product (marketplace share text does).
+  const messageText = effectiveRequest.question?.toLowerCase() ?? "";
+  if (scraped?.unresolved_product && messageText && !knownTitle) {
+    understanding = await understand(null);
+    const named = understanding?.product_in_message ?? null;
+    if (named && messageText.includes(named.toLowerCase())) {
+      productText = named;
+      knownTitle = extractRawTextTitle(named);
+      scraped = await scrapeProduct({ url: effectiveRequest.url, rawText: named }, config);
+    }
+  }
 
   // Guard unresolved numeric-only marketplace links (e.g. blocked Shopee /product/shop/item)
   if (
@@ -1342,12 +1216,17 @@ async function runCoreAnalysis(
     };
   }
 
-  const captured: CapturedToolData = {
-    scraped: initialScrape,
-    specs: [],
+  const research: ResearchState = {
+    lockedProduct: initialScrape.preview,
+    budgetIdr: effectiveProfile.budget_idr ?? null,
+    lookups: [],
     alternatives: [],
+    userUrls: (effectiveRequest.conversation ?? [])
+      .filter((m) => m.role === "user")
+      .flatMap((m) => extractUrls(m.content))
+      .filter((u) => u !== request.url && u !== effectiveRequest.url),
+    deadline: Date.now() + FIRST_RESEARCH_MS,
   };
-  const isManualRawText = initialScrape.specs.data_source === "user_raw_text";
 
   try {
     await onProgress?.({
@@ -1356,7 +1235,7 @@ async function runCoreAnalysis(
     });
 
     const model = resolveLanguageModel(config);
-    const tools = buildAgentTools(config, captured, effectiveProfile.budget_idr, onProgress);
+    const tools = createResearchTools(research, config, onProgress);
 
     const otherProducts = understanding?.other_products ?? [];
     if (understanding && otherProducts.length > 0) {
@@ -1372,8 +1251,14 @@ async function runCoreAnalysis(
         ...otherProducts.flatMap((p) => (p.is_guess ? [p.mentioned, p.likely_name] : [p.likely_name])),
       ];
       const queries = new Set(names.map((name) => `${name} ${understanding.product_kind}`));
-      const lookups = await Promise.all([...queries].map((query) => searchSpecs({ query }, config)));
-      captured.specs.push(...lookups.map(({ query, specs, notes }) => ({ query, specs, notes })));
+      const lookups = await Promise.all(
+        [...queries].map((query) => searchSpecs({ query: `${query} specs review` }, config)),
+      );
+      research.lookups.push(
+        ...lookups
+          .filter((l) => l.source !== "unavailable")
+          .map(({ query, specs, notes }) => ({ query, specs, notes })),
+      );
     }
     const comparisonText = otherProducts
       .map((p) =>
@@ -1387,39 +1272,44 @@ async function runCoreAnalysis(
       .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
       .join("\n");
 
-    const researchPrompt = [
-      "Kumpulkan informasi referensi teknis yang dibutuhkan untuk mengevaluasi kecocokan produk berikut bagi pembeli di Indonesia.",
-      "ATURAN KERAS ANTI-HALUSINASI:",
-      "- Produk yang sedang dianalisis SUDAH TERKUNCI (LOCKED PRODUCT). JANGAN mengubah judul, harga, marketplace, URL, atau merek produk ini.",
-      isManualRawText
-        ? "- Produk ini berasal dari teks manual. Panggil `search_specs` untuk produk ini hanya kalau teksnya menyebut merek atau model yang jelas, dan untuk barang milik pengguna atau kebutuhan pemakaiannya. JANGAN mengklaim spesifikasi produk lain sebagai spesifikasi produk ini!"
-        : "- Panggil `search_specs` untuk memverifikasi spesifikasi produk ini serta barang milik pengguna atau kebutuhan pemakaiannya, sesuai pertanyaannya.",
-      comparisonText
-        ? "- REFERENSI YANG SUDAH ADA memuat kedua produk yang dibandingkan; jangan mencarinya lagi kecuali ada fakta penting yang belum ada. Untuk `search_alternatives`, cari produk pembandingnya. Kalau nama pembandingnya masih DUGAAN, pakai produk di referensi yang ejaannya paling dekat dengan tulisan user."
-        : "",
-      "- Panggil `search_alternatives` dengan `max_price_idr` sesuai budget pengguna jika relevan.",
-      "",
-      `LOCKED PRODUCT: ${JSON.stringify(initialScrape.preview)}`,
-      comparisonText ? `PRODUK PEMBANDING DARI USER: ${comparisonText}` : "",
-      comparisonText ? `REFERENSI YANG SUDAH ADA: ${JSON.stringify(captured.specs)}` : "",
-      `LOCKED PRODUCT DESCRIPTION: ${initialScrape.description.slice(0, 1200)}`,
-      `LOCKED PRODUCT SPECS: ${JSON.stringify(initialScrape.specs)}`,
-      `USER PROFILE: ${JSON.stringify(effectiveProfile)}`,
-      `USER QUESTION: ${effectiveRequest.question ?? "(tidak ada)"}`,
-      conversationText ? `CONVERSATION HISTORY:\n${conversationText}` : "",
-      visionContext ? `VISION EXTRACTION: ${JSON.stringify(visionContext)}` : "",
+    const productData = asData("PRODUK", {
+      ...initialScrape.preview,
+      deskripsi: initialScrape.description.slice(0, 1500),
+    });
+    const userContext = [
+      comparisonText ? `PEMBANDING DARI USER: ${comparisonText}` : "",
+      `USER: ${JSON.stringify(effectiveProfile)}`,
+      `PERTANYAAN USER: ${effectiveRequest.question ?? "(tidak ada, nilai secara umum)"}`,
+      conversationText ? `OBROLAN:\n${conversationText}` : "",
+      visionContext ? asData("FOTO DARI USER", visionContext) : "",
     ]
       .filter(Boolean)
-      .join("\n");
+      .join("\n\n");
 
     let agentNotes = "";
     try {
       const researchResult = await generateText({
         model,
-        system:
-          "You are SiPasti, an Indonesian pre-purchase research agent. Use the tools to verify the facts the user's question depends on and to search real Indonesian marketplace alternatives within budget, without inventing facts about the locked product.",
-        messages: [{ role: "user", content: researchPrompt }],
+        system: `${ANSWER_STYLE}
+
+Tugasmu sekarang hanya riset untuk menjawab pertanyaan user soal PRODUK. Tentukan fakta apa yang menentukan jawabannya, cari yang belum ada, dan berhenti begitu cukup. Panggil beberapa tool sekaligus kalau tidak saling bergantung. Kalau PRODUK tidak bermerek, jangan mencari spesifikasinya.
+Kalau ternyata PRODUK tidak menyelesaikan kebutuhan user, cari alternatif yang menyelesaikannya. Kalau tidak ada masalah, tidak perlu mencari alternatif.
+Setelah selesai, tulis catatan temuan yang menentukan, maksimal 5 kalimat, dengan sumbernya.`,
+        messages: [
+          {
+            role: "user",
+            content: [
+              productData,
+              userContext,
+              research.lookups.length > 0 ? asData("SUDAH DICARI", research.lookups) : "",
+            ]
+              .filter(Boolean)
+              .join("\n\n"),
+          },
+        ],
         tools,
+        temperature: SYNTHESIS_TEMPERATURE,
+        abortSignal: AbortSignal.timeout(RESEARCH_CALL_MS),
         stopWhen: stepCountIs(4),
         onStepFinish: async (stepResult) => {
           if (stepResult.toolCalls.length > 0) {
@@ -1434,43 +1324,8 @@ async function runCoreAnalysis(
       agentNotes = stripThinkingTags(researchResult.text);
     } catch (toolError) {
       const msg = toolError instanceof Error ? toolError.message : String(toolError);
-      console.warn(`[SiPasti] Tool-calling phase failed (${msg}); continuing with deterministic helpers.`);
+      console.warn(`[SiPasti] Research phase failed (${msg}); answering with what was found.`);
     }
-
-    // Backfill device spec lookup if agent skipped tools
-    if (captured.specs.length === 0) {
-      const specQuery = isManualRawText && effectiveProfile.devices.length > 0
-        ? effectiveProfile.devices.join(" ")
-        : initialScrape.preview.title;
-      const specLookup = await searchSpecs({ query: specQuery }, config);
-      captured.specs.push({
-        query: specLookup.query,
-        specs: specLookup.specs,
-        notes: specLookup.notes,
-      });
-    }
-
-    // Backfill alternatives strictly within budget if not yet searched
-    if (captured.alternatives.length === 0) {
-      const compared = otherProducts[0];
-      captured.alternatives = await searchAlternatives(
-        {
-          query:
-            understanding && compared
-              ? `${compared.is_guess ? compared.mentioned : compared.likely_name} ${understanding.product_kind}`
-              : initialScrape.preview.title,
-          maxPriceIdr: effectiveProfile.budget_idr,
-          marketplace: initialScrape.preview.marketplace,
-          excludeProduct: initialScrape.preview,
-        },
-        config,
-      );
-    }
-
-    const verifiedAlternatives = filterMarketplaceAlternatives(captured.alternatives, {
-      maxPriceIdr: effectiveProfile.budget_idr,
-      excludeProduct: initialScrape.preview,
-    });
 
     await onProgress?.({
       step: "synthesize",
@@ -1478,31 +1333,33 @@ async function runCoreAnalysis(
     });
 
     const synthesisPrompt = [
-      "Susun verdict kecocokan pembelian dalam bahasa Indonesia yang jujur, ringkas, dan berbasis fakta.",
-      "ATURAN KETAT:",
-      "1. DILARANG mengarang spesifikasi. Klaim tentang LOCKED PRODUCT harus tertulis di LOCKED PRODUCT DESCRIPTION atau di REFERENCE SPECS yang jelas membahas produk yang sama persis. Jika info tertentu tidak tercantum, katakan terus terang belum tercantum.",
-      `2. reviews_checked = ${String(initialScrape.reviews_checked)}. ${initialScrape.reviews_checked ? "" : "Ulasan pembeli TIDAK tersedia dan TIDAK dibaca — DILARANG mengklaim telah membaca ulasan/review pembeli."}`,
-      "3. Untuk `alternatives`, HANYA boleh memilih URL yang persis ada di daftar VERIFIED ALTERNATIVES di bawah (dengan reason bahasa Indonesia yang singkat). Jika VERIFIED ALTERNATIVES kosong `[]` atau verdict 'green', kembalikan `alternatives: []`.",
-      "4. DILARANG mengembalikan teks placeholder seperti 'Memuat...' atau field kosong.",
-      "5. Format wajib: `verdict` ('green'|'yellow'|'red'), `headline` (1 kalimat, maksimal 15 kata, langsung menjawab USER QUESTION), `summary` (2-3 kalimat pendek), `reasons` (WAJIB 2-4 poin array string), `evidence` (WAJIB 2-4 fakta array string dari data produk/referensi), `alternatives` (hanya URL dari VERIFIED ALTERNATIVES atau []).",
-      "6. Pakai bahasa Indonesia santai dengan 'aku' dan 'kamu', bukan 'saya' dan 'Anda'. Jangan menyebut nama internal seperti LOCKED PRODUCT atau REFERENCE SPECS.",
+      "Tulis hasil cek untuk user sebagai satu objek JSON:",
+      `- "verdict": ${VERDICT_SPEC}`,
+      '- "verdict_label": 2-4 kata yang merangkum hasilnya',
+      '- "headline": 1 kalimat, maksimal 15 kata, langsung menjawab pertanyaan user dan searah dengan verdict',
+      '- "summary": sependek yang cukup. Pertanyaan sederhana cukup 1-2 kalimat, paling banyak 4. Tidak mengulang headline',
+      '- "reasons": alasan yang menambah sesuatu di luar summary, biasanya 0-2, paling banyak 3; [] kalau summary sudah cukup',
+      '- "evidence": fakta konkret (angka, sumber) yang jadi dasar dan belum disebut, biasanya 1-2, paling banyak 3; [] kalau tidak ada',
+      `- "alternatives": ${ALTERNATIVES_SPEC} dari ALTERNATIF DITEMUKAN yang benar-benar kamu rekomendasikan; [] kalau tidak ada yang tepat`,
+      `- ${SUGGESTIONS_SPEC}`,
       comparisonText
-        ? `7. User membandingkan LOCKED PRODUCT dengan: ${comparisonText}. Bandingkan keduanya memakai REFERENCE SPECS dan sebut pilihanmu di headline. Verdict: 'green' atau 'red' (LOCKED PRODUCT atau pembandingnya jelas lebih pas) hanya kalau referensinya mendukung untuk kebutuhan yang disebut user; selain itu 'yellow' (setara, tergantung kebutuhan, atau datanya kurang). Headline harus searah dengan verdict: kalau 'yellow', sebut siapa cocok untuk kebutuhan apa, bukan satu pemenang mutlak. Kalau data salah satu tidak ditemukan, katakan.`
+        ? 'Ini perbandingan. "green" = PRODUK lebih pas, "red" = pembandingnya lebih pas, keduanya hanya kalau temuannya jelas mendukung untuk kebutuhan user; selain itu "yellow". Bilang siapa yang lebih cocok memilih yang mana.'
         : "",
       otherProducts.some((p) => p.is_guess)
-        ? "8. Nama pembanding yang bertanda DUGAAN belum pasti dan dugaan awalnya bisa salah. Pilih satu produk yang benar-benar muncul di REFERENCE SPECS, sejenis, dan ejaannya (termasuk nomor serinya) paling dekat dengan tulisan user; jangan bahas kandidat lain. Buka `summary` dengan menyebut tulisan asli user dan produk yang kamu kira dimaksud, misalnya: 'Aku anggap \"<tulisan user>\" itu <produk>, koreksi ya kalau salah.'"
+        ? "Nama pembanding yang bertanda DUGAAN belum pasti. Pilih satu produk sejenis yang muncul di temuan dan ejaannya (termasuk nomor serinya) paling dekat dengan tulisan user, dan jangan bahas kandidat lain. Buka summary dengan: Aku anggap \"<tulisan user>\" itu <produk>, koreksi ya kalau salah. Kalau tidak ada yang muncul di temuan, bilang barangnya belum ketemu, minta nama persisnya, dan jangan menyebut spesifikasi atau membandingkannya."
         : "",
       "",
-      `LOCKED PRODUCT: ${JSON.stringify(initialScrape.preview)}`,
-      `LOCKED PRODUCT DESCRIPTION: ${initialScrape.description.slice(0, 1500)}`,
-      `LOCKED PRODUCT SPECS: ${JSON.stringify(initialScrape.specs)}`,
-      `REFERENCE SPECS (referensi web terpisah, lihat query-nya untuk tahu produk mana): ${JSON.stringify(captured.specs)}`,
-      `VERIFIED ALTERNATIVES (sudah difilter PDP marketplace ID + harga + budget): ${JSON.stringify(verifiedAlternatives)}`,
-      `USER PROFILE: ${JSON.stringify(effectiveProfile)}`,
-      `USER QUESTION: ${effectiveRequest.question ?? "(tidak ada)"}`,
-      conversationText ? `CONVERSATION HISTORY:\n${conversationText}` : "",
-      visionContext ? `VISION EXTRACTION: ${JSON.stringify(visionContext)}` : "",
-      agentNotes ? `AGENT RESEARCH NOTES: ${agentNotes.slice(0, 1400)}` : "",
+      productData,
+      userContext,
+      asData("TEMUAN (kunci = sumber)", research.lookups),
+      asData(
+        "ALTERNATIF DITEMUKAN",
+        research.alternatives.map(({ reason, image_url: _image, ...alt }) => ({
+          ...alt,
+          isi_halaman: reason,
+        })),
+      ),
+      agentNotes ? asData("CATATAN RISET", agentNotes.slice(0, 1800)) : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -1511,10 +1368,10 @@ async function runCoreAnalysis(
     try {
       const structured = await generateText({
         model,
-        system:
-          "You are SiPasti, an honest Indonesian pre-purchase compatibility assistant. Never fabricate specs not in the locked product text, never claim reviews were read when reviews_checked is false, and only pick alternatives from VERIFIED ALTERNATIVES.",
+        system: ANSWER_STYLE,
         messages: [{ role: "user", content: synthesisPrompt }],
         temperature: SYNTHESIS_TEMPERATURE,
+        abortSignal: AbortSignal.timeout(SYNTHESIS_CALL_MS),
         output: Output.object({ schema: VerdictSynthesisSchema }),
       });
       synthesized = structured.output as unknown as Record<string, unknown>;
@@ -1524,15 +1381,15 @@ async function runCoreAnalysis(
 
       const plainResult = await generateText({
         model,
-        system:
-          "You are SiPasti, an honest Indonesian pre-purchase compatibility assistant. Return ONLY raw JSON without markdown fences or <think> tags.",
+        system: ANSWER_STYLE,
         messages: [
           {
             role: "user",
-            content: `${synthesisPrompt}\n\nReturn ONLY a valid JSON object: {"verdict":"green"|"yellow"|"red","headline":"string","summary":"string","reasons":["string"],"evidence":["string"],"alternatives":[{"url":"string","reason":"string"}]}`,
+            content: `${synthesisPrompt}\n\nBalas HANYA objek JSON itu, tanpa markdown.`,
           },
         ],
         temperature: SYNTHESIS_TEMPERATURE,
+        abortSignal: AbortSignal.timeout(SYNTHESIS_CALL_MS),
       });
       const extracted = extractJsonObject(plainResult.text);
       if (typeof extracted !== "object" || extracted === null) {
@@ -1549,7 +1406,7 @@ async function runCoreAnalysis(
     const response = normalizeAndValidateAnalysis(
       synthesized,
       initialScrape.preview,
-      verifiedAlternatives,
+      research.alternatives,
       {
         maxPriceIdr: effectiveProfile.budget_idr,
         reviewsChecked: initialScrape.reviews_checked,
@@ -1560,7 +1417,7 @@ async function runCoreAnalysis(
       response,
       scraped: initialScrape,
       profile: effectiveProfile,
-      specLookups: captured.specs,
+      specLookups: research.lookups,
       agentNotes,
       visionSummary: visionContext?.summary ?? null,
       resolvedUrl,
@@ -1579,14 +1436,15 @@ async function runCoreAnalysis(
       response: buildUnfinishedVerdict(initialScrape),
       scraped: initialScrape,
       profile: effectiveProfile,
-      specLookups: captured.specs,
+      specLookups: research.lookups,
       visionSummary: visionContext?.summary ?? null,
       resolvedUrl,
     };
   }
 }
 
-function followUpNeedsAlternatives(question: string): boolean {
+/** Mock mode only. */
+function mockAsksForAlternatives(question: string): boolean {
   const lowered = question.toLowerCase();
   return [
     "lebih murah",
@@ -1604,10 +1462,10 @@ function followUpNeedsAlternatives(question: string): boolean {
   ].some((kw) => lowered.includes(kw));
 }
 
-async function runFollowUpOnSession(
+/** Mock mode only (no LLM key): canned follow-up answers. */
+async function runMockFollowUp(
   session: SessionRecord,
   question: string,
-  visionContext: VisionExtractionResult | null,
   config: AppConfig,
   onProgress?: ProgressCallback,
 ): Promise<{ answer: string; alternatives: AlternativeProduct[] }> {
@@ -1617,7 +1475,7 @@ async function runFollowUpOnSession(
     excludeProduct: locked,
   });
 
-  const askedForAlternatives = followUpNeedsAlternatives(question);
+  const askedForAlternatives = mockAsksForAlternatives(question);
   if (askedForAlternatives) {
     await onProgress?.({
       step: "search_alternatives",
@@ -1648,100 +1506,43 @@ async function runFollowUpOnSession(
     message: "Menjawab pertanyaan lanjutan dari konteks produk tersimpan...",
   });
 
-  if (!config.llmConfigured) {
-    const q = question.toLowerCase();
-    if (askedForAlternatives) {
-      const answer =
-        alternatives.length > 0
-          ? `Untuk alternatif yang lebih sesuai dari ${locked.title}, opsi terverifikasi yang tersedia: ${alternatives.map((a) => `${a.title} (${formatIdr(a.price_idr)} di ${a.marketplace})`).join("; ")}.`
-          : `Saat ini belum ditemukan alternatif produk dengan halaman resmi dan harga terverifikasi di bawah batas tersebut untuk ${locked.title}.`;
-      return { answer, alternatives };
-    }
-    if (q.includes("garansi")) {
-      const hasWarrantyText = /garansi|warranty/i.test(session.product_specs.description);
-      const answer = hasWarrantyText
-        ? `Berdasarkan data produk ${locked.title}, informasi garansi yang tercantum ada pada deskripsi produk tersimpan.`
-        : `Informasi garansi tidak tercantum pada deskripsi produk "${locked.title}" yang tersimpan. Sebaiknya tanyakan langsung ke penjual mengenai durasi dan syarat klaim garansinya sebelum checkout.`;
-      return { answer, alternatives };
-    }
-    const answer = `Mengacu pada produk terkunci "${locked.title}" (${formatIdr(locked.price_idr)}), ${session.verdict?.summary ?? "produk ini sudah dianalisis terhadap profil kamu."}`;
+  if (askedForAlternatives) {
+    const answer =
+      alternatives.length > 0
+        ? `Untuk alternatif yang lebih sesuai dari ${locked.title}, opsi terverifikasi yang tersedia: ${alternatives.map((a) => `${a.title} (${formatIdr(a.price_idr)} di ${a.marketplace})`).join("; ")}.`
+        : `Saat ini belum ditemukan alternatif produk dengan halaman resmi dan harga terverifikasi di bawah batas tersebut untuk ${locked.title}.`;
     return { answer, alternatives };
   }
-
-  const historyText = session.messages
-    .slice(-10)
-    .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
-    .join("\n");
-
-  const prompt = [
-    "Jawab pertanyaan lanjutan user dalam bahasa Indonesia yang natural, singkat (2-4 kalimat), dan jelas tentang LOCKED PRODUCT berikut.",
-    "ATURAN KETAT:",
-    "1. JANGAN mengganti ke produk/merek lain sebagai produk utama — produk yang sedang dibahas TETAP LOCKED PRODUCT di bawah. Produk pembanding yang sudah disebut user di RECENT CHAT boleh dibahas, hanya dengan fakta dari STORED VERDICT atau STORED RESEARCH NOTES.",
-    "2. Jika informasi yang ditanyakan (misalnya garansi, isi kabel dalam paket, fitur tertentu) TIDAK tertulis di LOCKED PRODUCT DESCRIPTION atau STORED CONTEXT, katakan TERUS TERANG bahwa informasi tersebut tidak tercantum di data produk dan sarankan menanyakan langsung ke penjual. DILARANG mengarang!",
-    `3. reviews_checked = ${String(session.research_notes.reviews_checked)}. ${session.research_notes.reviews_checked ? "" : "Jangan pernah mengklaim telah membaca ulasan pembeli."}`,
-    askedForAlternatives
-      ? alternatives.length > 0
-        ? `4. User menanyakan alternatif/lebih murah. Sebutkan HANYA alternatif dari VERIFIED ALTERNATIVES di bawah beserta harga persisnya.`
-        : "4. User menanyakan alternatif/lebih murah, tetapi VERIFIED ALTERNATIVES kosong karena tidak ditemukan halaman produk marketplace Indonesia dengan harga terverifikasi yang memenuhi syarat. Katakan hal ini secara jujur."
-      : "",
-    "",
-    `LOCKED PRODUCT: ${JSON.stringify(locked)}`,
-    `LOCKED PRODUCT DESCRIPTION: ${session.product_specs.description.slice(0, 1500)}`,
-    `LOCKED PRODUCT SPECS: ${JSON.stringify(session.product_specs.specs)}`,
-    `STORED VERDICT: ${JSON.stringify(session.verdict)}`,
-    `STORED RESEARCH NOTES: ${JSON.stringify(session.research_notes)}`,
-    `USER PROFILE: ${JSON.stringify(session.profile)}`,
-    `VERIFIED ALTERNATIVES: ${JSON.stringify(alternatives)}`,
-    visionContext ? `NEW PHOTO EXTRACTED: ${JSON.stringify(visionContext)}` : "",
-    historyText ? `RECENT CHAT:\n${historyText}` : "",
-    `FOLLOW-UP QUESTION: ${question}`,
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const model = resolveLanguageModel(config);
-  const res = await generateText({
-    model,
-    system:
-      "You are SiPasti, a grounded Indonesian shopping assistant answering a follow-up question about the locked product in this chat session. Never hallucinate missing specs or switch the locked product.",
-    messages: [{ role: "user", content: prompt }],
-  });
-
-  const answer = stripThinkingTags(res.text).trim();
-  if (answer.length < 5) {
-    throw new Error("Follow-up LLM returned empty answer.");
+  if (question.toLowerCase().includes("garansi")) {
+    const hasWarrantyText = /garansi|warranty/i.test(session.product_specs.description);
+    const answer = hasWarrantyText
+      ? `Berdasarkan data produk ${locked.title}, informasi garansi yang tercantum ada pada deskripsi produk tersimpan.`
+      : `Informasi garansi tidak tercantum pada deskripsi produk "${locked.title}" yang tersimpan. Sebaiknya tanyakan langsung ke penjual mengenai durasi dan syarat klaim garansinya sebelum checkout.`;
+    return { answer, alternatives };
   }
-
+  const answer = `Mengacu pada produk terkunci "${locked.title}" (${formatIdr(locked.price_idr)}), ${session.verdict?.summary ?? "produk ini sudah dianalisis terhadap profil kamu."}`;
   return { answer, alternatives };
 }
 
-async function isDifferentProductRequest(
-  request: AnalyzeRequest,
-  session: SessionRecord,
-): Promise<boolean> {
-  if (request.url && request.url.trim().length > 0) {
-    let incomingUrl = request.url.trim();
-    if (isShortlinkUrl(incomingUrl)) {
-      const resolved = await resolveProductUrl(incomingUrl);
-      incomingUrl = resolved.resolvedUrl;
-    } else {
-      incomingUrl = cleanTrackingParams(incomingUrl);
-    }
-    if (!session.product_url) return true;
-    return cleanTrackingParams(incomingUrl) !== cleanTrackingParams(session.product_url);
-  }
+async function isOtherProductUrl(rawUrl: string, session: SessionRecord): Promise<boolean> {
+  const incoming = isShortlinkUrl(rawUrl) ? (await resolveProductUrl(rawUrl)).resolvedUrl : rawUrl;
+  return (
+    !session.product_url ||
+    cleanTrackingParams(incoming) !== cleanTrackingParams(session.product_url)
+  );
+}
 
-  // On an already-complete session, a brand-new pasted raw_text (different from stored raw_text) means a new product
-  if (
-    session.status === "complete" &&
-    request.raw_text &&
-    request.raw_text.trim().length > 0 &&
-    request.raw_text.trim() !== (session.raw_text ?? "").trim()
-  ) {
-    return true;
-  }
-
-  return false;
+/** The user's turn as one text, whichever request fields the client used. */
+function composeUserMessage(request: AnalyzeRequest, session: SessionRecord): string {
+  const question = request.question?.trim() ?? "";
+  const url = request.url?.trim() ?? "";
+  const rawText = request.raw_text?.trim() ?? "";
+  const parts = [question];
+  if (url && url !== session.product_url && !question.includes(url)) parts.push(url);
+  if (rawText && rawText !== session.raw_text && !question.includes(rawText)) parts.push(rawText);
+  return (
+    parts.filter(Boolean).join("\n") || (request.image_base64 ? "(mengunggah foto)" : "")
+  );
 }
 
 function buildInitialUserMessage(request: AnalyzeRequest): string {
@@ -1756,6 +1557,7 @@ function buildInitialUserMessage(request: AnalyzeRequest): string {
 function toStoredVerdict(response: AnalyzeResponse): StoredVerdict {
   return {
     verdict: response.verdict,
+    label: response.verdict_label,
     headline: response.headline,
     summary: response.summary,
     reasons: response.reasons,
@@ -1791,19 +1593,52 @@ export async function runCompatibilityAgent(
         throw new SessionNotFoundError(requestedSessionId);
       }
 
-      // If the user submitted a different product URL/raw_text, start a new session cleanly
-      if (await isDifferentProductRequest(request, existing)) {
-        return startNewSession(request, config, sessionStore, onProgress);
-      }
+      const userReply = composeUserMessage(request, existing);
 
-      const userReply =
-        request.question?.trim() ||
-        request.raw_text?.trim() ||
-        (request.image_base64 ? "(mengunggah foto)" : "");
+      // Mock mode has no model to read the user's intent: another link or text is a new product.
+      if (!config.llmConfigured) {
+        const otherText =
+          existing.status === "complete" &&
+          Boolean(request.raw_text?.trim()) &&
+          request.raw_text?.trim() !== existing.raw_text?.trim();
+        if (request.url ? await isOtherProductUrl(request.url.trim(), existing) : otherText) {
+          return startNewSession(request, config, sessionStore, onProgress);
+        }
+      }
 
       // Subcase A1: Answering a clarification on this session
       if (existing.status === "needs_clarification") {
         const wasUnresolvedProduct = existing.missing_fields.includes(PRODUCT_NAME_FIELD);
+
+        // A link in the reply can be the product we could not read, a new product, or the user's
+        // own item. A blocked page needs a product, so there a new link always is one.
+        const replyUrl = extractUrls(userReply)[0];
+        if (config.llmConfigured && replyUrl && (await isOtherProductUrl(replyUrl, existing))) {
+          const firstMessage = existing.messages.find((m) => m.role === "user")?.content ?? "";
+          const isNewCheck =
+            wasUnresolvedProduct ||
+            (await wantsNewCheck(
+              existing.locked_product.title,
+              existing.clarification_question ?? "",
+              userReply,
+              resolveLanguageModel(config),
+            ));
+          if (isNewCheck) {
+            const rest = userReply.replace(replyUrl, "").trim();
+            const firstQuestion = firstMessage.match(/^Pertanyaan: ([\s\S]*)$/m)?.[1] ?? null;
+            return startNewSession(
+              {
+                url: replyUrl,
+                question: rest || (wasUnresolvedProduct ? firstQuestion : null),
+                profile: request.profile ?? existing.profile,
+                conversation: [],
+              },
+              config,
+              sessionStore,
+              onProgress,
+            );
+          }
+        }
 
         const updatedConversation: ConversationMessage[] = [
           ...existing.messages,
@@ -1888,24 +1723,82 @@ export async function runCompatibilityAgent(
         visionContext = await extractContextFromImage(request.image_base64, config);
       }
 
-      const { answer, alternatives } = await runFollowUpOnSession(
-        existing,
-        userReply || "Bisa jelaskan lebih lanjut soal produk ini?",
-        visionContext,
-        config,
-        onProgress,
-      );
+      const message = userReply || "Bisa jelaskan lebih lanjut soal produk ini?";
+      const result = config.llmConfigured
+        ? await runFollowUp(
+            {
+              session: existing,
+              profile: mergeRequestProfile(request, null, existing.profile),
+              message,
+              photo: visionContext,
+              model: resolveLanguageModel(config),
+              config,
+            },
+            onProgress,
+          )
+        : {
+            kind: "answer" as const,
+            ...(await runMockFollowUp(existing, message, config, onProgress)),
+            suggestions: [],
+            newVerdict: null,
+            profile: existing.profile,
+            lookups: [],
+          };
+
+      if (result.kind === "new_check") {
+        return startNewSession(
+          {
+            url: result.url,
+            raw_text: result.productText,
+            question: result.question,
+            // The budget was meant for the other product; what the user owns still holds.
+            profile: { ...result.profile, budget_idr: null, notes: null },
+            conversation: [],
+          },
+          config,
+          sessionStore,
+          onProgress,
+        );
+      }
+
+      const { answer, alternatives, newVerdict } = result;
+      const storedVerdict: StoredVerdict | null = newVerdict
+        ? {
+            verdict: newVerdict.verdict,
+            label: newVerdict.label,
+            headline: newVerdict.headline,
+            summary: answer,
+            reasons: newVerdict.reasons,
+            evidence: [],
+            analysis_mode: config.analysisMode,
+            reviews_checked: existing.research_notes.reviews_checked,
+          }
+        : existing.verdict;
+      const newQueries = new Set(result.lookups.map((l) => l.query));
+      const recommendedUrls = new Set(alternatives.map((a) => a.url));
 
       await sessionStore.updateSession(requestedSessionId, {
         status: "complete",
-        alternatives,
+        profile: result.profile,
+        verdict: storedVerdict,
+        research_notes: {
+          ...existing.research_notes,
+          vision_summary: visionContext?.summary ?? existing.research_notes.vision_summary ?? null,
+          spec_lookups: [
+            ...existing.research_notes.spec_lookups.filter((l) => !newQueries.has(l.query)),
+            ...result.lookups,
+          ].slice(-MAX_STORED_LOOKUPS),
+        },
+        alternatives: [
+          ...alternatives,
+          ...existing.alternatives.filter((a) => !recommendedUrls.has(a.url)),
+        ].slice(0, 6),
         append_messages: [
           ...(userReply ? [{ role: "user" as const, content: userReply }] : []),
           { role: "assistant" as const, content: answer },
         ],
       });
 
-      const storedVerdict = existing.verdict;
       return AnalyzeResponseSchema.parse({
         session_id: requestedSessionId,
         status: "complete",
@@ -1914,6 +1807,8 @@ export async function runCompatibilityAgent(
         clarification_question: null,
         missing_fields: [],
         verdict: storedVerdict?.verdict ?? "yellow",
+        verdict_label: storedVerdict?.label ?? null,
+        verdict_changed: newVerdict != null,
         headline: storedVerdict?.headline ?? existing.locked_product.title,
         summary: answer,
         reasons: storedVerdict?.reasons ?? [],
@@ -1921,6 +1816,7 @@ export async function runCompatibilityAgent(
         // 100% locked product from DB!
         product: existing.locked_product,
         alternatives,
+        suggestions: result.suggestions,
         reviews_checked: existing.research_notes.reviews_checked,
         analysis_mode: config.analysisMode,
       });

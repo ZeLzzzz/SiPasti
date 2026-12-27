@@ -12,6 +12,8 @@ export const SESSION_TTL_DAYS = 7;
 
 export interface StoredVerdict {
   verdict: "green" | "yellow" | "red";
+  /** Missing on sessions stored before labels existed. */
+  label?: string | null;
   headline: string;
   summary: string;
   reasons: string[];
@@ -27,8 +29,15 @@ export interface StoredProductSpecs {
   unresolved_product?: boolean;
 }
 
+/** One thing that was looked up: the search query or page URL, and what it said (keyed by source). */
+export interface ResearchLookup {
+  query: string;
+  specs: Record<string, string>;
+  notes: string[];
+}
+
 export interface StoredResearchNotes {
-  spec_lookups: Array<{ query: string; specs: Record<string, string>; notes: string[] }>;
+  spec_lookups: ResearchLookup[];
   agent_notes?: string;
   vision_summary?: string | null;
   reviews_checked: boolean;

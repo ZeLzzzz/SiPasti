@@ -11,6 +11,7 @@ export const PRODUCT_NAME_FIELD = "product_name_or_screenshot";
 const UnderstandingSchema = z.object({
   product: z.string().trim().min(2),
   product_kind: z.string().trim().min(2),
+  product_in_message: z.string().trim().min(4).nullable().catch(null).default(null),
   intent: z.enum(["fit", "compare", "worth_it", "find_cheaper", "other"]),
   other_products: z
     .array(
@@ -59,6 +60,7 @@ function buildPrompt(input: UnderstandingInput): string {
     "Isi JSON dengan urutan field ini:",
     '{"product": "merek dan model singkat produk ini",',
     '"product_kind": "jenis barangnya, 1-3 kata, istilah yang umum dipakai untuk mencari di web",',
+    '"product_in_message": "judul produk (beserta harganya kalau ada) persis seperti tertulis di pesan user" | null kalau pesan user tidak menyebut nama produknya,',
     '"intent": "fit" (cocok/muat buat user) | "compare" (pilih A atau B) | "worth_it" (bagus/layak dibeli) | "find_cheaper" | "other",',
     '"other_products": [{"mentioned": "persis tulisan user", "likely_name": "merek dan model yang dimaksud", "is_guess": boolean}],',
     '"budget_idr": number | null,',
@@ -92,6 +94,29 @@ function buildPrompt(input: UnderstandingInput): string {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** While a clarification is open: does this message drop the product and ask to check its own link? */
+export async function wantsNewCheck(
+  productTitle: string,
+  askedQuestion: string,
+  message: string,
+  model: LanguageModel,
+): Promise<boolean> {
+  try {
+    const result = await generateText({
+      model,
+      system: 'Balas HANYA {"new_check": true} atau {"new_check": false}.',
+      prompt: `User sedang mengecek "${productTitle}" dan ditanya: "${askedQuestion}". Balasannya berisi link: "${message}". true hanya kalau user ingin meninggalkan produk itu dan mengecek produk di link ini. false kalau link itu menjelaskan barang miliknya, pembanding, atau tidak jelas.`,
+      temperature: 0,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(UNDERSTANDING_TIMEOUT_MS),
+    });
+    return z.object({ new_check: z.boolean() }).parse(extractJsonObject(result.text)).new_check;
+  } catch (error) {
+    console.warn(`[SiPasti] New-check decision failed, keeping the product: ${String(error).slice(0, 200)}`);
+    return false;
+  }
 }
 
 /**

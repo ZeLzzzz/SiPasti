@@ -21,19 +21,54 @@ export function understandingJson(overrides: Record<string, unknown> = {}): stri
 
 const VERDICT_JSON = JSON.stringify({
   verdict: "yellow",
+  verdict_label: "Tergantung laptopmu",
   headline: "Cocok dengan catatan",
   summary: "Produk ini bisa dipakai, tapi ada beberapa hal yang perlu kamu perhatikan dulu.",
-  reasons: ["Ada batasan yang perlu dicek."],
-  evidence: ["Tertulis di data produk."],
+  reasons: [],
+  evidence: [],
   alternatives: [],
+  suggestions: ["Bisa buat dua perangkat?", "Bisa buat dua perangkat?", "Garansinya?"],
 });
 
-/** Replaces fetch with an OpenAI-compatible stub; any request that is not the LLM is rejected. */
+/** One scripted model turn: plain text, or the tools it calls. */
+export type StubTurn = string | { tools: Array<{ name: string; input: Record<string, unknown> }> };
+
+export function replyJson(overrides: Record<string, unknown> = {}): string {
+  return JSON.stringify({
+    still_to_do: null,
+    new_facts: null,
+    answer: "Jawaban lanjutan.",
+    new_verdict: null,
+    alternatives: [],
+    suggestions: [],
+    ...overrides,
+  });
+}
+
+function toMessage(turn: StubTurn) {
+  if (typeof turn === "string") return { role: "assistant", content: turn };
+  return {
+    role: "assistant",
+    content: null,
+    tool_calls: turn.tools.map((t, i) => ({
+      id: `call_${i}_${Math.random()}`,
+      type: "function",
+      function: { name: t.name, arguments: JSON.stringify(t.input) },
+    })),
+  };
+}
+
+/**
+ * Replaces fetch with an OpenAI-compatible stub. `followUp` turns are played in order and the last
+ * one repeats. Requests to other hosts go to `web`, or fail the test.
+ */
 export function stubLlm(options: {
-  understanding: string | { status: number };
+  understanding?: string | { status: number };
   verdict?: { status: number };
-  followUp?: string;
+  followUp?: StubTurn | StubTurn[];
+  web?: (url: string, body: Record<string, unknown>) => Response | Promise<Response>;
 }) {
+  const followUpTurns = [options.followUp ?? replyJson()].flat();
   const calls = { understanding: 0, research: 0, synthesis: 0, followUp: 0 };
   const prompts: Record<keyof typeof calls, string> = {
     understanding: "",
@@ -45,6 +80,7 @@ export function stubLlm(options: {
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input instanceof Request ? input.url : input);
     if (!url.startsWith(STUB_LLM_ENV.OPENROUTER_BASE_URL)) {
+      if (options.web) return options.web(url, JSON.parse(String(init?.body ?? "{}")));
       throw new Error(`Unexpected network call in test: ${url}`);
     }
     const body = JSON.parse(String(init?.body)) as {
@@ -54,23 +90,23 @@ export function stubLlm(options: {
     const text = JSON.stringify(body.messages);
     const kind: keyof typeof calls = text.includes("Kamu tahap awal SiPasti")
       ? "understanding"
-      : body.tools
-        ? "research"
-        : text.includes("FOLLOW-UP QUESTION")
-          ? "followUp"
+      : text.includes("Kamu sedang melanjutkan obrolan")
+        ? "followUp"
+        : body.tools
+          ? "research"
           : "synthesis";
     calls[kind] += 1;
     prompts[kind] = text;
 
     const reply =
       kind === "understanding"
-        ? options.understanding
+        ? (options.understanding ?? understandingJson())
         : kind === "research"
           ? "Catatan riset."
           : kind === "followUp"
-            ? (options.followUp ?? "Jawaban lanjutan.")
+            ? followUpTurns[Math.min(calls.followUp, followUpTurns.length) - 1]
             : (options.verdict ?? VERDICT_JSON);
-    if (typeof reply !== "string") {
+    if (typeof reply !== "string" && "status" in reply) {
       return Response.json({ error: { message: "stub failure" } }, { status: reply.status });
     }
     return Response.json({
@@ -78,7 +114,11 @@ export function stubLlm(options: {
       created: 0,
       model: "stub",
       choices: [
-        { index: 0, message: { role: "assistant", content: reply }, finish_reason: "stop" },
+        {
+          index: 0,
+          message: toMessage(reply),
+          finish_reason: typeof reply === "string" ? "stop" : "tool_calls",
+        },
       ],
       usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
     });

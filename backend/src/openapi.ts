@@ -57,7 +57,7 @@ export function buildOpenApiSpec() {
         AnalyzeRequest: {
           type: "object",
           description:
-            "Untuk chat baru (tanpa `session_id`), minimal satu dari `url`, `raw_text`, atau `image_base64` wajib diisi. Untuk melanjutkan chat yang sudah ada, kirim `session_id` + `question` (opsional `image_base64` atau `profile`). Mengirim `url` produk yang berbeda akan otomatis memulai sesi baru.",
+            "Untuk chat baru (tanpa `session_id`), minimal satu dari `url`, `raw_text`, atau `image_base64` wajib diisi. Untuk melanjutkan chat yang sudah ada, kirim `session_id` + `question` (opsional `image_base64` atau `profile`). Link atau nama produk lain di sesi yang sama dianggap pembanding; sesi baru dibuka hanya kalau pengguna jelas ingin mengecek produk lain itu, dan `session_id` di respons akan berbeda.",
           properties: {
             session_id: {
               type: "string",
@@ -203,17 +203,36 @@ export function buildOpenApiSpec() {
               enum: ["green", "yellow", "red"],
               example: "yellow",
             },
+            verdict_label: {
+              type: "string",
+              nullable: true,
+              description: "Ringkasan verdict 2-4 kata untuk label; `null` jika tidak ada (pakai label bawaan klien).",
+              example: "Tergantung laptopmu",
+            },
+            verdict_changed: {
+              type: "boolean",
+              description: "`true` jika jawaban lanjutan ini mengubah `verdict`/`headline`, misalnya karena budget atau perangkat pengguna berubah.",
+              example: false,
+            },
             headline: {
               type: "string",
               example: "Cocok secara teknis, tetapi daya terbagi saat cas laptop + HP bareng.",
             },
             summary: { type: "string" },
-            reasons: { type: "array", items: { type: "string" } },
-            evidence: { type: "array", items: { type: "string" } },
+            reasons: { type: "array", items: { type: "string" }, description: "Boleh kosong." },
+            evidence: { type: "array", items: { type: "string" }, description: "Boleh kosong." },
             product: { $ref: "#/components/schemas/ProductPreview" },
             alternatives: {
               type: "array",
               items: { $ref: "#/components/schemas/AlternativeProduct" },
+              description: "Produk yang direkomendasikan di jawaban ini; kosong jika tidak ada yang tepat.",
+            },
+            suggestions: {
+              type: "array",
+              maxItems: 3,
+              items: { type: "string" },
+              description: "Saran pertanyaan lanjutan yang ditulis model untuk produk dan jawaban ini. Boleh kosong.",
+              example: ["Bisa buat dua perangkat bareng?"],
             },
             reviews_checked: {
               type: "boolean",
@@ -347,7 +366,7 @@ export function buildOpenApiSpec() {
           tags: ["Analysis"],
           summary: "Analisis kecocokan produk & lanjutan sesi (JSON sinkron)",
           description:
-            "Memulai sesi baru (tanpa `session_id`) atau melanjutkan sesi tersimpan di PostgreSQL (`session_id` + `question`). Pada sesi yang sudah `complete`, pertanyaan lanjutan dijawab cepat dari konteks produk terkunci tanpa mengubah `product`.",
+            "Memulai sesi baru (tanpa `session_id`) atau melanjutkan sesi tersimpan di PostgreSQL (`session_id` + `question`). Pada sesi yang sudah `complete`, pertanyaan lanjutan dijawab dari konteks tersimpan atau dengan riset tambahan (maks 4 langkah, sekitar 25 detik) tanpa mengubah `product`.",
           security: [{ ApiKeyAuth: [] }],
           requestBody: {
             required: true,
