@@ -2,9 +2,15 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { AnalyzeResponseSchema, PreviewResponseSchema } from "../src/schemas.js";
-import { parseShopeePage, parseTokopediaPage } from "../src/services/shopPage.js";
-import { STUB_LLM_ENV, stubLlm, understandingJson } from "./stubLlm.js";
+import { PreviewResponseSchema } from "../src/schemas.js";
+import {
+  parseShopeePage,
+  parseTokopediaListing,
+  parseTokopediaPage,
+  parseTokopediaReviews,
+  shopProductUrl,
+} from "../src/services/shopPage.js";
+import { STUB_LLM_ENV, stubLlm } from "./stubLlm.js";
 
 // Recorded on 2026-12-27 and cut down to the parts that are read. The Shopee page holds a second
 // product as well, as the real ones do.
@@ -43,8 +49,6 @@ async function post(path: string, body: Record<string, unknown>, env: Record<str
 }
 const preview = async (body: Record<string, unknown>) =>
   PreviewResponseSchema.parse(await (await post("/api/v1/preview", body)).json());
-const analyze = async (body: Record<string, unknown>) =>
-  AnalyzeResponseSchema.parse(await (await post("/api/v1/analyze", body)).json());
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -91,6 +95,40 @@ describe("shop pages", () => {
     expect(many.page.variants).toHaveLength(17);
     expect(new Set(many.page.variants.map((v) => v.name)).size).toBe(17);
   });
+
+  it("reads reviews with the variant they are about, and how many there really are", () => {
+    const reviews = parseTokopediaReviews(fixture("tokopedia-reviews.html"));
+    expect(reviews).toMatchObject({ rating: 5, rating_count: 52, stars: [0, 0, 0, 2, 50] });
+    expect(reviews!.reviews).toHaveLength(3);
+    expect(reviews!.reviews[0]).toMatchObject({
+      stars: 5,
+      variant: "i5-3320/8G+256G - PC ONLY",
+      when: "11 bulan lalu",
+      text: expect.stringContaining("PC nya mungil"),
+    });
+    expect(parseTokopediaReviews("<html>captcha</html>")).toBeNull();
+  });
+
+  it("reads the search list with prices and product links", () => {
+    const list = parseTokopediaListing(fixture("tokopedia-find.html"));
+    expect(list.map((p) => p.price_idr)).toEqual([264088, 276545, 272690, 239000]);
+    expect(list[3]).toMatchObject({
+      title: "Advance - G08 Rice Cooker Mini Portable Cocok Untuk Anak Kos Bergaransi",
+      url: "https://www.tokopedia.com/advancetopstore-855/advance-g08-rice-cooker-mini-portable-cocok-untuk-anak-kos-bergaransi-1731808755730711774",
+      shop: "advancetopstore",
+      sold: "100+ terjual",
+      rating: 4.8,
+    });
+    expect(parseTokopediaListing("<html></html>")).toEqual([]);
+  });
+
+  it("knows product links from the other pages of a shop", () => {
+    expect(shopProductUrl("https://m.tokopedia.com/toko/barang-bagus?extParam=x")).toBe("https://www.tokopedia.com/toko/barang-bagus");
+    expect(shopProductUrl("https://shopee.co.id/Barang-Bagus-i.12.345?sp_atk=x")).toBe("https://shopee.co.id/product/12/345");
+    for (const other of ["find/charger", "toko/review", "toko", "toko/etalase/baru", "p/komputer"]) {
+      expect(shopProductUrl(`https://www.tokopedia.com/${other}`), other).toBeNull();
+    }
+  });
 });
 
 describe("POST /api/v1/preview", () => {
@@ -112,14 +150,7 @@ describe("POST /api/v1/preview", () => {
       url: TOKOPEDIA_URL,
     });
     expect(others).toEqual([]);
-    expect(llm.calls).toEqual({ understanding: 0, research: 0, synthesis: 0, followUp: 0 });
-  });
-
-  it("takes the variant whose price the user saw", async () => {
-    stubLlm({ web: shops({ [TOKOPEDIA_URL]: TOKOPEDIA }) });
-    expect(
-      await preview({ url: TOKOPEDIA_URL, raw_text: "Potongan Rp50.000, jadi Rp449.000" }),
-    ).toMatchObject({ price_idr: 449000, variant: "NON DSP" });
+    expect(llm.requests).toEqual([]);
   });
 
   it("tells a product that is gone from a page that cannot be read", async () => {
@@ -152,67 +183,12 @@ describe("POST /api/v1/preview", () => {
     for (let i = 0; i < 2; i++) {
       expect(await preview({ url })).toMatchObject({
         page_status: "unreadable",
-        title: "Barang Uji Ditolak 123",
+        title: "barang uji ditolak 123",
         name_found: true,
       });
     }
     expect(shopRequests).toBe(1);
     expect(others).toHaveLength(2);
-  });
-});
-
-describe("analysis from the shop page", () => {
-  it("answers a Shopee link from its description and rating, and never asks for a screenshot", async () => {
-    const llm = stubLlm({ web: shops({ [SHOPEE_URL]: SHOPEE }) });
-    const res = await analyze({ url: SHOPEE_URL, question: "garansinya gimana?" });
-    expect(res).toMatchObject({
-      status: "complete",
-      product: { title: EARPHONE, price_idr: null, rating_count: 8 },
-      reviews_checked: false,
-      compared_product: null,
-    });
-    expect(llm.prompts.synthesis).toContain("Garansi Resmi 1 Tahun");
-    expect(llm.prompts.synthesis).toContain("Rating 5 dari 8 penilaian");
-  });
-
-  it("compares two attached products, each from its own page", async () => {
-    // Tokopedia refused in an earlier test, so the second product is the other one on Shopee.
-    const second = "https://shopee.co.id/product/59380628/24529004769";
-    const llm = stubLlm({
-      web: shops({ [SHOPEE_URL]: SHOPEE, [second]: SHOPEE }),
-      understanding: understandingJson({
-        clarification: { question: "Buat dipakai siapa barangnya?", missing_fields: ["pemakai"] },
-      }),
-    });
-    const res = await analyze({
-      url: SHOPEE_URL,
-      compare_with: { url: second },
-      question: "mending yang mana?",
-    });
-    expect(res).toMatchObject({
-      status: "complete",
-      product: { title: EARPHONE },
-      compared_product: { title: expect.stringContaining("celana pendek"), rating_count: 7095 },
-    });
-    expect(llm.prompts.synthesis).toContain("PRODUK PEMBANDING");
-    expect(llm.prompts.synthesis).toContain("Bahan : Lotto");
-  });
-
-  it("says so when the second product cannot be read, instead of guessing it", async () => {
-    const llm = stubLlm({ web: shops({ [SHOPEE_URL]: SHOPEE, [GONE_URL]: fixture("shopee-gone.html") }) });
-    const res = await analyze({
-      url: SHOPEE_URL,
-      compare_with: { url: GONE_URL },
-      question: "mending yang mana?",
-    });
-    expect(res.compared_product).toBeNull();
-    expect(llm.prompts.synthesis).toContain("Jangan menebak barangnya");
-  });
-
-  it("asks for another link when the product is gone", async () => {
-    stubLlm({ web: shops({ [GONE_URL]: fixture("shopee-gone.html") }) });
-    const res = await analyze({ url: GONE_URL, question: "bagus?" });
-    expect(res.missing_fields).toEqual(["product_name_or_screenshot"]);
-    expect(res.clarification_question).toContain("sudah tidak ada");
+    expect(others.every((other) => other.includes("tavily"))).toBe(true);
   });
 });

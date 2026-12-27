@@ -33,9 +33,6 @@ const RawEnvSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(15),
   TAVILY_API_KEY: z.string().optional().default(""),
-  APIFY_API_TOKEN: z.string().optional().default(""),
-  BRIGHTDATA_API_KEY: z.string().optional().default(""),
-  BRIGHTDATA_ZONE: z.string().optional().default("web_unlocker1"),
   LLM_PROVIDER: z
     .string()
     .optional()
@@ -66,9 +63,6 @@ export interface AppConfig {
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
   tavilyApiKey: string;
-  apifyApiToken: string;
-  brightdataApiKey: string;
-  brightdataZone: string;
   llmProvider: LlmProvider;
   geminiApiKey: string;
   geminiModel: string;
@@ -87,8 +81,6 @@ export interface AppConfig {
   activeVisionProvider: LlmProvider | null;
   allowMockFallback: boolean;
   tavilyConfigured: boolean;
-  apifyConfigured: boolean;
-  brightdataConfigured: boolean;
   activeLlmProvider: LlmProvider | null;
   llmConfigured: boolean;
   analysisMode: "live" | "mock";
@@ -152,8 +144,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
   const databaseUrl = parsed.DATABASE_URL.trim();
   const sipastiApiKey = parsed.SIPASTI_API_KEY.trim();
   const tavilyApiKey = parsed.TAVILY_API_KEY.trim();
-  const apifyApiToken = parsed.APIFY_API_TOKEN.trim();
-  const brightdataApiKey = parsed.BRIGHTDATA_API_KEY.trim();
   const geminiApiKey = parsed.GEMINI_API_KEY.trim();
   const openaiApiKey = parsed.OPENAI_API_KEY.trim();
   const openrouterApiKey = parsed.OPENROUTER_API_KEY.trim();
@@ -207,9 +197,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
     rateLimitMaxRequests: parsed.RATE_LIMIT_MAX_REQUESTS,
     tavilyApiKey,
-    apifyApiToken,
-    brightdataApiKey,
-    brightdataZone: parsed.BRIGHTDATA_ZONE.trim() || "web_unlocker1",
     llmProvider: parsed.LLM_PROVIDER,
     geminiApiKey,
     geminiModel,
@@ -228,8 +215,6 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     activeVisionProvider,
     allowMockFallback: parsed.SIPASTI_ALLOW_MOCK_FALLBACK,
     tavilyConfigured: tavilyApiKey.length > 0,
-    apifyConfigured: apifyApiToken.length > 0,
-    brightdataConfigured: brightdataApiKey.length > 0,
     activeLlmProvider,
     llmConfigured,
     analysisMode: llmConfigured ? "live" : "mock",

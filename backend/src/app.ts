@@ -1,22 +1,62 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
-import {
-  SessionNotFoundError,
-  identifyDeviceFromUpload,
-  runCompatibilityAgent,
-} from "./agent/compatibilityAgent.js";
+import type { z } from "zod";
+import { runChat, type ChatEvent } from "./agent/chat.js";
+import { resolveLanguageModel } from "./agent/models.js";
+import { identifyDeviceFromUpload } from "./agent/vision.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import {
   DatabaseUnavailableError,
   PostgresSessionStore,
+  generateSessionId,
   type SessionStore,
 } from "./db/sessionStore.js";
 import { apiKeyAuth, rateLimiter } from "./middleware/security.js";
 import { buildOpenApiSpec, renderSwaggerUiHtml } from "./openapi.js";
-import { AnalyzeRequestSchema, HealthResponseSchema, PreviewRequestSchema } from "./schemas.js";
-import { previewProduct } from "./services/webData.js";
+import {
+  ChatRequestSchema,
+  HealthResponseSchema,
+  PreviewRequestSchema,
+  type ChatRequest,
+  type ChatResponse,
+} from "./schemas.js";
+import { previewProduct } from "./services/pages.js";
 import { creditsUsed, isSearchPaused, monthlySearchUsage } from "./services/tavily.js";
+
+/** Reads and checks a JSON body; a Response means it was refused. */
+async function parseBody<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<z.output<T> | Response> {
+  const body: unknown = await c.req.json().catch(() => undefined);
+  if (body === undefined) return c.json({ detail: "Invalid JSON request body." }, 400);
+  const parsed = schema.safeParse(body);
+  if (parsed.success) return parsed.data;
+  return c.json(
+    {
+      detail: "Validation error",
+      errors: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+    },
+    422,
+  );
+}
+
+class ChatError extends Error {
+  constructor(
+    readonly status: 404 | 502 | 503,
+    readonly code: "SESSION_NOT_FOUND" | "DATABASE_UNAVAILABLE" | "LLM_UNAVAILABLE" | "CHAT_FAILED",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function toChatError(error: unknown): ChatError {
+  if (error instanceof ChatError) return error;
+  if (error instanceof DatabaseUnavailableError) {
+    return new ChatError(503, "DATABASE_UNAVAILABLE", "Session storage is temporarily unavailable. Please try again shortly.");
+  }
+  console.error(`[SiPasti] Chat failed: ${error instanceof Error ? error.stack : String(error)}`);
+  return new ChatError(502, "CHAT_FAILED", "Jawabannya gagal dibuat. Coba kirim lagi, ya.");
+}
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -83,8 +123,6 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
       api_key_required: config.apiKeyRequired,
       rate_limit_max_requests: config.rateLimitMaxRequests,
       tavily_configured: config.tavilyConfigured,
-      apify_configured: config.apifyConfigured,
-      brightdata_configured: config.brightdataConfigured,
       llm_configured: config.llmConfigured,
       llm_provider: config.llmProvider,
       llm_model: config.llmModel,
@@ -97,179 +135,78 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
   });
 
   app.post("/api/v1/preview", async (c) => {
-    const body: unknown = await c.req.json().catch(() => undefined);
-    if (body === undefined) return c.json({ detail: "Invalid JSON request body." }, 400);
-    const parsed = PreviewRequestSchema.safeParse(body);
-    if (!parsed.success) {
-      return c.json(
-        {
-          detail: "Validation error",
-          errors: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-          })),
-        },
-        422,
-      );
-    }
-    return c.json(await previewProduct(parsed.data, resolveConfig()));
+    const request = await parseBody(c, PreviewRequestSchema);
+    return request instanceof Response ? request : c.json(await previewProduct(request, resolveConfig()));
   });
 
-  app.post("/api/v1/analyze", async (c) => {
-    let rawJson: unknown;
-    try {
-      rawJson = await c.req.json();
-    } catch {
-      return c.json({ detail: "Invalid JSON request body." }, 400);
-    }
-
-    const parsed = AnalyzeRequestSchema.safeParse(rawJson);
-    if (!parsed.success) {
-      return c.json(
-        {
-          detail: "Validation error",
-          errors: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-          })),
-        },
-        422,
-      );
-    }
-
-    try {
-      const config = resolveConfig();
-      const store = resolveSessionStore();
-      const result = await runCompatibilityAgent(parsed.data, config, undefined, store);
-      return c.json(result);
-    } catch (error) {
-      if (error instanceof SessionNotFoundError) {
-        return c.json(
-          {
-            error: "Session not found or expired. Please start a new analysis.",
-            code: "SESSION_NOT_FOUND",
-          },
-          404,
-        );
-      }
-      if (error instanceof DatabaseUnavailableError) {
-        return c.json(
-          {
-            error: "Session storage is temporarily unavailable. Please try again shortly.",
-            code: "DATABASE_UNAVAILABLE",
-          },
-          503,
-        );
-      }
-      const message = error instanceof Error ? error.message : String(error);
-      return c.json({ detail: `Analysis pipeline failed: ${message}` }, 502);
-    }
-  });
-
-  app.post("/api/v1/analyze/stream", async (c) => {
-    let rawJson: unknown;
-    try {
-      rawJson = await c.req.json();
-    } catch {
-      return c.json({ detail: "Invalid JSON request body." }, 400);
-    }
-
-    const parsed = AnalyzeRequestSchema.safeParse(rawJson);
-    if (!parsed.success) {
-      return c.json(
-        {
-          detail: "Validation error",
-          errors: parsed.error.issues.map((issue) => ({
-            path: issue.path.join("."),
-            message: issue.message,
-          })),
-        },
-        422,
-      );
-    }
-
+  /** Loads the chat a message belongs to, so that a bad session is refused before anything streams. */
+  async function openChat(request: ChatRequest) {
     const config = resolveConfig();
     const store = resolveSessionStore();
-
-    // Validate session existence & DB health BEFORE opening the SSE stream so 404 / 503 return clean HTTP codes!
-    if (parsed.data.session_id) {
-      if (!store || !store.configured) {
-        return c.json(
-          {
-            error: "Session storage is temporarily unavailable. Please try again shortly.",
-            code: "DATABASE_UNAVAILABLE",
-          },
-          503,
-        );
-      }
-      try {
-        const existing = await store.getSession(parsed.data.session_id);
-        if (!existing) {
-          return c.json(
-            {
-              error: "Session not found or expired. Please start a new analysis.",
-              code: "SESSION_NOT_FOUND",
-            },
-            404,
-          );
-        }
-      } catch (error) {
-        if (error instanceof DatabaseUnavailableError) {
-          return c.json(
-            {
-              error: "Session storage is temporarily unavailable. Please try again shortly.",
-              code: "DATABASE_UNAVAILABLE",
-            },
-            503,
-          );
-        }
-        throw error;
-      }
+    if (!config.llmConfigured) {
+      throw new ChatError(503, "LLM_UNAVAILABLE", "No language model is configured on this server.");
     }
+    if (request.session_id && !store) throw new DatabaseUnavailableError();
+    const sessionId = request.session_id ?? generateSessionId();
+    const load = async () => {
+      if (!request.session_id) return { messages: [], products: {}, about_user: [] };
+      const state = await store!.get(sessionId);
+      if (!state) throw new ChatError(404, "SESSION_NOT_FOUND", "Session not found or expired. Please start a new chat.");
+      return state;
+    };
+    await load();
 
-    return streamSSE(c, async (stream) => {
-      let eventId = 1;
+    const run = async (onEvent?: (event: ChatEvent) => void): Promise<ChatResponse> => {
+      // Loaded again under the lock: another message may have been answered meanwhile.
+      const state = await load();
+      const { response, turn } = await runChat(
+        { request, state, model: resolveLanguageModel(config), config },
+        onEvent,
+      );
       try {
-        await stream.writeSSE({
-          id: String(eventId++),
-          event: "progress",
-          data: JSON.stringify({
-            step: "started",
-            message: "Permintaan diterima, memulai analisis SiPasti...",
-          }),
-        });
-
-        const result = await runCompatibilityAgent(
-          parsed.data,
-          config,
-          async (evt) => {
-            await stream.writeSSE({
-              id: String(eventId++),
-              event: "progress",
-              data: JSON.stringify(evt),
-            });
-          },
-          store,
-        );
-
-        await stream.writeSSE({
-          id: String(eventId++),
-          event: result.status === "needs_clarification" ? "clarification" : "result",
-          data: JSON.stringify(result),
-        });
+        if (!store) return { session_id: null, ...response };
+        await store.save(sessionId, turn);
+        return { session_id: sessionId, ...response };
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        const code =
-          error instanceof SessionNotFoundError
-            ? "SESSION_NOT_FOUND"
-            : error instanceof DatabaseUnavailableError
-              ? "DATABASE_UNAVAILABLE"
-              : "ANALYSIS_ERROR";
-        await stream.writeSSE({
-          id: String(eventId++),
-          event: "error",
-          data: JSON.stringify({ detail: message, code }),
-        });
+        console.warn(`[SiPasti] Chat not stored: ${String(error).slice(0, 200)}`);
+        return { session_id: null, ...response };
+      }
+    };
+    return (onEvent?: (event: ChatEvent) => void) =>
+      store ? store.withSessionLock(sessionId, () => run(onEvent)) : run(onEvent);
+  }
+
+  app.post("/api/v1/chat", async (c) => {
+    const request = await parseBody(c, ChatRequestSchema);
+    if (request instanceof Response) return request;
+    try {
+      const chat = await openChat(request);
+      return c.json(await chat());
+    } catch (error) {
+      const { status, code, message } = toChatError(error);
+      return c.json({ error: message, code }, status);
+    }
+  });
+
+  app.post("/api/v1/chat/stream", async (c) => {
+    const request = await parseBody(c, ChatRequestSchema);
+    if (request instanceof Response) return request;
+    let chat: Awaited<ReturnType<typeof openChat>>;
+    try {
+      chat = await openChat(request);
+    } catch (error) {
+      const { status, code, message } = toChatError(error);
+      return c.json({ error: message, code }, status);
+    }
+    return streamSSE(c, async (stream) => {
+      const send = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
+      try {
+        // Writes are queued by the stream, so events keep their order without waiting here.
+        const response = await chat(({ type, ...data }) => void send(type, data));
+        await send("done", response);
+      } catch (error) {
+        const { code, message } = toChatError(error);
+        await send("error", { error: message, code });
       }
     });
   });

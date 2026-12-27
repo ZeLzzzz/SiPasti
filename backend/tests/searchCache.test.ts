@@ -1,19 +1,16 @@
 import "dotenv/config";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { resolveLanguageModel } from "../src/agent/compatibilityAgent.js";
-import { runFollowUp } from "../src/agent/followUp.js";
-import { SEARCH_UNAVAILABLE_NOTE } from "../src/agent/research.js";
 import { createApp } from "../src/app.js";
 import { loadConfig, type AppConfig } from "../src/config.js";
-import { PostgresSessionStore, type SessionRecord } from "../src/db/sessionStore.js";
+import { PostgresSessionStore } from "../src/db/sessionStore.js";
 import { isSearchPaused, tavilyReadPage, tavilySearch, withCreditLog } from "../src/services/tavily.js";
-import { STUB_LLM_ENV, replyJson, stubLlm } from "./stubLlm.js";
+import { STUB_LLM_ENV } from "./stubLlm.js";
 
 const baseUrl = process.env.DATABASE_URL?.trim();
 const testDbUrl = baseUrl ? Object.assign(new URL(baseUrl), { pathname: "/sipasti_test" }).toString() : null;
 
-const FACTS = { maxResults: 5, includeAnswer: false };
+const FACTS = { maxResults: 5 };
 const PAGE = "https://www.tokopedia.com/toko-a/adaptor-1730000001";
 const isBlocked = (text: string) => text.includes("captcha");
 const oneResult = () =>
@@ -140,13 +137,15 @@ describe.skipIf(!testDbUrl)("search cache (sipasti_test)", () => {
       body.urls ? Response.json({ results: [{ raw_content: "Rp150.000", images: [] }] }) : oneResult(),
     );
     const info = vi.spyOn(console, "info");
-    await withCreditLog(async () => {
+    await withCreditLog(() => "steps=2", async () => {
       await tavilySearch("rahasia", config, FACTS);
       await tavilySearch("rahasia", config, FACTS);
       await tavilyReadPage(PAGE, config, { waitMs: 2_000, isBlocked });
     });
     await vi.waitFor(() =>
-      expect(info).toHaveBeenCalledWith("[SiPasti] Message credits=1.2 (searches=1, pages=1, cacheHits=1)"),
+      expect(info).toHaveBeenCalledWith(
+        "[SiPasti] Message steps=2 credits=1.2 searches=1 pages=1 cache_hits=1",
+      ),
     );
     await vi.waitFor(async () => {
       const text = await (await createApp({ config, sessionStore: store }).request("/health")).text();
@@ -183,51 +182,5 @@ describe("search without its helpers", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 31 * 60 * 1000 });
     web.mockImplementation(async () => oneResult());
     expect((await tavilySearch("b", config, FACTS)).results).toHaveLength(1);
-  });
-
-  it("tells the user once that live search is unavailable", async () => {
-    const config = configFor("");
-    let requests = 0;
-    stubLlm({
-      web: () => {
-        requests += 1;
-        return new Response("limit", { status: 432 });
-      },
-      followUp: [
-        {
-          tools: [
-            { name: "search_web", input: { query: "T480 port" } },
-            { name: "search_alternatives", input: { query: "adaptor" } },
-          ],
-        },
-        replyJson({ answer: "Setahuku bisa." }),
-      ],
-    });
-    const session = {
-      session_id: "ses_test",
-      status: "complete",
-      locked_product: { title: "Charger GaN 65W", price_idr: 189000, url: null },
-      product_specs: { description: "", specs: {}, scrape_mode: "live" },
-      research_notes: { spec_lookups: [], reviews_checked: false },
-      verdict: { verdict: "yellow", headline: "Tergantung", reasons: [], evidence: [] },
-      alternatives: [],
-      profile: { devices: [] },
-      messages: [],
-    } as unknown as SessionRecord;
-    const askOnce = () =>
-      runFollowUp({
-        session,
-        profile: session.profile,
-        message: "bisa?",
-        photo: null,
-        model: resolveLanguageModel(config),
-        config,
-      });
-    const expected = { answer: `Setahuku bisa. ${SEARCH_UNAVAILABLE_NOTE}` };
-    expect(await askOnce()).toMatchObject(expected);
-    const spent = requests;
-    expect(spent).toBeLessThanOrEqual(2);
-    expect(await askOnce()).toBeDefined();
-    expect(requests).toBe(spent);
   });
 });

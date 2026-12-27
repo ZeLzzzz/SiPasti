@@ -1,11 +1,64 @@
+const CARD_PROPERTIES = {
+  title: { type: "string" },
+  price_idr: { type: "integer", nullable: true, description: "Harga varian yang dibuka. Shopee tidak menampilkan harga, jadi `null`." },
+  price_min_idr: { type: "integer", nullable: true, description: "Terisi kalau harganya tergantung varian" },
+  price_max_idr: { type: "integer", nullable: true },
+  variant: { type: "string", nullable: true, description: "Varian yang harganya `price_idr`" },
+  marketplace: { type: "string", example: "Tokopedia" },
+  shop: { type: "string", nullable: true },
+  rating: { type: "number", nullable: true, example: 4.9 },
+  rating_count: { type: "integer", nullable: true, description: "Jumlah yang memberi bintang, bukan jumlah ulasan tertulis" },
+  url: { type: "string" },
+  image_url: { type: "string", nullable: true },
+} as const;
+const CARD_FIELDS = Object.keys(CARD_PROPERTIES);
+
+const errorResponse = (description: string) => ({
+  description,
+  content: { "application/json": { schema: { $ref: "#/components/schemas/ErrorResponse" } } },
+});
+
+const CHAT_ERRORS = {
+  "401": errorResponse("Header X-API-Key tidak ada atau tidak valid"),
+  "404": errorResponse("`session_id` tidak ditemukan atau sudah kedaluwarsa (`SESSION_NOT_FOUND`)"),
+  "422": {
+    description: "Isi permintaan tidak valid",
+    content: { "application/json": { schema: { $ref: "#/components/schemas/ValidationErrorResponse" } } },
+  },
+  "429": errorResponse("Terlalu banyak permintaan; lihat header `Retry-After`"),
+  "503": errorResponse("Database mati saat melanjutkan chat (`DATABASE_UNAVAILABLE`), atau server belum punya model (`LLM_UNAVAILABLE`)"),
+};
+
+const CHAT_REQUEST_BODY = {
+  required: true,
+  content: {
+    "application/json": {
+      schema: { $ref: "#/components/schemas/ChatRequest" },
+      examples: {
+        bandingkan: {
+          summary: "Bandingkan dua barang",
+          value: {
+            message: "mending mana buat home server?",
+            links: [{ url: "https://tk.tokopedia.com/ZStLTusPV/" }, { url: "https://tk.tokopedia.com/ZStLTyXdv/" }],
+          },
+        },
+        lanjutan: {
+          summary: "Pesan lanjutan",
+          value: { session_id: "ses_replace_with_returned_session_id", message: "garansinya gimana?" },
+        },
+      },
+    },
+  },
+};
+
 export function buildOpenApiSpec() {
   return {
     openapi: "3.0.3",
     info: {
       title: "SiPasti API",
-      version: "1.1.0",
+      version: "2.0.0",
       description:
-        "Backend asisten kecocokan pra-pembelian untuk aplikasi Android SiPasti dengan penyimpanan sesi chat persisten di PostgreSQL. Semua endpoint di bawah `/api/v1/*` memerlukan header autentikasi `X-API-Key` dan dilindungi rate limit per-IP (default 15 request/menit). Simpan `session_id` dari respons pertama dan kirim kembali bersama `question` (dan opsional `image_base64`) untuk menjawab klarifikasi atau mengirim pertanyaan lanjutan tentang produk yang sama (produk terkunci per sesi, berlaku 7 hari sejak pemakaian terakhir).",
+        "Backend SiPasti: asisten yang membantu memutuskan sebelum checkout. Satu endpoint chat untuk pesan pertama maupun lanjutan. Semua endpoint `/api/v1/*` butuh header `X-API-Key` dan dibatasi per IP (bawaan 15 permintaan/menit). Simpan `session_id` dari respons pertama dan kirim lagi di pesan berikutnya (berlaku 7 hari sejak terakhir dipakai).",
     },
     servers: [
       {
@@ -15,7 +68,7 @@ export function buildOpenApiSpec() {
     ],
     tags: [
       { name: "System", description: "Status layanan, database, & konfigurasi runtime" },
-      { name: "Analysis", description: "Analisis kecocokan produk & sesi lanjutan (REST & SSE)" },
+      { name: "Chat", description: "Tanya jawab soal barang (JSON & SSE) dan kartu produk" },
       { name: "Devices", description: "Identifikasi perangkat & spesifikasi dari foto (Vision)" },
     ],
     components: {
@@ -28,297 +81,101 @@ export function buildOpenApiSpec() {
         },
       },
       schemas: {
-        UserProfile: {
+        ProductCard: {
           type: "object",
-          properties: {
-            height_cm: { type: "number", nullable: true, example: 173 },
-            weight_kg: { type: "number", nullable: true, example: 68 },
-            budget_idr: { type: "integer", nullable: true, example: 350000 },
-            devices: {
-              type: "array",
-              items: { type: "string" },
-              example: ["Lenovo IdeaPad 3", "Samsung Galaxy A54"],
-            },
-            notes: {
-              type: "string",
-              nullable: true,
-              example: "Sering kerja di kafe sambil cas bareng",
-            },
-          },
+          description: "Data satu barang. Semua isinya diambil dari halaman barangnya, bukan dari tulisan model.",
+          required: [...CARD_FIELDS],
+          properties: CARD_PROPERTIES,
         },
-        ConversationMessage: {
-          type: "object",
-          required: ["role", "content"],
-          properties: {
-            role: { type: "string", enum: ["user", "assistant"] },
-            content: { type: "string" },
-          },
-        },
-        AnalyzeRequest: {
+        ChatRequest: {
           type: "object",
           description:
-            "Untuk chat baru (tanpa `session_id`), minimal satu dari `url`, `raw_text`, atau `image_base64` wajib diisi. Untuk melanjutkan chat yang sudah ada, kirim `session_id` + `question` (opsional `image_base64` atau `profile`). Link atau nama produk lain di sesi yang sama dianggap pembanding; sesi baru dibuka hanya kalau pengguna jelas ingin mengecek produk lain itu, dan `session_id` di respons akan berbeda.",
+            "Minimal satu dari `message`, `links`, atau `image_base64`. Tanpa `session_id` chat baru dimulai.",
           properties: {
-            session_id: {
-              type: "string",
-              nullable: true,
-              description:
-                "ID sesi tak tertebak dari respons sebelumnya (`ses_...`). Kirim ini untuk menjawab klarifikasi atau bertanya lanjutan tentang produk yang terkunci di sesi tersebut.",
-              example: "ses_example_token_from_previous_response",
-            },
-            url: {
-              type: "string",
-              nullable: true,
-              description: "URL produk atau shortlink marketplace (Tokopedia, Shopee, Blibli, Steam, dll.)",
-            },
-            raw_text: {
-              type: "string",
-              nullable: true,
-              description:
-                "Judul/deskripsi produk, atau seluruh teks Share dari marketplace. Tanpa `url`, link marketplace pertama di teks ini yang dipakai.",
-            },
-            profile: {
-              allOf: [{ $ref: "#/components/schemas/UserProfile" }],
-              nullable: true,
-            },
-            question: {
-              type: "string",
-              nullable: true,
-              description: "Pertanyaan spesifik pengguna atau jawaban atas klarifikasi",
-            },
-            image_base64: {
-              type: "string",
-              nullable: true,
-              description: "Foto perangkat/label/size-chart dalam format base64 atau data URL",
-            },
-            compare_with: {
-              allOf: [{ $ref: "#/components/schemas/PreviewRequest" }],
-              nullable: true,
-              description:
-                "Produk kedua untuk dibandingkan dengan produk pertama. Hanya dipakai di pesan pertama; pesan lanjutan cukup `session_id` + `question`.",
-            },
-            conversation: {
+            session_id: { type: "string", nullable: true, example: "ses_abc123" },
+            message: { type: "string", maxLength: 4000, example: "mending mana buat home server?" },
+            links: {
               type: "array",
-              items: { $ref: "#/components/schemas/ConversationMessage" },
+              maxItems: 3,
               description:
-                "Opsional untuk klien stateless lama (tidak perlu dikirim jika memakai `session_id` karena riwayat tersimpan di server).",
-            },
-          },
-        },
-        ProductPreview: {
-          type: "object",
-          required: ["title", "marketplace"],
-          properties: {
-            title: { type: "string", example: "Charger GaN 65W 3 Port Fast Charging, Putih" },
-            price_idr: { type: "integer", nullable: true, example: 189000 },
-            marketplace: { type: "string", example: "Manual Input" },
-            rating: { type: "number", nullable: true, example: null },
-            review_count: { type: "integer", nullable: true, example: null },
-            url: {
-              type: "string",
-              nullable: true,
-              example: null,
-            },
-            image_url: {
-              type: "string",
-              nullable: true,
-              description: "URL gambar terverifikasi dari halaman listing marketplace (atau `null` jika tidak tersedia).",
-              example: null,
-            },
-            shop: { type: "string", nullable: true, example: "URBAN GEEKS" },
-            rating_count: {
-              type: "integer",
-              nullable: true,
-              description: "Jumlah orang yang memberi bintang, bukan jumlah ulasan tertulis.",
-              example: 583,
-            },
-            variant: {
-              type: "string",
-              nullable: true,
-              description: "Varian yang harganya ada di `price_idr`.",
-              example: "DSP",
-            },
-            price_min_idr: {
-              type: "integer",
-              nullable: true,
-              description: "Harga termurah; hanya ada jika harga tergantung varian.",
-              example: 449000,
-            },
-            price_max_idr: { type: "integer", nullable: true, example: 565000 },
-            variants: {
-              type: "array",
-              description: "Shopee tidak menampilkan harga, jadi `price_idr` varian Shopee selalu `null`.",
+                "Barang yang dilampirkan sebagai kartu, di pesan mana pun. Link yang diketik di `message` juga dibaca.",
               items: {
                 type: "object",
+                required: ["url"],
                 properties: {
-                  name: { type: "string", example: "NON DSP" },
-                  price_idr: { type: "integer", nullable: true, example: 449000 },
+                  url: { type: "string", example: "https://tk.tokopedia.com/ZStLTusPV/" },
+                  text: { type: "string", nullable: true, description: "Teks yang ikut dibagikan toko bersama link-nya" },
                 },
               },
             },
+            image_base64: { type: "string", nullable: true, description: "Foto (data URL atau base64)" },
           },
         },
-        PreviewRequest: {
+        ChatResponse: {
           type: "object",
-          description: "Minimal satu dari `url` atau `raw_text`.",
-          properties: {
-            url: { type: "string", nullable: true, example: "https://id.shp.ee/fFseuwPn" },
-            raw_text: {
-              type: "string",
-              nullable: true,
-              description: "Seluruh teks Share. Link di dalamnya ditemukan sendiri.",
-            },
-          },
-        },
-        PreviewResponse: {
-          description: "Sama dengan ProductPreview, ditambah status halamannya.",
-          allOf: [
-            { $ref: "#/components/schemas/ProductPreview" },
-            {
-              type: "object",
-              required: ["name_found", "page_status"],
-              properties: {
-                title: { type: "string", nullable: true, description: "`null` jika `name_found` false." },
-                name_found: { type: "boolean", example: true },
-                page_status: {
-                  type: "string",
-                  enum: ["read", "unreadable", "gone", "no_link"],
-                  description:
-                    "`read`: halaman terbaca. `unreadable`: halaman tidak terbaca, nama mungkin tetap ada dari link. `gone`: toko menjawab produknya tidak ada. `no_link`: tidak ada link di teks.",
-                  example: "read",
-                },
-              },
-            },
-          ],
-        },
-        AlternativeProduct: {
-          type: "object",
-          required: ["title", "reason", "marketplace"],
-          properties: {
-            title: { type: "string", example: "Baseus GaN5 Pro 65W Fast Charger 3-Port" },
-            price_idr: { type: "integer", nullable: true, example: 229000 },
-            reason: {
-              type: "string",
-              example: "Halaman produk resmi di Tokopedia dengan harga di bawah budget Rp350.000.",
-            },
-            url: {
-              type: "string",
-              nullable: true,
-              example: "https://www.tokopedia.com/baseusofficial/baseus-gan5-pro-65w-fast-charger",
-            },
-            marketplace: { type: "string", example: "Tokopedia" },
-            image_url: {
-              type: "string",
-              nullable: true,
-              description: "URL gambar produk dari listing marketplace (atau `null` jika tidak ditemukan).",
-              example: null,
-            },
-          },
-        },
-        AnalyzeResponse: {
-          type: "object",
-          required: [
-            "session_id",
-            "status",
-            "is_follow_up",
-            "verdict",
-            "headline",
-            "summary",
-            "reasons",
-            "evidence",
-            "product",
-            "alternatives",
-            "reviews_checked",
-            "analysis_mode",
-          ],
+          required: ["session_id", "answer", "cards", "sources", "suggestions", "about_user"],
           properties: {
             session_id: {
               type: "string",
               nullable: true,
-              description: "Simpan nilai ini per chat di klien Android; bernilai `null` hanya jika database sedang down.",
-              example: "ses_abc123...",
-            },
-            status: {
-              type: "string",
-              enum: ["complete", "needs_clarification"],
-              example: "complete",
-            },
-            is_follow_up: {
-              type: "boolean",
-              description: "`true` jika respons adalah jawaban pertanyaan lanjutan dari konteks sesi tersimpan.",
-              example: false,
+              description: "`null` jika chat tidak tersimpan (database mati): jawabannya bisa dibaca, tapi tidak bisa dilanjutkan.",
             },
             answer: {
               type: "string",
-              nullable: true,
-              description:
-                "Teks jawaban percakapan langsung saat `is_follow_up: true` (juga disalin ke `summary` untuk kompatibilitas klien lama); `null` pada analisis awal.",
-              example: null,
+              description: "Teks bebas dengan Markdown ringan (tebal, miring, daftar, link).",
+              example: "**Ambil yang ThinkCentre.** Yang Rp1.000.000 itu belum termasuk RAM dan SSD.",
             },
-            clarification_question: {
-              type: "string",
-              nullable: true,
-              description:
-                "Pertanyaan yang ditulis model khusus untuk produk ini saat `status: needs_clarification`. Hanya muncul jika jawabannya bisa mengubah hasil, dan tidak diulang setelah pengguna menjawab.",
-              example: null,
-            },
-            missing_fields: {
+            cards: {
               type: "array",
-              items: { type: "string" },
-              description:
-                "Nama singkat (snake_case) informasi yang ditanyakan. Nilainya bebas dan berbeda per produk; jangan mengandalkan daftar tetap.",
-              example: [],
+              maxItems: 4,
+              items: { $ref: "#/components/schemas/ProductCard" },
+              description: "Barang yang disarankan atau dibandingkan di jawaban ini. Boleh kosong.",
             },
-            verdict: {
-              type: "string",
-              enum: ["green", "yellow", "red"],
-              example: "yellow",
-            },
-            verdict_label: {
-              type: "string",
-              nullable: true,
-              description: "Ringkasan verdict 2-4 kata untuk label; `null` jika tidak ada (pakai label bawaan klien).",
-              example: "Tergantung laptopmu",
-            },
-            verdict_changed: {
-              type: "boolean",
-              description: "`true` jika jawaban lanjutan ini mengubah `verdict`/`headline`, misalnya karena budget atau perangkat pengguna berubah.",
-              example: false,
-            },
-            headline: {
-              type: "string",
-              example: "Cocok secara teknis, tetapi daya terbagi saat cas laptop + HP bareng.",
-            },
-            summary: { type: "string" },
-            reasons: { type: "array", items: { type: "string" }, description: "Boleh kosong." },
-            evidence: { type: "array", items: { type: "string" }, description: "Boleh kosong." },
-            product: { $ref: "#/components/schemas/ProductPreview" },
-            compared_product: {
-              allOf: [{ $ref: "#/components/schemas/ProductPreview" }],
-              nullable: true,
-              description: "Produk dari `compare_with`; `null` jika tidak ada atau tidak terbaca.",
-            },
-            alternatives: {
+            sources: {
               type: "array",
-              items: { $ref: "#/components/schemas/AlternativeProduct" },
-              description: "Produk yang direkomendasikan di jawaban ini; kosong jika tidak ada yang tepat.",
+              description: "Halaman yang benar-benar dibuka untuk jawaban ini. Boleh kosong.",
+              items: {
+                type: "object",
+                required: ["title", "url"],
+                properties: { title: { type: "string" }, url: { type: "string" } },
+              },
             },
             suggestions: {
               type: "array",
               maxItems: 3,
               items: { type: "string" },
-              description: "Saran pertanyaan lanjutan yang ditulis model untuk produk dan jawaban ini. Boleh kosong.",
-              example: ["Bisa buat dua perangkat bareng?"],
+              description: "Pesan lanjutan yang bisa langsung dikirim user. Boleh kosong.",
+              example: ["ada yang lebih murah?"],
             },
-            reviews_checked: {
-              type: "boolean",
-              description: "`true` hanya jika teks ulasan pembeli benar-benar tersedia dan dibaca; `false` jika tidak.",
-              example: false,
+            about_user: {
+              type: "array",
+              items: { type: "string" },
+              description: "Yang diingat soal user di chat ini.",
+              example: ["HP Samsung A54", "budget 300 ribu"],
             },
-            analysis_mode: {
+          },
+        },
+        PreviewRequest: {
+          type: "object",
+          description: "Isi `url`, atau `raw_text` berisi teks Share yang ada link-nya.",
+          properties: {
+            url: { type: "string", nullable: true },
+            raw_text: { type: "string", nullable: true },
+          },
+        },
+        PreviewResponse: {
+          type: "object",
+          required: [...CARD_FIELDS, "name_found", "page_status"],
+          properties: {
+            ...CARD_PROPERTIES,
+            title: { type: "string", nullable: true },
+            marketplace: { type: "string", nullable: true },
+            url: { type: "string", nullable: true },
+            name_found: { type: "boolean", description: "`false`: minta user mengetik nama barangnya" },
+            page_status: {
               type: "string",
-              enum: ["live", "mock"],
-              example: "live",
+              enum: ["read", "unreadable", "gone", "no_link"],
+              description: "`gone`: toko menjawab produknya sudah tidak ada. `unreadable`: halamannya menolak dibaca.",
             },
           },
         },
@@ -354,8 +211,6 @@ export function buildOpenApiSpec() {
             "api_key_required",
             "rate_limit_max_requests",
             "tavily_configured",
-            "apify_configured",
-            "brightdata_configured",
             "llm_configured",
             "llm_provider",
             "llm_model",
@@ -369,8 +224,6 @@ export function buildOpenApiSpec() {
             api_key_required: { type: "boolean", example: true },
             rate_limit_max_requests: { type: "integer", example: 15 },
             tavily_configured: { type: "boolean", example: true },
-            apify_configured: { type: "boolean", example: true },
-            brightdata_configured: { type: "boolean", example: false },
             llm_configured: { type: "boolean", example: true },
             llm_provider: {
               type: "string",
@@ -409,7 +262,7 @@ export function buildOpenApiSpec() {
         ErrorResponse: {
           type: "object",
           properties: {
-            error: { type: "string", example: "Session not found or expired. Please start a new analysis." },
+            error: { type: "string", example: "Session not found or expired. Please start a new chat." },
             code: { type: "string", example: "SESSION_NOT_FOUND" },
             detail: { type: "string" },
           },
@@ -423,10 +276,10 @@ export function buildOpenApiSpec() {
               items: {
                 type: "object",
                 properties: {
-                  path: { type: "string", example: "url" },
+                  path: { type: "string", example: "message" },
                   message: {
                     type: "string",
-                    example: "At least one of 'url', 'raw_text', or 'image_base64' must be provided.",
+                    example: "At least one of 'message', 'links', or 'image_base64' must be provided.",
                   },
                 },
               },
@@ -455,200 +308,53 @@ export function buildOpenApiSpec() {
           },
         },
       },
-      "/api/v1/analyze": {
+      "/api/v1/chat": {
         post: {
-          tags: ["Analysis"],
-          summary: "Analisis kecocokan produk & lanjutan sesi (JSON sinkron)",
+          tags: ["Chat"],
+          summary: "Kirim pesan dan tunggu jawaban lengkapnya",
           description:
-            "Memulai sesi baru (tanpa `session_id`) atau melanjutkan sesi tersimpan di PostgreSQL (`session_id` + `question`). Pada sesi yang sudah `complete`, pertanyaan lanjutan dijawab dari konteks tersimpan atau dengan riset tambahan (maks 4 langkah, sekitar 25 detik) tanpa mengubah `product`.",
+            "Pesan pertama maupun lanjutan. Asistennya membuka link, membaca ulasan, dan mencari sendiri seperlunya: maksimal 12 langkah, biasanya 5-30 detik, paling lama 75 detik.",
           security: [{ ApiKeyAuth: [] }],
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/AnalyzeRequest" },
-                examples: {
-                  tokopedia_poco_vs_iphone11: {
-                    summary: "Tokopedia POCO X8 Pro vs iPhone 11",
-                    value: {
-                      url: "https://tk.tokopedia.com/ZSGKopVuJ/",
-                      profile: {
-                        devices: ["iPhone 11"],
-                      },
-                      question: "Bandingkan produk ini sama iPhone 11, cocok atau worth it nggak?",
-                    },
-                  },
-                  clarification_raw_text: {
-                    summary: "Trigger klarifikasi (raw_text charger tanpa perangkat)",
-                    value: {
-                      raw_text:
-                        "Charger GaN 65W 3 Port Fast Charging, Putih Rp189.000. 2x USB-C, 1x USB-A. 65W saat 1 port, 45W saat 2 port atau lebih. PD 3.0, QC 4+",
-                      question: "Ini cocok gak buat laptop sama HP gue? Budget maksimal 350 ribu.",
-                    },
-                  },
-                  session_followup: {
-                    summary: "Lanjutan sesi (menjawab klarifikasi atau follow-up)",
-                    value: {
-                      session_id: "ses_replace_with_returned_session_id",
-                      question: "Garansinya gimana?",
-                    },
-                  },
-                },
-              },
-            },
-          },
+          requestBody: CHAT_REQUEST_BODY,
           responses: {
             "200": {
-              description: "Hasil analisis, pertanyaan klarifikasi, atau jawaban lanjutan",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/AnalyzeResponse" },
-                },
-              },
+              description: "Jawabannya",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/ChatResponse" } } },
             },
-            "401": {
-              description: "Header X-API-Key tidak ada atau tidak valid",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "404": {
-              description: "`session_id` tidak ditemukan atau sudah kedaluwarsa (>7 hari tidak dipakai)",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "422": {
-              description: "Validasi payload gagal",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ValidationErrorResponse" },
-                },
-              },
-            },
-            "429": {
-              description: "Melebihi batas rate limit per-IP",
-              headers: {
-                "Retry-After": {
-                  schema: { type: "integer" },
-                  description: "Detik tunggu sebelum mencoba ulang",
-                },
-              },
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "503": {
-              description: "Penyimpanan sesi PostgreSQL sedang tidak tersedia saat melanjutkan `session_id`",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
+            ...CHAT_ERRORS,
+            "502": errorResponse("Jawabannya gagal dibuat (`CHAT_FAILED`)"),
           },
         },
       },
-      "/api/v1/analyze/stream": {
+      "/api/v1/chat/stream": {
         post: {
-          tags: ["Analysis"],
-          summary: "Analisis kecocokan produk & lanjutan sesi dengan SSE live progress",
+          tags: ["Chat"],
+          summary: "Kirim pesan dan terima jawabannya selagi ditulis (SSE)",
           description:
-            "Mendukung `session_id` yang sama dengan `POST /api/v1/analyze`. Mengembalikan HTTP 404/503 sebelum membuka stream jika `session_id` tidak ditemukan/expired atau database down; jika valid, mengirim event `progress` diikuti event akhir `clarification` atau `result`.",
+            "Permintaan yang sama dengan `/api/v1/chat`. Kesalahan sesi dijawab dengan HTTP 404/503 sebelum stream dibuka. Event:\n\n- `step` `{id, status, message}`: yang sedang dikerjakan. `status` `running` lalu `done` dengan `id` yang sama; `message` bisa berubah, jadi ganti teksnya.\n- `text` `{delta}`: potongan jawaban, disambung ke yang sudah ada.\n- `reset` `{}`: buang teks yang sudah tampil; itu catatan di antara dua langkah, bukan jawaban.\n- `done`: `ChatResponse` lengkap, selalu yang terakhir kalau berhasil.\n- `error` `{error, code}`: gagal di tengah jalan.",
           security: [{ ApiKeyAuth: [] }],
-          requestBody: {
-            required: true,
-            content: {
-              "application/json": {
-                schema: { $ref: "#/components/schemas/AnalyzeRequest" },
-                examples: {
-                  tokopedia_poco_stream: {
-                    summary: "Stream analisis POCO X8 Pro vs iPhone 11",
-                    value: {
-                      url: "https://tk.tokopedia.com/ZSGKopVuJ/",
-                      profile: {
-                        devices: ["iPhone 11"],
-                      },
-                      question: "Bandingkan produk ini sama iPhone 11, cocok atau worth it nggak?",
-                    },
-                  },
-                  session_followup_stream: {
-                    summary: "Stream follow-up sesi",
-                    value: {
-                      session_id: "ses_replace_with_returned_session_id",
-                      question: "Ada yang lebih murah?",
-                    },
-                  },
-                },
-              },
-            },
-          },
+          requestBody: CHAT_REQUEST_BODY,
           responses: {
             "200": {
-              description: "Stream SSE (`progress`, lalu `clarification` atau `result`)",
+              description: "Stream SSE",
               content: {
                 "text/event-stream": {
                   schema: { type: "string" },
                   example:
-                    'event: progress\ndata: {"step":"follow_up","message":"Menjawab pertanyaan lanjutan dari konteks produk tersimpan..."}\nid: 1\n\nevent: result\ndata: {"session_id":"ses_...","status":"complete","is_follow_up":true,"answer":"...","analysis_mode":"live"}\nid: 2\n\n',
+                    'event: step\ndata: {"id":1,"status":"running","message":"Membuka tokopedia.com"}\n\nevent: step\ndata: {"id":1,"status":"done","message":"Membaca Lenovo ThinkCentre M710q"}\n\nevent: text\ndata: {"delta":"Ambil yang "}\n\nevent: done\ndata: {"session_id":"ses_...","answer":"Ambil yang ...","cards":[],"sources":[],"suggestions":[],"about_user":[]}\n\n',
                 },
               },
             },
-            "401": {
-              description: "Header X-API-Key tidak ada atau tidak valid",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "404": {
-              description: "`session_id` tidak ditemukan atau sudah kedaluwarsa",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "422": {
-              description: "Validasi payload gagal",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ValidationErrorResponse" },
-                },
-              },
-            },
-            "429": {
-              description: "Melebihi batas rate limit per-IP",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
-            "503": {
-              description: "Penyimpanan sesi PostgreSQL sedang tidak tersedia",
-              content: {
-                "application/json": {
-                  schema: { $ref: "#/components/schemas/ErrorResponse" },
-                },
-              },
-            },
+            ...CHAT_ERRORS,
           },
         },
       },
       "/api/v1/preview": {
         post: {
-          tags: ["Analysis"],
+          tags: ["Chat"],
           summary: "Lihat produk dari link atau teks Share, sebelum bertanya",
           description:
-            "Membuka halaman produknya dan mengembalikan nama, foto, harga, dan toko untuk kartu produk. Tidak memanggil model. Halaman yang sama dipakai lagi oleh `/api/v1/analyze`.",
+            "Membuka halaman produknya dan mengembalikan nama, foto, harga, dan toko untuk kartu produk. Tidak memanggil model. Halaman yang sama dipakai lagi oleh `/api/v1/chat`.",
           security: [{ ApiKeyAuth: [] }],
           requestBody: {
             required: true,

@@ -29,7 +29,6 @@ export interface TavilySearchResultItem {
 }
 
 export interface TavilySearchResponse {
-  answer?: string;
   results: TavilySearchResultItem[];
 }
 
@@ -74,38 +73,18 @@ export function creditsUsed(usage: { searches: number; pages: number }): number 
   return Math.round((usage.searches + usage.pages * CREDITS_PER_PAGE) * 10) / 10;
 }
 
-/** Runs one user message and, once its last lookup has ended, logs what its searches cost. */
-export async function withCreditLog<T>(run: () => Promise<T>): Promise<T> {
+/** Runs one user message and, once its last lookup has ended, logs `describe()` with what its searches cost. */
+export async function withCreditLog<T>(describe: () => string, run: () => Promise<T>): Promise<T> {
   const tally: CreditTally = { searches: 0, pages: 0, hits: 0, running: [] };
   try {
     return await tallies.run(tally, run);
   } finally {
     void Promise.allSettled(tally.running).then(() =>
       console.info(
-        `[SiPasti] Message credits=${creditsUsed(tally)} (searches=${tally.searches}, pages=${tally.pages}, cacheHits=${tally.hits})`,
+        `[SiPasti] Message ${describe()} credits=${creditsUsed(tally)} searches=${tally.searches} pages=${tally.pages} cache_hits=${tally.hits}`,
       ),
     );
   }
-}
-
-/** Findings of an earlier message that asked exactly the same, for reuse without new searches. */
-export async function readFindings(keyParts: unknown[], config: AppConfig): Promise<unknown> {
-  const cache = cacheFor(config);
-  const findings = await cache?.get(cacheKey(["findings", ...keyParts]));
-  if (!findings) return null;
-  const tally = tallies.getStore();
-  if (tally) tally.hits += 1;
-  void cache?.count("cache_hits");
-  return findings;
-}
-
-/** They include marketplace prices, so they live as long as those do. */
-export async function saveFindings(
-  keyParts: unknown[],
-  findings: unknown,
-  config: AppConfig,
-): Promise<void> {
-  await cacheFor(config)?.set(cacheKey(["findings", ...keyParts]), findings, PRICE_TTL_S);
 }
 
 export async function monthlySearchUsage(config: AppConfig): Promise<MonthlyUsage | null> {
@@ -196,7 +175,6 @@ export async function tavilySearch(
   config: AppConfig,
   options: {
     maxResults: number;
-    includeAnswer: boolean;
     domains?: readonly string[];
     /** The result is used for prices, so it goes stale sooner. */
     forPrices?: boolean;
@@ -205,7 +183,7 @@ export async function tavilySearch(
   const domains = [...(options.domains ?? [])].sort();
   const normalized = query.toLowerCase().replace(/\s+/g, " ").trim();
   return lookup(
-    ["search", normalized, domains, options.maxResults, options.includeAnswer],
+    ["search", normalized, domains, options.maxResults],
     options.forPrices ? PRICE_TTL_S : FACT_TTL_S,
     "searches",
     config,
@@ -217,7 +195,6 @@ export async function tavilySearch(
           query,
           search_depth: "basic",
           max_results: options.maxResults,
-          include_answer: options.includeAnswer,
           ...(domains.length > 0 ? { include_domains: domains } : {}),
         },
         config,
@@ -226,7 +203,7 @@ export async function tavilySearch(
       const results = (data.results ?? []).map(({ title, url, content }) => ({ title, url, content }));
       console.info(`[SiPasti] Tavily search paid (results=${results.length}, ms=${Date.now() - started})`);
       return {
-        value: { ...(data.answer ? { answer: data.answer } : {}), results },
+        value: { results },
         keep: results.length > 0,
         paid: true,
       };

@@ -25,7 +25,7 @@ const server = serve(
   },
   (info) => {
     console.log(
-      `[SiPasti] Hono + Vercel AI SDK backend listening on http://${info.address}:${info.port} (mode=${config.analysisMode}, provider=${config.llmProvider}, db=${config.databaseConfigured}, tavily=${config.tavilyConfigured}, apify=${config.apifyConfigured}, brightdata=${config.brightdataConfigured})`,
+      `[SiPasti] Hono + Vercel AI SDK backend listening on http://${info.address}:${info.port} (mode=${config.analysisMode}, provider=${config.llmProvider}, db=${config.databaseConfigured}, tavily=${config.tavilyConfigured})`,
     );
   },
 );
