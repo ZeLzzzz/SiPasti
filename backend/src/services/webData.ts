@@ -106,7 +106,7 @@ const BLOCKED_IMAGE_HOST_MARKERS = [
   "favicon",
 ];
 
-export type ProductCategory = "charger" | "fashion" | "bag" | "game" | "generic";
+export type MockCategory = "charger" | "fashion" | "bag" | "game" | "generic";
 
 export interface ResolvedProductUrl {
   originalUrl: string;
@@ -121,7 +121,6 @@ export interface ScrapedProductData {
   preview: ProductPreview;
   description: string;
   specs: Record<string, string>;
-  category: ProductCategory;
   scrape_mode: "live" | "mock";
   reviews_checked: boolean;
   unresolved_product?: boolean;
@@ -131,7 +130,7 @@ export interface SpecLookupResult {
   query: string;
   specs: Record<string, string>;
   notes: string[];
-  source: "live" | "mock";
+  source: "live" | "mock" | "unavailable";
 }
 
 interface TavilySearchResultItem {
@@ -329,7 +328,11 @@ export function extractPriceIdr(text: string): number | null {
   return null;
 }
 
-export function detectCategory(text: string, marketplace: string): ProductCategory {
+/**
+ * Mock mode only (no LLM key): crude keyword guess that picks which canned data to show.
+ * Never call this when config.llmConfigured is true.
+ */
+export function guessMockCategory(text: string, marketplace: string): MockCategory {
   const lowered = text.toLowerCase();
   if (
     marketplace === "Steam" ||
@@ -767,7 +770,6 @@ function buildRawTextProduct(
   const title = extractRawTextTitle(rawText);
   const priceIdr = extractPriceIdr(rawText);
   const { rating, reviewCount } = extractRatingAndReviews(rawText);
-  const category = detectCategory(`${url ?? ""} ${rawText}`, marketplace);
 
   const specs: Record<string, string> = {
     data_source: "user_raw_text",
@@ -790,7 +792,6 @@ function buildRawTextProduct(
     },
     description: rawText,
     specs,
-    category,
     scrape_mode: mode,
     reviews_checked: false,
   };
@@ -809,7 +810,7 @@ function mockScrapeProduct(params: {
   }
 
   const combined = [url, rawText].filter(Boolean).join(" ");
-  const category = detectCategory(combined, marketplace);
+  const category = guessMockCategory(combined, marketplace);
   const extractedPrice = extractPriceIdr(rawText ?? "");
   const titleFromSlug = slugToTitle(url);
   const firstLine = rawText ? extractRawTextTitle(rawText) : null;
@@ -843,7 +844,6 @@ function mockScrapeProduct(params: {
             : "USB-C1 45W + USB-C2 30W + USB-A 18W",
         technology: "GaN II",
       },
-      category,
       scrape_mode: "mock",
       reviews_checked: false,
     };
@@ -871,7 +871,6 @@ function mockScrapeProduct(params: {
         size_l: "LD 57cm, P 70cm (est. 168-177cm / 63-76kg)",
         size_xl: "LD 60cm, P 73cm (est. 175-185cm / 75-88kg)",
       },
-      category,
       scrape_mode: "mock",
       reviews_checked: false,
     };
@@ -901,7 +900,6 @@ function mockScrapeProduct(params: {
         water_resistance: "Water-repellent polyester + resleting YKK",
         weight: "780g",
       },
-      category,
       scrape_mode: "mock",
       reviews_checked: false,
     };
@@ -929,7 +927,6 @@ function mockScrapeProduct(params: {
         min_ram: "12 GB RAM",
         storage: "70 GB SSD",
       },
-      category,
       scrape_mode: "mock",
       reviews_checked: false,
     };
@@ -951,7 +948,6 @@ function mockScrapeProduct(params: {
       marketplace,
       warranty: "Garansi toko 7 hari",
     },
-    category,
     scrape_mode: "mock",
     reviews_checked: false,
   };
@@ -993,7 +989,6 @@ export async function scrapeProduct(
         const title = headingTitle || slugTitle || rawTextTitle || text.slice(0, 100);
         const priceIdr = extractPriceIdr(rawContent) ?? extractPriceIdr(rawText ?? "");
         const { rating, reviewCount } = extractRatingAndReviews(text);
-        const category = detectCategory(`${url} ${title} ${text.slice(0, 800)}`, marketplace);
         const imageUrl = firstTrustedMarketplaceImage(page.images, marketplace);
 
         return {
@@ -1013,7 +1008,6 @@ export async function scrapeProduct(
             marketplace,
             ...(slugTitle ? { url_slug_title: slugTitle } : {}),
           },
-          category,
           scrape_mode: "live",
           reviews_checked: false,
         };
@@ -1044,7 +1038,6 @@ export async function scrapeProduct(
 
         const title = rawTextTitle || slugTitle || "Produk Marketplace";
         const priceIdr = extractPriceIdr(rawText ?? "") ?? extractPriceIdr(webContext);
-        const category = detectCategory(`${url} ${title} ${webContext.slice(0, 800)}`, marketplace);
 
         const specs: Record<string, string> = {
           data_source: "tavily_search_reference",
@@ -1070,7 +1063,6 @@ export async function scrapeProduct(
             ? `${rawText}\n\n[Referensi web untuk "${title}"]: ${webContext.slice(0, 1600)}`
             : `[Referensi web untuk "${title}"]: ${webContext.slice(0, 2000)}`,
           specs,
-          category,
           scrape_mode: "live",
           reviews_checked: false,
         };
@@ -1090,7 +1082,6 @@ export async function scrapeProduct(
         const fullText = `${title} ${apifyResult.text} ${rawText ?? ""}`;
         const priceIdr = extractPriceIdr(fullText);
         const { rating, reviewCount } = extractRatingAndReviews(fullText);
-        const category = detectCategory(`${url} ${fullText.slice(0, 800)}`, marketplace);
         const imageUrl = isTrustedMarketplaceImageUrl(apifyResult.imageUrl, marketplace)
           ? apifyResult.imageUrl
           : null;
@@ -1111,7 +1102,6 @@ export async function scrapeProduct(
             resolved_url: url,
             marketplace,
           },
-          category,
           scrape_mode: "live",
           reviews_checked: false,
         };
@@ -1144,7 +1134,6 @@ export async function scrapeProduct(
       const fullText = `${title} ${description} ${plainText.slice(0, 2000)}`;
       const priceIdr = extractPriceIdr(fullText) ?? extractPriceIdr(rawText ?? "");
       const { rating, reviewCount } = extractRatingAndReviews(fullText);
-      const category = detectCategory(`${url} ${title} ${description}`, marketplace);
 
       return {
         preview: {
@@ -1162,7 +1151,6 @@ export async function scrapeProduct(
           resolved_url: url,
           marketplace,
         },
-        category,
         scrape_mode: "live",
         reviews_checked: false,
       };
@@ -1175,11 +1163,11 @@ export async function scrapeProduct(
     }
   }
 
-  // 4. Live web keys ARE configured, URL has no readable slug (e.g. numeric Shopee /product/shop/item),
+  // 4. Live keys ARE configured, URL has no readable slug (e.g. numeric Shopee /product/shop/item),
   //    and extraction was blocked -> report unresolved honestly instead of hallucinating a wrong product!
   const hasLiveWebProvider =
     config.tavilyConfigured || config.apifyConfigured || config.brightdataConfigured;
-  if (hasLiveWebProvider && url && !slugTitle && !rawText) {
+  if ((hasLiveWebProvider || config.llmConfigured) && url && !slugTitle && !rawText) {
     return {
       preview: {
         title: `Produk ${marketplace} (Judul tidak terbaca dari URL)`,
@@ -1197,7 +1185,6 @@ export async function scrapeProduct(
         unresolved_reason:
           "URL hanya berisi ID numerik tanpa judul produk dan halaman marketplace memblokir ekstraksi otomatis.",
       },
-      category: "generic",
       scrape_mode: "live",
       reviews_checked: false,
       unresolved_product: true,
@@ -1208,23 +1195,37 @@ export async function scrapeProduct(
     throw new Error("Live product scraping failed and mock fallback is disabled.");
   }
 
-  return mockScrapeProduct({ url, rawText });
+  if (!config.llmConfigured) {
+    return mockScrapeProduct({ url, rawText });
+  }
+
+  // 5. A live analysis only gets what is really known: no canned price, rating, or specs.
+  return {
+    preview: {
+      title: rawTextTitle || slugTitle || "Produk dari foto",
+      price_idr: extractPriceIdr(rawText ?? ""),
+      marketplace,
+      rating: null,
+      review_count: null,
+      url,
+      image_url: null,
+    },
+    description: rawText ?? "Detail halaman produk tidak bisa dibaca; hanya nama produk yang diketahui.",
+    specs: { data_source: "title_only", marketplace },
+    scrape_mode: "live",
+    reviews_checked: false,
+  };
 }
 
 export async function searchSpecs(
-  params: { query: string; category?: string },
+  params: { query: string },
   config: AppConfig,
 ): Promise<SpecLookupResult> {
   const query = params.query.trim();
-  const lowered = `${query} ${params.category ?? ""}`.toLowerCase();
 
   if (config.tavilyConfigured) {
     try {
-      const enrichedQuery =
-        params.category === "charger"
-          ? `${query} specifications USB-C PD wattage charging requirement`
-          : `${query} specifications dimensions compatibility`;
-      const data = await tavilySearch(enrichedQuery, config, { maxResults: 4 });
+      const data = await tavilySearch(`${query} specifications`, config, { maxResults: 4 });
       const specs: Record<string, string> = {
         data_source: "tavily_search",
       };
@@ -1282,7 +1283,21 @@ export async function searchSpecs(
     }
   }
 
-  if (lowered.includes("charger") || lowered.includes("gan") || lowered.includes("65w") || lowered.includes("macbook")) {
+  if (config.llmConfigured) {
+    return {
+      query,
+      specs: {},
+      notes: ["Pencarian spesifikasi web tidak tersedia; jangan mengarang spesifikasi."],
+      source: "unavailable",
+    };
+  }
+  return mockSearchSpecs(query);
+}
+
+function mockSearchSpecs(query: string): SpecLookupResult {
+  const category = guessMockCategory(query, "");
+
+  if (category === "charger") {
     return {
       query,
       specs: {
@@ -1299,7 +1314,7 @@ export async function searchSpecs(
     };
   }
 
-  if (lowered.includes("jaket") || lowered.includes("hoodie") || lowered.includes("fashion") || lowered.includes("size")) {
+  if (category === "fashion") {
     return {
       query,
       specs: {
@@ -1311,7 +1326,7 @@ export async function searchSpecs(
     };
   }
 
-  if (lowered.includes("tas") || lowered.includes("bag") || lowered.includes("backpack")) {
+  if (category === "bag") {
     return {
       query,
       specs: {
@@ -1445,13 +1460,10 @@ export async function searchAlternatives(
     query: string;
     maxPriceIdr?: number | null;
     marketplace?: string;
-    category?: string;
     excludeProduct?: { url?: string | null; title?: string | null } | null;
   },
   config: AppConfig,
 ): Promise<AlternativeProduct[]> {
-  const lowered = `${params.query} ${params.category ?? ""}`.toLowerCase();
-
   if (config.tavilyConfigured) {
     try {
       const budgetHint =
@@ -1553,9 +1565,12 @@ export async function searchAlternatives(
     }
   }
 
-  // Deterministic mock alternatives (only used when no live Tavily key is configured)
+  // Canned alternatives are for mock mode only; a live analysis gets none without a search provider.
+  if (config.llmConfigured) return [];
+
   const mockCandidates: AlternativeProduct[] = [];
-  if (lowered.includes("charger") || lowered.includes("gan") || lowered.includes("100w") || lowered.includes("65w")) {
+  const category = guessMockCategory(params.query, "");
+  if (category === "charger") {
     mockCandidates.push(
       {
         title: "Baseus GaN5 Pro 65W Fast Charger 3-Port",
@@ -1582,7 +1597,7 @@ export async function searchAlternatives(
         image_url: null,
       },
     );
-  } else if (lowered.includes("jaket") || lowered.includes("fashion") || lowered.includes("hoodie")) {
+  } else if (category === "fashion") {
     mockCandidates.push({
       title: "Roughneck Everyday Canvas Jacket Unisex",
       price_idr: 189_000,
@@ -1591,7 +1606,7 @@ export async function searchAlternatives(
       marketplace: "Tokopedia",
       image_url: null,
     });
-  } else if (lowered.includes("tas") || lowered.includes("bag") || lowered.includes("backpack")) {
+  } else if (category === "bag") {
     mockCandidates.push(
       {
         title: "Torch Daily Laptop Backpack 18L Water-Repellent",

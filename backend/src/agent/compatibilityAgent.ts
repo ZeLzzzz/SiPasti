@@ -22,11 +22,11 @@ import {
 } from "../schemas.js";
 import {
   cleanTrackingParams,
-  detectCategory,
   detectMarketplace,
   extractPriceIdr,
   extractRawTextTitle,
   filterMarketplaceAlternatives,
+  guessMockCategory,
   isShortlinkUrl,
   resolveProductUrl,
   scrapeProduct,
@@ -35,6 +35,12 @@ import {
   slugToTitle,
   type ScrapedProductData,
 } from "../services/webData.js";
+import { extractJsonObject, stripThinkingTags } from "./modelOutput.js";
+import {
+  PRODUCT_NAME_FIELD,
+  understandRequest,
+  type RequestUnderstanding,
+} from "./understanding.js";
 
 export interface ProgressEvent {
   step: string;
@@ -66,6 +72,9 @@ const VisionContextSchema = z.object({
   category: z.string().nullable().optional().default(null),
   specs: z.record(z.string(), z.string()).optional().default({}),
 });
+
+/** Low, so the same product and question do not flip verdicts between runs. */
+const SYNTHESIS_TEMPERATURE = 0.2;
 
 const VerdictSynthesisSchema = z.object({
   verdict: z.enum(["green", "yellow", "red"]),
@@ -161,27 +170,6 @@ function estimateClothingSize(heightCm?: number | null, weightKg?: number | null
     size,
     basis: `Berdasarkan profil tinggi ${Math.round(h)} cm dan berat ${Math.round(w)} kg`,
   };
-}
-
-export function stripThinkingTags(rawText: string): string {
-  return rawText.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-}
-
-export function extractJsonObject(rawText: string): unknown {
-  const withoutThink = stripThinkingTags(rawText);
-  const fenceMatch = withoutThink.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  const candidate = fenceMatch?.[1]?.trim() ?? withoutThink;
-
-  try {
-    return JSON.parse(candidate);
-  } catch {
-    const firstBrace = candidate.indexOf("{");
-    const lastBrace = candidate.lastIndexOf("}");
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
-    }
-    throw new Error("Model output did not contain a valid JSON object.");
-  }
 }
 
 /**
@@ -472,134 +460,6 @@ function toImageDataUrl(input: string | { data: Uint8Array; contentType?: string
   return `data:${mime};base64,${b64}`;
 }
 
-function isAutomotiveProduct(text: string): boolean {
-  const lowered = text.toLowerCase();
-  return [
-    "kampas rem",
-    "oli mesin",
-    "oli motor",
-    "ban motor",
-    "aki motor",
-    "busi",
-    "shockbreaker",
-    "knalpot",
-    "v-belt",
-    "cvt",
-    "filter udara",
-    "sparepart",
-    "spare part",
-    "velg",
-    "rantai motor",
-    "cakram",
-    "spion motor",
-  ].some((kw) => lowered.includes(kw));
-}
-
-function hasSpecificDeviceModel(text: string): boolean {
-  const lowered = text.toLowerCase();
-  return [
-    "macbook",
-    "thinkpad",
-    "zenbook",
-    "vivobook",
-    "ideapad",
-    "rog",
-    "legion",
-    "tuf",
-    "xps",
-    "latitude",
-    "inspiron",
-    "nitro",
-    "swift",
-    "pavilion",
-    "omen",
-    "elitebook",
-    "probook",
-    "surface",
-    "asus",
-    "lenovo",
-    "acer",
-    "dell",
-    "msi",
-    "iphone",
-    "galaxy",
-    "samsung",
-    "pixel",
-    "xiaomi",
-    "redmi",
-    "poco",
-    "oppo",
-    "vivo",
-    "realme",
-    "infinix",
-    "oneplus",
-    "ipad",
-    "steam deck",
-    "nintendo switch",
-    "20v",
-    "3.25a",
-    "45w",
-    "65w",
-    "96w",
-    "100w",
-  ].some((kw) => lowered.includes(kw));
-}
-
-function hasBodySizeInfo(text: string, profile?: UserProfile | null): boolean {
-  if (profile?.height_cm != null || profile?.weight_kg != null) return true;
-  return (
-    /\b1[4-9]\d\s?cm\b/i.test(text) ||
-    /\b[4-9]\d\s?kg\b/i.test(text) ||
-    /\b1[0-4]\d\s?kg\b/i.test(text) ||
-    /\b(?:size|ukuran)\s+(?:xs|s|m|l|xl|xxl|2xl|3xl|\d{2})\b/i.test(text)
-  );
-}
-
-function hasVehicleInfo(text: string): boolean {
-  const lowered = text.toLowerCase();
-  return [
-    "vario",
-    "beat",
-    "scoopy",
-    "pcx",
-    "adv",
-    "nmax",
-    "aerox",
-    "lexi",
-    "mio",
-    "fazzio",
-    "filano",
-    "supra",
-    "revo",
-    "cb150",
-    "cbr",
-    "r15",
-    "r25",
-    "vixion",
-    "vespa",
-    "avanza",
-    "xenia",
-    "brio",
-    "innova",
-    "xpander",
-    "rush",
-    "terios",
-    "jazz",
-    "hr-v",
-    "civic",
-    "calya",
-    "sigra",
-  ].some((kw) => lowered.includes(kw));
-}
-
-function hasLaptopSizeOrModel(text: string, profile?: UserProfile | null): boolean {
-  const combined = `${text} ${(profile?.devices ?? []).join(" ")}`.toLowerCase();
-  return (
-    hasSpecificDeviceModel(combined) ||
-    /\b(?:11|12|13|13\.3|14|15|15\.6|16|17)\s*(?:inch|inci|"|'')\b/i.test(combined)
-  );
-}
-
 function conversationHasUserFollowUp(conversation: ConversationMessage[]): boolean {
   const firstAssistantIdx = conversation.findIndex((m) => m.role === "assistant");
   if (firstAssistantIdx === -1) return false;
@@ -608,134 +468,40 @@ function conversationHasUserFollowUp(conversation: ConversationMessage[]): boole
     .some((m) => m.role === "user" && m.content.trim().length > 0);
 }
 
-export function detectMissingContext(
-  request: AnalyzeRequest,
-  visionContext: VisionExtractionResult | null,
+function buildClarificationResponse(
+  understanding: RequestUnderstanding,
+  clarification: NonNullable<RequestUnderstanding["clarification"]>,
+  product: ProductPreview,
+  profile: UserProfile,
   config: AppConfig,
-): AnalyzeResponse | null {
-  const conversation = request.conversation ?? [];
-  if (conversationHasUserFollowUp(conversation)) {
-    return null;
+): AnalyzeResponse {
+  const evidence = [`Produk terdeteksi: ${product.title} (${product.marketplace}).`];
+  if (profile.budget_idr != null) {
+    evidence.push(`Budget yang disebut: ${formatIdr(profile.budget_idr)}.`);
   }
-
-  const profile = request.profile;
-  const userConversationText = conversation
-    .filter((m) => m.role === "user")
-    .map((m) => m.content)
-    .join(" ");
-  const productHintText = [request.url, request.raw_text].filter(Boolean).join(" ");
-  const userContextText = [
-    request.question ?? "",
-    userConversationText,
-    profile?.notes ?? "",
-    (profile?.devices ?? []).join(" "),
-    visionContext?.summary ?? "",
-    visionContext?.device_name ?? "",
-    Object.values(visionContext?.specs ?? {}).join(" "),
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const marketplace = detectMarketplace(request.url);
-  const category = detectCategory(`${productHintText} ${userContextText}`, marketplace);
-  const quickTitle =
-    slugToTitle(request.url) ||
-    (request.raw_text ? extractRawTextTitle(request.raw_text) : null) ||
-    "Produk Marketplace";
-  const detectedBudget =
-    profile?.budget_idr ?? extractPriceIdr(`${request.question ?? ""} ${userConversationText}`);
-
-  const buildClarification = (
-    clarificationQuestion: string,
-    missingFields: string[],
-  ): AnalyzeResponse => {
-    const evidence: string[] = [`Produk terdeteksi: ${quickTitle} (${marketplace}).`];
-    if (detectedBudget != null) {
-      evidence.push(`Budget yang disebut: ${formatIdr(detectedBudget)}.`);
-    }
-    return AnalyzeResponseSchema.parse({
-      session_id: null,
-      status: "needs_clarification",
-      is_follow_up: false,
-      answer: null,
-      clarification_question: clarificationQuestion,
-      missing_fields: missingFields,
-      verdict: "yellow",
-      headline: "Butuh info tambahan biar kecocokannya akurat",
-      summary: clarificationQuestion,
-      reasons: [
-        `Informasi berikut belum tersedia untuk verifikasi akurat: ${missingFields.join(", ")}.`,
-      ],
-      evidence,
-      product: {
-        title: quickTitle,
-        price_idr: extractPriceIdr(request.raw_text ?? ""),
-        marketplace,
-        rating: null,
-        review_count: null,
-        url: request.url?.trim() || null,
-        image_url: null,
-      },
-      alternatives: [],
-      reviews_checked: false,
-      analysis_mode: config.analysisMode,
-    });
-  };
-
-  if (isAutomotiveProduct(`${productHintText} ${request.question ?? ""}`)) {
-    if (!hasVehicleInfo(userContextText)) {
-      return buildClarification(
-        "Ini mau dipasang di motor atau mobil tipe apa dan tahun berapa? Biar aku pastikan kode part dan ukurannya cocok.",
-        ["vehicle_model", "vehicle_year"],
-      );
-    }
-  }
-
-  if (category === "charger") {
-    const hasDevicesInProfile = (profile?.devices ?? []).some((d) => d.trim().length > 0);
-    const hasConcreteModel = hasDevicesInProfile || hasSpecificDeviceModel(userContextText);
-    if (!hasConcreteModel) {
-      const mentionsLaptop = /\blaptop\b|\bnotebook\b/i.test(userContextText);
-      const mentionsPhone = /\bhp\b|\bhandphone\b|\bsmartphone\b|\bphone\b/i.test(userContextText);
-      const missing =
-        mentionsLaptop && mentionsPhone
-          ? ["laptop_model", "phone_model"]
-          : mentionsLaptop
-            ? ["laptop_model"]
-            : ["devices"];
-      const question =
-        mentionsLaptop && mentionsPhone
-          ? "Biar aku bisa cek pembagian watt-nya secara akurat, laptop dan HP kamu tipe apa? Kalau ragu soal watt laptopnya, kamu juga bisa foto label/stiker di bagian bawah laptop ya."
-          : "Perangkat apa saja yang mau kamu cas dengan charger ini (tipe laptop/HP)? Kalau nggak yakin watt laptopnya, kamu bisa foto label di bagian bawah laptop.";
-      return buildClarification(question, missing);
-    }
-  }
-
-  if (category === "fashion") {
-    if (!hasBodySizeInfo(userContextText, profile)) {
-      return buildClarification(
-        "Biar rekomendasi ukurannya pas, tinggi dan berat badan kamu berapa (atau biasanya pakai ukuran baju apa, misalnya M/L/XL)? Kamu juga bisa unggah foto size chart kalau ada.",
-        ["height_cm", "weight_kg"],
-      );
-    }
-  }
-
-  if (category === "bag") {
-    const asksAboutLaptop = /\blaptop\b|\bmuat\b|\bcocok\b/i.test(userContextText);
-    if (asksAboutLaptop && !hasLaptopSizeOrModel(userContextText, profile)) {
-      return buildClarification(
-        "Laptop yang mau dibawa tipe apa atau ukuran layarnya berapa inci (misalnya 13, 14, atau 15.6 inci)?",
-        ["laptop_size_or_model"],
-      );
-    }
-  }
-
-  return null;
+  return AnalyzeResponseSchema.parse({
+    status: "needs_clarification",
+    clarification_question: clarification.question,
+    missing_fields: clarification.missing_fields,
+    verdict: "yellow",
+    headline: "Butuh info tambahan biar kecocokannya akurat",
+    summary: clarification.question,
+    reasons: [
+      `Hasilnya bisa berubah tergantung ini: ${understanding.user_side
+        .filter((s) => !s.detail)
+        .map((s) => s.thing)
+        .join(", ")}.`,
+    ],
+    evidence,
+    product,
+    alternatives: [],
+    analysis_mode: config.analysisMode,
+  });
 }
 
-function enrichProfileFromText(
+function mergeRequestProfile(
   request: AnalyzeRequest,
-  visionContext: VisionExtractionResult | null,
+  userDeviceFromPhoto: string | null,
   baseProfile?: UserProfile | null,
 ): UserProfile {
   const mergedDevices = new Set<string>([
@@ -751,30 +517,44 @@ function enrichProfileFromText(
     notes: request.profile?.notes ?? baseProfile?.notes ?? null,
   };
 
-  const userMessages = (request.conversation ?? [])
-    .filter((m) => m.role === "user")
-    .map((m) => m.content);
-  const allUserText = [request.question ?? "", ...userMessages].join(" ");
-
-  if (base.budget_idr == null) {
-    base.budget_idr = extractPriceIdr(allUserText);
+  if (userDeviceFromPhoto && !base.devices.includes(userDeviceFromPhoto)) {
+    base.devices.push(userDeviceFromPhoto);
   }
+  return base;
+}
 
-  if (visionContext?.device_name && !base.devices.includes(visionContext.device_name)) {
-    base.devices.push(visionContext.device_name);
-  }
-
-  // Extract device mention from latest user follow-up/question if profile.devices is still empty
-  if (base.devices.length === 0) {
-    const latestSpecific = [...userMessages].reverse().find((m) => hasSpecificDeviceModel(m));
-    if (latestSpecific) {
-      base.devices.push(latestSpecific.trim().slice(0, 120));
-    } else if (request.question && hasSpecificDeviceModel(request.question)) {
-      base.devices.push(request.question.trim().slice(0, 120));
+/** Adds what the user stated in their own words (budget, items they own) to the profile. */
+function addStatedFacts(
+  profile: UserProfile,
+  understanding: RequestUnderstanding | null,
+  request: AnalyzeRequest,
+  isSessionReply: boolean,
+): UserProfile {
+  const devices = [...profile.devices];
+  for (const { kind, thing, detail } of understanding?.user_side ?? []) {
+    if (kind !== "item" || !detail) continue;
+    const lowered = detail.toLowerCase();
+    if (!devices.some((d) => d.toLowerCase().includes(lowered))) {
+      devices.push(lowered.includes(thing.toLowerCase()) ? detail : `${thing} ${detail}`);
     }
   }
 
-  return base;
+  let budget = profile.budget_idr ?? null;
+  if (budget == null && understanding) {
+    budget = understanding.budget_idr;
+  } else if (budget == null) {
+    // A session's stored first message also holds the product text, whose price is not a budget.
+    const userMessages = (request.conversation ?? [])
+      .filter((m) => m.role === "user")
+      .map((m) => m.content);
+    budget = extractPriceIdr(
+      isSessionReply
+        ? (userMessages.at(-1) ?? "")
+        : [request.question ?? "", ...userMessages].join(" "),
+    );
+  }
+
+  return { ...profile, devices, budget_idr: budget };
 }
 
 export async function extractContextFromImage(
@@ -874,18 +654,19 @@ function buildAgentTools(
   return {
     search_specs: tool({
       description:
-        "Look up technical specifications of the USER'S DEVICES (e.g. Lenovo IdeaPad 3 USB-C charging wattage, Samsung A54 fast charging) or a known branded product model. NEVER use this to invent specs for an unbranded manual-input listing.",
+        "Look up facts about a specific branded product, an item the user owns, or what the user's intended use requires. NEVER use this to invent specs for an unbranded manual-input listing.",
       inputSchema: z.object({
-        query: z.string().describe("Device or branded product specification search query"),
-        category: z.string().optional().describe("Product category (charger, fashion, bag, game, generic)"),
+        query: z
+          .string()
+          .describe("Specific search query: full product name plus the property that matters"),
       }),
-      execute: async ({ query, category }) => {
+      execute: async ({ query }) => {
         await onProgress?.({
           step: "search_specs",
           tool: "search_specs",
           message: `Mengecek referensi spesifikasi untuk "${query}"...`,
         });
-        const result = await searchSpecs({ query, category }, config);
+        const result = await searchSpecs({ query }, config);
         captured.specs.push({ query: result.query, specs: result.specs, notes: result.notes });
         return result;
       },
@@ -897,9 +678,8 @@ function buildAgentTools(
         query: z.string().describe("Alternative product search query"),
         max_price_idr: z.number().int().positive().optional().describe("Max budget in IDR"),
         marketplace: z.string().optional().describe("Preferred marketplace (Shopee, Tokopedia, Blibli)"),
-        category: z.string().optional().describe("Product category"),
       }),
-      execute: async ({ query, max_price_idr, marketplace, category }) => {
+      execute: async ({ query, max_price_idr, marketplace }) => {
         await onProgress?.({
           step: "search_alternatives",
           tool: "search_alternatives",
@@ -914,7 +694,6 @@ function buildAgentTools(
             query,
             maxPriceIdr: effectiveMax,
             marketplace,
-            category,
             excludeProduct: captured.scraped.preview,
           },
           config,
@@ -940,9 +719,9 @@ async function runMockCompatibilityAnalysis(
   await onProgress?.({
     step: "search_specs",
     tool: "search_specs",
-    message: `Memverifikasi spesifikasi (${scraped.category}) terhadap profil kamu...`,
+    message: "Memverifikasi spesifikasi terhadap profil kamu...",
   });
-  const specRes = await searchSpecs({ query: scraped.preview.title, category: scraped.category }, config);
+  const specRes = await searchSpecs({ query: scraped.preview.title }, config);
 
   await onProgress?.({
     step: "evaluate_compatibility",
@@ -970,6 +749,26 @@ async function runMockCompatibilityAnalysis(
   };
 }
 
+/** Used when a live analysis breaks midway: states the known facts and claims no compatibility. */
+function buildUnfinishedVerdict(scraped: ScrapedProductData): AnalyzeResponse {
+  const { preview } = scraped;
+  return AnalyzeResponseSchema.parse({
+    verdict: "yellow",
+    headline: "Belum bisa dipastikan, analisisnya terputus",
+    summary: `Aku belum sempat menilai ${preview.title} sampai selesai karena layanan analisis sedang bermasalah. Coba kirim lagi sebentar lagi ya.`,
+    reasons: ["Analisis terputus sebelum ada kesimpulan, jadi kecocokannya belum dinilai."],
+    evidence: [
+      `Produk: ${preview.title} (${preview.marketplace}).`,
+      `Harga terdeteksi: ${formatIdr(preview.price_idr)}.`,
+    ],
+    product: preview,
+    alternatives: [],
+    reviews_checked: scraped.reviews_checked,
+    analysis_mode: "mock",
+  });
+}
+
+/** Mock mode only (no LLM key). */
 async function buildDeterministicVerdict(
   scraped: ScrapedProductData,
   profile: UserProfile,
@@ -978,7 +777,11 @@ async function buildDeterministicVerdict(
   config: AppConfig,
   onProgress?: ProgressCallback,
 ): Promise<AnalyzeResponse> {
-  const { preview, specs, category } = scraped;
+  const { preview, specs } = scraped;
+  const category = guessMockCategory(
+    `${preview.url ?? ""} ${preview.title} ${scraped.description.slice(0, 800)}`,
+    preview.marketplace,
+  );
   const overBudget = Boolean(
     profile.budget_idr != null &&
       preview.price_idr != null &&
@@ -1043,7 +846,6 @@ async function buildDeterministicVerdict(
           query: "charger 100w gan",
           maxPriceIdr: profile.budget_idr,
           marketplace: preview.marketplace,
-          category: "charger",
           excludeProduct: preview,
         },
         config,
@@ -1069,7 +871,6 @@ async function buildDeterministicVerdict(
           query: "charger 65w gan",
           maxPriceIdr: profile.budget_idr,
           marketplace: preview.marketplace,
-          category: "charger",
           excludeProduct: preview,
         },
         config,
@@ -1131,7 +932,6 @@ async function buildDeterministicVerdict(
           query: preview.title,
           maxPriceIdr: profile.budget_idr,
           marketplace: preview.marketplace,
-          category: "fashion",
           excludeProduct: preview,
         },
         config,
@@ -1183,7 +983,6 @@ async function buildDeterministicVerdict(
           query: "backpack laptop 16 inch",
           maxPriceIdr: profile.budget_idr,
           marketplace: preview.marketplace,
-          category: "bag",
           excludeProduct: preview,
         },
         config,
@@ -1216,7 +1015,6 @@ async function buildDeterministicVerdict(
           query: "tas ransel laptop",
           maxPriceIdr: profile.budget_idr,
           marketplace: preview.marketplace,
-          category: "bag",
           excludeProduct: preview,
         },
         config,
@@ -1367,6 +1165,7 @@ async function runCoreAnalysis(
   config: AppConfig,
   baseProfile?: UserProfile | null,
   onProgress?: ProgressCallback,
+  allowClarification = !conversationHasUserFollowUp(request.conversation ?? []),
 ): Promise<InitialAnalysisBundle> {
   // Step 0a: Resolve marketplace shortlinks up front
   let effectiveRequest: AnalyzeRequest = request;
@@ -1397,48 +1196,58 @@ async function runCoreAnalysis(
     visionContext = await extractContextFromImage(effectiveRequest.image_base64, config);
   }
 
-  const effectiveProfile = enrichProfileFromText(effectiveRequest, visionContext, baseProfile);
-
-  // Step 1: Fast clarification check BEFORE running full scraping & LLM verdict
-  const clarification = detectMissingContext(
-    { ...effectiveRequest, profile: effectiveProfile },
-    visionContext,
-    config,
+  // Without a link or text, the photo is the product itself, not something the user owns.
+  const photoProduct =
+    !effectiveRequest.url && !effectiveRequest.raw_text?.trim() && visionContext?.device_name
+      ? `${visionContext.device_name}\n${visionContext.summary}`
+      : null;
+  const productText = effectiveRequest.raw_text?.trim() || photoProduct;
+  const statedProfile = mergeRequestProfile(
+    effectiveRequest,
+    photoProduct ? null : (visionContext?.device_name ?? null),
+    baseProfile,
   );
-  if (clarification) {
-    await onProgress?.({
-      step: "needs_clarification",
-      message: "Membutuhkan informasi tambahan dari pengguna...",
-    });
-    return {
-      response: clarification,
-      scraped: null,
-      profile: effectiveProfile,
-      specLookups: [],
-      visionSummary: visionContext?.summary ?? null,
-      resolvedUrl,
-    };
-  }
+  const understand = (productTitle: string | null) =>
+    config.llmConfigured
+      ? understandRequest(
+          {
+            productTitle,
+            productText,
+            question: effectiveRequest.question ?? null,
+            profile: statedProfile,
+            conversation: effectiveRequest.conversation ?? [],
+            image: visionContext,
+            allowClarification,
+          },
+          resolveLanguageModel(config),
+        )
+      : null;
 
-  // Step 2: Scrape & lock product deterministically BEFORE LLM runs
+  // Step 1: Read the page & lock the product deterministically. When the title is already known,
+  // the understanding call runs alongside so it adds no wait to a full analysis.
   await onProgress?.({
     step: "scrape_product",
     tool: "scrape_product",
     message: "Mengambil detail & spesifikasi produk...",
   });
-  const initialScrape = await scrapeProduct(
-    { url: effectiveRequest.url, rawText: effectiveRequest.raw_text },
-    config,
-  );
+  const scrapePromise = scrapeProduct({ url: effectiveRequest.url, rawText: productText }, config);
+  // A clarification returns without awaiting the scrape, so its failure must not go unhandled.
+  scrapePromise.catch(() => undefined);
+
+  const knownTitle =
+    (productText ? extractRawTextTitle(productText) : null) || slugToTitle(effectiveRequest.url);
+  let understanding = knownTitle ? await understand(knownTitle) : null;
+  // Skip waiting for the page when the user has to answer something first.
+  const scraped = understanding?.clarification ? null : await scrapePromise;
 
   // Guard unresolved numeric-only marketplace links (e.g. blocked Shopee /product/shop/item)
   if (
-    initialScrape.unresolved_product &&
+    scraped?.unresolved_product &&
     !visionContext?.device_name &&
     !conversationHasUserFollowUp(effectiveRequest.conversation ?? [])
   ) {
-    const mp = initialScrape.preview.marketplace;
-    const targetUrl = initialScrape.preview.url ?? effectiveRequest.url ?? "";
+    const mp = scraped.preview.marketplace;
+    const targetUrl = scraped.preview.url ?? effectiveRequest.url ?? "";
     const clarificationQuestion = `Link ${mp} ini mengarah ke URL ID produk (${targetUrl}) tanpa nama produk di tautannya, dan halaman ${mp} memblokir pembacaan otomatis. Boleh paste judul produknya atau unggah screenshot halaman produknya supaya aku bisa analisis secara akurat?`;
     await onProgress?.({
       step: "needs_clarification",
@@ -1451,7 +1260,7 @@ async function runCoreAnalysis(
         is_follow_up: false,
         answer: null,
         clarification_question: clarificationQuestion,
-        missing_fields: ["product_name_or_screenshot"],
+        missing_fields: [PRODUCT_NAME_FIELD],
         verdict: "yellow",
         headline: `Butuh judul atau screenshot produk ${mp} ini`,
         summary: clarificationQuestion,
@@ -1462,18 +1271,57 @@ async function runCoreAnalysis(
           `URL hasil redirect: ${targetUrl}`,
           `Marketplace terdeteksi: ${mp}`,
         ],
-        product: initialScrape.preview,
+        product: scraped.preview,
         alternatives: [],
         reviews_checked: false,
         analysis_mode: config.analysisMode,
       }),
-      scraped: initialScrape,
-      profile: effectiveProfile,
+      scraped,
+      profile: addStatedFacts(statedProfile, null, effectiveRequest, baseProfile != null),
       specLookups: [],
       visionSummary: visionContext?.summary ?? null,
       resolvedUrl: targetUrl || resolvedUrl,
     };
   }
+
+  // The title only became known by reading the page.
+  if (!knownTitle && scraped) understanding = await understand(scraped.preview.title);
+  const effectiveProfile = addStatedFacts(
+    statedProfile,
+    understanding,
+    effectiveRequest,
+    baseProfile != null,
+  );
+  if (understanding?.clarification) {
+    await onProgress?.({
+      step: "needs_clarification",
+      message: "Membutuhkan informasi tambahan dari pengguna...",
+    });
+    const product: ProductPreview = scraped?.preview ?? {
+      title: knownTitle ?? understanding.product,
+      price_idr: extractPriceIdr(productText ?? ""),
+      marketplace: detectMarketplace(effectiveRequest.url),
+      rating: null,
+      review_count: null,
+      url: effectiveRequest.url?.trim() || null,
+      image_url: null,
+    };
+    return {
+      response: buildClarificationResponse(
+        understanding,
+        understanding.clarification,
+        product,
+        effectiveProfile,
+        config,
+      ),
+      scraped,
+      profile: effectiveProfile,
+      specLookups: [],
+      visionSummary: visionContext?.summary ?? null,
+      resolvedUrl,
+    };
+  }
+  const initialScrape = scraped ?? (await scrapePromise);
 
   if (!config.llmConfigured) {
     const mockRes = await runMockCompatibilityAnalysis(
@@ -1510,6 +1358,31 @@ async function runCoreAnalysis(
     const model = resolveLanguageModel(config);
     const tools = buildAgentTools(config, captured, effectiveProfile.budget_idr, onProgress);
 
+    const otherProducts = understanding?.other_products ?? [];
+    if (understanding && otherProducts.length > 0) {
+      await onProgress?.({
+        step: "search_specs",
+        tool: "search_specs",
+        message: "Mengecek spesifikasi kedua produk...",
+      });
+      // A guessed name can be wrong, so the user's own spelling is searched too: the search engine
+      // corrects typos, and the results decide which product was meant.
+      const names = [
+        understanding.product,
+        ...otherProducts.flatMap((p) => (p.is_guess ? [p.mentioned, p.likely_name] : [p.likely_name])),
+      ];
+      const queries = new Set(names.map((name) => `${name} ${understanding.product_kind}`));
+      const lookups = await Promise.all([...queries].map((query) => searchSpecs({ query }, config)));
+      captured.specs.push(...lookups.map(({ query, specs, notes }) => ({ query, specs, notes })));
+    }
+    const comparisonText = otherProducts
+      .map((p) =>
+        p.is_guess
+          ? `"${p.mentioned}" (ejaan user, kemungkinan salah ketik; DUGAAN awal: ${p.likely_name})`
+          : p.likely_name,
+      )
+      .join("; ");
+
     const conversationText = (effectiveRequest.conversation ?? [])
       .map((m) => `${m.role === "user" ? "User" : "Assistant"}: ${m.content}`)
       .join("\n");
@@ -1519,11 +1392,16 @@ async function runCoreAnalysis(
       "ATURAN KERAS ANTI-HALUSINASI:",
       "- Produk yang sedang dianalisis SUDAH TERKUNCI (LOCKED PRODUCT). JANGAN mengubah judul, harga, marketplace, URL, atau merek produk ini.",
       isManualRawText
-        ? "- Produk ini adalah teks manual tanpa merek spesifik. Panggil `search_specs` HANYA untuk perangkat milik pengguna (mis. spesifikasi daya laptop/HP pengguna), JANGAN mencari merek charger/produk lain dan mengklaimnya sebagai spesifikasi produk ini!"
-        : "- Panggil `search_specs` untuk memverifikasi spesifikasi teknis produk ini dan perangkat milik pengguna.",
+        ? "- Produk ini berasal dari teks manual. Panggil `search_specs` untuk produk ini hanya kalau teksnya menyebut merek atau model yang jelas, dan untuk barang milik pengguna atau kebutuhan pemakaiannya. JANGAN mengklaim spesifikasi produk lain sebagai spesifikasi produk ini!"
+        : "- Panggil `search_specs` untuk memverifikasi spesifikasi produk ini serta barang milik pengguna atau kebutuhan pemakaiannya, sesuai pertanyaannya.",
+      comparisonText
+        ? "- REFERENSI YANG SUDAH ADA memuat kedua produk yang dibandingkan; jangan mencarinya lagi kecuali ada fakta penting yang belum ada. Untuk `search_alternatives`, cari produk pembandingnya. Kalau nama pembandingnya masih DUGAAN, pakai produk di referensi yang ejaannya paling dekat dengan tulisan user."
+        : "",
       "- Panggil `search_alternatives` dengan `max_price_idr` sesuai budget pengguna jika relevan.",
       "",
       `LOCKED PRODUCT: ${JSON.stringify(initialScrape.preview)}`,
+      comparisonText ? `PRODUK PEMBANDING DARI USER: ${comparisonText}` : "",
+      comparisonText ? `REFERENSI YANG SUDAH ADA: ${JSON.stringify(captured.specs)}` : "",
       `LOCKED PRODUCT DESCRIPTION: ${initialScrape.description.slice(0, 1200)}`,
       `LOCKED PRODUCT SPECS: ${JSON.stringify(initialScrape.specs)}`,
       `USER PROFILE: ${JSON.stringify(effectiveProfile)}`,
@@ -1539,7 +1417,7 @@ async function runCoreAnalysis(
       const researchResult = await generateText({
         model,
         system:
-          "You are SiPasti, an Indonesian pre-purchase compatibility research agent. Use the tools to verify user device specs and search real Indonesian marketplace alternatives within budget without inventing facts about the locked product.",
+          "You are SiPasti, an Indonesian pre-purchase research agent. Use the tools to verify the facts the user's question depends on and to search real Indonesian marketplace alternatives within budget, without inventing facts about the locked product.",
         messages: [{ role: "user", content: researchPrompt }],
         tools,
         stopWhen: stepCountIs(4),
@@ -1564,10 +1442,7 @@ async function runCoreAnalysis(
       const specQuery = isManualRawText && effectiveProfile.devices.length > 0
         ? effectiveProfile.devices.join(" ")
         : initialScrape.preview.title;
-      const specLookup = await searchSpecs(
-        { query: specQuery, category: initialScrape.category },
-        config,
-      );
+      const specLookup = await searchSpecs({ query: specQuery }, config);
       captured.specs.push({
         query: specLookup.query,
         specs: specLookup.specs,
@@ -1577,12 +1452,15 @@ async function runCoreAnalysis(
 
     // Backfill alternatives strictly within budget if not yet searched
     if (captured.alternatives.length === 0) {
+      const compared = otherProducts[0];
       captured.alternatives = await searchAlternatives(
         {
-          query: initialScrape.preview.title,
+          query:
+            understanding && compared
+              ? `${compared.is_guess ? compared.mentioned : compared.likely_name} ${understanding.product_kind}`
+              : initialScrape.preview.title,
           maxPriceIdr: effectiveProfile.budget_idr,
           marketplace: initialScrape.preview.marketplace,
-          category: initialScrape.category,
           excludeProduct: initialScrape.preview,
         },
         config,
@@ -1602,16 +1480,23 @@ async function runCoreAnalysis(
     const synthesisPrompt = [
       "Susun verdict kecocokan pembelian dalam bahasa Indonesia yang jujur, ringkas, dan berbasis fakta.",
       "ATURAN KETAT:",
-      "1. DILARANG mengarang atau mengklaim spesifikasi yang TIDAK tertulis di LOCKED PRODUCT DESCRIPTION (contoh: jangan sebut '15W 3 port', 'tanpa kabel', garansi, atau merek lain jika tidak tertulis di data produk!). Jika info tertentu tidak tercantum, katakan terus terang belum tercantum.",
+      "1. DILARANG mengarang spesifikasi. Klaim tentang LOCKED PRODUCT harus tertulis di LOCKED PRODUCT DESCRIPTION atau di REFERENCE SPECS yang jelas membahas produk yang sama persis. Jika info tertentu tidak tercantum, katakan terus terang belum tercantum.",
       `2. reviews_checked = ${String(initialScrape.reviews_checked)}. ${initialScrape.reviews_checked ? "" : "Ulasan pembeli TIDAK tersedia dan TIDAK dibaca — DILARANG mengklaim telah membaca ulasan/review pembeli."}`,
       "3. Untuk `alternatives`, HANYA boleh memilih URL yang persis ada di daftar VERIFIED ALTERNATIVES di bawah (dengan reason bahasa Indonesia yang singkat). Jika VERIFIED ALTERNATIVES kosong `[]` atau verdict 'green', kembalikan `alternatives: []`.",
       "4. DILARANG mengembalikan teks placeholder seperti 'Memuat...' atau field kosong.",
-      "5. Format wajib: `verdict` ('green'|'yellow'|'red'), `headline` (1 kalimat ringkas), `summary` (2-3 kalimat), `reasons` (WAJIB 2-4 poin array string), `evidence` (WAJIB 2-4 fakta array string dari data produk/referensi), `alternatives` (hanya URL dari VERIFIED ALTERNATIVES atau []).",
+      "5. Format wajib: `verdict` ('green'|'yellow'|'red'), `headline` (1 kalimat, maksimal 15 kata, langsung menjawab USER QUESTION), `summary` (2-3 kalimat pendek), `reasons` (WAJIB 2-4 poin array string), `evidence` (WAJIB 2-4 fakta array string dari data produk/referensi), `alternatives` (hanya URL dari VERIFIED ALTERNATIVES atau []).",
+      "6. Pakai bahasa Indonesia santai dengan 'aku' dan 'kamu', bukan 'saya' dan 'Anda'. Jangan menyebut nama internal seperti LOCKED PRODUCT atau REFERENCE SPECS.",
+      comparisonText
+        ? `7. User membandingkan LOCKED PRODUCT dengan: ${comparisonText}. Bandingkan keduanya memakai REFERENCE SPECS dan sebut pilihanmu di headline. Verdict: 'green' atau 'red' (LOCKED PRODUCT atau pembandingnya jelas lebih pas) hanya kalau referensinya mendukung untuk kebutuhan yang disebut user; selain itu 'yellow' (setara, tergantung kebutuhan, atau datanya kurang). Headline harus searah dengan verdict: kalau 'yellow', sebut siapa cocok untuk kebutuhan apa, bukan satu pemenang mutlak. Kalau data salah satu tidak ditemukan, katakan.`
+        : "",
+      otherProducts.some((p) => p.is_guess)
+        ? "8. Nama pembanding yang bertanda DUGAAN belum pasti dan dugaan awalnya bisa salah. Pilih satu produk yang benar-benar muncul di REFERENCE SPECS, sejenis, dan ejaannya (termasuk nomor serinya) paling dekat dengan tulisan user; jangan bahas kandidat lain. Buka `summary` dengan menyebut tulisan asli user dan produk yang kamu kira dimaksud, misalnya: 'Aku anggap \"<tulisan user>\" itu <produk>, koreksi ya kalau salah.'"
+        : "",
       "",
       `LOCKED PRODUCT: ${JSON.stringify(initialScrape.preview)}`,
       `LOCKED PRODUCT DESCRIPTION: ${initialScrape.description.slice(0, 1500)}`,
       `LOCKED PRODUCT SPECS: ${JSON.stringify(initialScrape.specs)}`,
-      `REFERENCE SPECS (perangkat pengguna / referensi web terpisah): ${JSON.stringify(captured.specs)}`,
+      `REFERENCE SPECS (referensi web terpisah, lihat query-nya untuk tahu produk mana): ${JSON.stringify(captured.specs)}`,
       `VERIFIED ALTERNATIVES (sudah difilter PDP marketplace ID + harga + budget): ${JSON.stringify(verifiedAlternatives)}`,
       `USER PROFILE: ${JSON.stringify(effectiveProfile)}`,
       `USER QUESTION: ${effectiveRequest.question ?? "(tidak ada)"}`,
@@ -1629,6 +1514,7 @@ async function runCoreAnalysis(
         system:
           "You are SiPasti, an honest Indonesian pre-purchase compatibility assistant. Never fabricate specs not in the locked product text, never claim reviews were read when reviews_checked is false, and only pick alternatives from VERIFIED ALTERNATIVES.",
         messages: [{ role: "user", content: synthesisPrompt }],
+        temperature: SYNTHESIS_TEMPERATURE,
         output: Output.object({ schema: VerdictSynthesisSchema }),
       });
       synthesized = structured.output as unknown as Record<string, unknown>;
@@ -1646,6 +1532,7 @@ async function runCoreAnalysis(
             content: `${synthesisPrompt}\n\nReturn ONLY a valid JSON object: {"verdict":"green"|"yellow"|"red","headline":"string","summary":"string","reasons":["string"],"evidence":["string"],"alternatives":[{"url":"string","reason":"string"}]}`,
           },
         ],
+        temperature: SYNTHESIS_TEMPERATURE,
       });
       const extracted = extractJsonObject(plainResult.text);
       if (typeof extracted !== "object" || extracted === null) {
@@ -1686,21 +1573,13 @@ async function runCoreAnalysis(
     }
     await onProgress?.({
       step: "fallback",
-      message: "Mode live gagal, beralih ke analisis cadangan (mock)...",
+      message: "Analisis terputus, menyiapkan hasil sementara...",
     });
-    const mockRes = await runMockCompatibilityAnalysis(
-      effectiveRequest,
-      initialScrape,
-      effectiveProfile,
-      visionContext,
-      config,
-      onProgress,
-    );
     return {
-      response: mockRes.response,
+      response: buildUnfinishedVerdict(initialScrape),
       scraped: initialScrape,
       profile: effectiveProfile,
-      specLookups: mockRes.specLookups,
+      specLookups: captured.specs,
       visionSummary: visionContext?.summary ?? null,
       resolvedUrl,
     };
@@ -1758,7 +1637,6 @@ async function runFollowUpOnSession(
         query: locked.title,
         maxPriceIdr: maxPrice,
         marketplace: locked.marketplace,
-        category: session.product_specs.category,
         excludeProduct: locked,
       },
       config,
@@ -1796,9 +1674,9 @@ async function runFollowUpOnSession(
     .join("\n");
 
   const prompt = [
-    "Jawab pertanyaan lanjutan user dalam bahasa Indonesia yang natural, singkat (2-4 kalimat), jelas, dan HANYA membahas LOCKED PRODUCT berikut.",
+    "Jawab pertanyaan lanjutan user dalam bahasa Indonesia yang natural, singkat (2-4 kalimat), dan jelas tentang LOCKED PRODUCT berikut.",
     "ATURAN KETAT:",
-    "1. JANGAN membahas atau mengganti ke produk/merek lain sebagai produk utama — produk yang sedang dibahas TETAP LOCKED PRODUCT di bawah.",
+    "1. JANGAN mengganti ke produk/merek lain sebagai produk utama — produk yang sedang dibahas TETAP LOCKED PRODUCT di bawah. Produk pembanding yang sudah disebut user di RECENT CHAT boleh dibahas, hanya dengan fakta dari STORED VERDICT atau STORED RESEARCH NOTES.",
     "2. Jika informasi yang ditanyakan (misalnya garansi, isi kabel dalam paket, fitur tertentu) TIDAK tertulis di LOCKED PRODUCT DESCRIPTION atau STORED CONTEXT, katakan TERUS TERANG bahwa informasi tersebut tidak tercantum di data produk dan sarankan menanyakan langsung ke penjual. DILARANG mengarang!",
     `3. reviews_checked = ${String(session.research_notes.reviews_checked)}. ${session.research_notes.reviews_checked ? "" : "Jangan pernah mengklaim telah membaca ulasan pembeli."}`,
     askedForAlternatives
@@ -1825,7 +1703,7 @@ async function runFollowUpOnSession(
   const res = await generateText({
     model,
     system:
-      "You are SiPasti, a grounded Indonesian shopping assistant answering a follow-up question strictly about the locked product in this chat session. Never hallucinate missing specs or switch products.",
+      "You are SiPasti, a grounded Indonesian shopping assistant answering a follow-up question about the locked product in this chat session. Never hallucinate missing specs or switch the locked product.",
     messages: [{ role: "user", content: prompt }],
   });
 
@@ -1925,7 +1803,7 @@ export async function runCompatibilityAgent(
 
       // Subcase A1: Answering a clarification on this session
       if (existing.status === "needs_clarification") {
-        const wasUnresolvedProduct = existing.missing_fields.includes("product_name_or_screenshot");
+        const wasUnresolvedProduct = existing.missing_fields.includes(PRODUCT_NAME_FIELD);
 
         const updatedConversation: ConversationMessage[] = [
           ...existing.messages,
@@ -1938,9 +1816,8 @@ export async function runCompatibilityAgent(
           ? request.raw_text?.trim() || request.question?.trim() || existing.raw_text
           : existing.raw_text ?? request.raw_text ?? null;
 
-        const nextQuestion = wasUnresolvedProduct
-          ? existing.messages.find((m) => m.role === "user")?.content ?? request.question ?? null
-          : existing.messages.find((m) => m.role === "user")?.content ?? request.question ?? null;
+        const nextQuestion =
+          existing.messages.find((m) => m.role === "user")?.content ?? request.question ?? null;
 
         const mergedRequest: AnalyzeRequest = {
           url: existing.product_url,
@@ -1951,7 +1828,15 @@ export async function runCompatibilityAgent(
           conversation: updatedConversation,
         };
 
-        const bundle = await runCoreAnalysis(mergedRequest, config, existing.profile, onProgress);
+        // Asked at most once per product: only a reply that first told us what the product is
+        // may still get a question about the user.
+        const bundle = await runCoreAnalysis(
+          mergedRequest,
+          config,
+          existing.profile,
+          onProgress,
+          wasUnresolvedProduct,
+        );
         const assistantContent =
           bundle.response.status === "needs_clarification"
             ? (bundle.response.clarification_question ?? bundle.response.summary)
@@ -1966,7 +1851,6 @@ export async function runCompatibilityAgent(
             ? {
                 description: bundle.scraped.description,
                 specs: bundle.scraped.specs,
-                category: bundle.scraped.category,
                 scrape_mode: bundle.scraped.scrape_mode,
                 unresolved_product: bundle.scraped.unresolved_product,
               }
@@ -2078,17 +1962,12 @@ async function startNewSession(
         ? {
             description: bundle.scraped.description,
             specs: bundle.scraped.specs,
-            category: bundle.scraped.category,
             scrape_mode: bundle.scraped.scrape_mode,
             unresolved_product: bundle.scraped.unresolved_product,
           }
         : {
             description: request.raw_text?.trim() || bundle.response.product.title,
             specs: {},
-            category: detectCategory(
-              `${bundle.resolvedUrl ?? ""} ${request.raw_text ?? ""}`,
-              bundle.response.product.marketplace,
-            ),
             scrape_mode: config.tavilyConfigured ? "live" : "mock",
           },
       research_notes: {

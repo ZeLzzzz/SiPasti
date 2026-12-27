@@ -23,7 +23,6 @@ export interface StoredVerdict {
 export interface StoredProductSpecs {
   description: string;
   specs: Record<string, string>;
-  category: string;
   scrape_mode: "live" | "mock";
   unresolved_product?: boolean;
 }

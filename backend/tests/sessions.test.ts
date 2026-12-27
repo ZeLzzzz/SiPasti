@@ -1,6 +1,6 @@
 import "dotenv/config";
 import pg from "pg";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import {
@@ -9,6 +9,7 @@ import {
   type SessionStore,
 } from "../src/db/sessionStore.js";
 import { AnalyzeResponseSchema } from "../src/schemas.js";
+import { STUB_LLM_ENV, stubLlm, understandingJson } from "./stubLlm.js";
 
 function deriveTestDatabaseUrl(): string | null {
   const baseUrl = process.env.DATABASE_URL?.trim();
@@ -24,7 +25,7 @@ function deriveTestDatabaseUrl(): string | null {
 
 const TEST_DB_URL = deriveTestDatabaseUrl();
 
-function makeMockConfig() {
+function makeMockConfig(envOverrides: Record<string, string> = {}) {
   return loadConfig({
     PORT: "8000",
     DATABASE_URL: TEST_DB_URL ?? "",
@@ -40,6 +41,7 @@ function makeMockConfig() {
     OPENROUTER_API_KEY: "",
     ARNICT_API_KEY: "",
     SIPASTI_ALLOW_MOCK_FALLBACK: "true",
+    ...envOverrides,
   });
 }
 
@@ -58,13 +60,27 @@ describe.skipIf(!TEST_DB_URL)("PostgreSQL Session Persistence (sipasti_test)", (
     await adminPool.query("TRUNCATE TABLE session_messages, analysis_sessions RESTART IDENTITY CASCADE");
   });
 
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   afterAll(async () => {
     await store.close();
     await adminPool.end();
   });
 
   it("persists clarification -> answer -> follow-ups with locked product and survives store restart", async () => {
-    const config = makeMockConfig();
+    const config = makeMockConfig(STUB_LLM_ENV);
+    const llm = stubLlm({
+      understanding: understandingJson({
+        budget_idr: 350000,
+        clarification: {
+          question: "Laptop sama HP kamu tipe apa? Biar aku bisa cek dayanya cukup atau nggak.",
+          missing_fields: ["laptop_model", "phone_model"],
+        },
+      }),
+      followUp: "Garansinya tidak tercantum di data produk, coba tanya ke penjual ya.",
+    });
     const app1 = createApp({ config, sessionStore: store });
 
     // /health confirms PostgreSQL ok
@@ -89,6 +105,7 @@ describe.skipIf(!TEST_DB_URL)("PostgreSQL Session Persistence (sipasti_test)", (
     expect(turn1Res.status).toBe(200);
     const turn1 = AnalyzeResponseSchema.parse(await turn1Res.json());
     expect(turn1.status).toBe("needs_clarification");
+    expect(turn1.missing_fields).toEqual(["laptop_model", "phone_model"]);
     expect(turn1.session_id).toMatch(/^ses_[A-Za-z0-9_-]{20,}$/);
 
     const sessionId = turn1.session_id!;
@@ -105,8 +122,10 @@ describe.skipIf(!TEST_DB_URL)("PostgreSQL Session Persistence (sipasti_test)", (
     expect(turn2Res.status).toBe(200);
     const turn2 = AnalyzeResponseSchema.parse(await turn2Res.json());
     expect(turn2.session_id).toBe(sessionId);
+    // The stub asks again, but the user already answered once: no clarification loop.
     expect(turn2.status).toBe("complete");
     expect(turn2.is_follow_up).toBe(false);
+    expect(llm.calls.understanding).toBe(2);
     expect(turn2.product.title).toBe("Charger GaN 65W 3 Port Fast Charging, Putih");
     expect(turn2.product.price_idr).toBe(189000);
     expect(turn2.product.image_url).toBeNull();
@@ -159,9 +178,53 @@ describe.skipIf(!TEST_DB_URL)("PostgreSQL Session Persistence (sipasti_test)", (
         expect(alt.price_idr).not.toBeNull();
         expect(alt.price_idr!).toBeLessThan(189000);
       }
+      // Follow-ups after a result do not run the understanding call again.
+      expect(llm.calls.understanding).toBe(2);
     } finally {
       await restartedStore.close();
     }
+  });
+
+  it("asks for the title on a blocked page, then may ask about the user once, then completes", async () => {
+    const config = makeMockConfig(STUB_LLM_ENV);
+    const app = createApp({ config, sessionStore: store });
+    stubLlm({
+      understanding: understandingJson({
+        clarification: {
+          question: "Tinggi dan berat badan kamu berapa? Biar ukurannya pas.",
+          missing_fields: ["tinggi_badan", "product_name_or_screenshot"],
+        },
+      }),
+    });
+    const send = async (body: Record<string, unknown>) => {
+      const res = await app.request("/api/v1/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      expect(res.status).toBe(200);
+      return AnalyzeResponseSchema.parse(await res.json());
+    };
+
+    const blocked = await send({
+      url: "https://shopee.co.id/product/171064051/25935268986",
+      question: "cocok gak buat gue?",
+    });
+    expect(blocked.missing_fields).toEqual(["product_name_or_screenshot"]);
+
+    const titled = await send({
+      session_id: blocked.session_id,
+      question: "Celana Baggy Pria Rp149.000",
+    });
+    expect(titled.status).toBe("needs_clarification");
+    expect(titled.missing_fields).toEqual(["tinggi_badan"]);
+    expect(titled.product.title).toBe("Celana Baggy Pria");
+
+    const done = await send({ session_id: blocked.session_id, question: "166 cm 44 kg" });
+    expect(done.status).toBe("complete");
+    expect(done.product.title).toBe("Celana Baggy Pria");
+    // The product's own price must not be stored as the user's budget.
+    expect((await store.getSession(blocked.session_id!))!.profile.budget_idr).toBeNull();
   });
 
   it("handles two simultaneous requests on the same session without losing any messages", async () => {

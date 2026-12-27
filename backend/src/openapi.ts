@@ -187,11 +187,15 @@ export function buildOpenApiSpec() {
             clarification_question: {
               type: "string",
               nullable: true,
+              description:
+                "Pertanyaan yang ditulis model khusus untuk produk ini saat `status: needs_clarification`. Hanya muncul jika jawabannya bisa mengubah hasil, dan tidak diulang setelah pengguna menjawab.",
               example: null,
             },
             missing_fields: {
               type: "array",
               items: { type: "string" },
+              description:
+                "Nama singkat (snake_case) informasi yang ditanyakan. Nilainya bebas dan berbeda per produk; jangan mengandalkan daftar tetap.",
               example: [],
             },
             verdict: {

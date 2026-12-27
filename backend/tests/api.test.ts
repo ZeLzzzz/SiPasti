@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  extractJsonObject,
   normalizeAndValidateAnalysis,
   normalizeDeviceSpecs,
   resolveLanguageModel,
   resolveVisionModel,
 } from "../src/agent/compatibilityAgent.js";
+import { extractJsonObject } from "../src/agent/modelOutput.js";
 import { createApp } from "../src/app.js";
 import { isLlmConfigured, loadConfig } from "../src/config.js";
 import { AnalyzeResponseSchema, IdentifyDeviceResponseSchema } from "../src/schemas.js";
@@ -497,7 +497,7 @@ describe("SiPasti Hono API", () => {
     ).toBe(true);
   });
 
-  it("multi-turn stateless flow and SSE clarification/result still work without session_id", async () => {
+  it("mock mode completes without asking and SSE progress/result works without session_id", async () => {
     const app = makeTestApp();
     const url = "https://www.tokopedia.com/ugreenofficialstore/ugreen-nexode-65w-gan-charger-3-port";
 
@@ -511,7 +511,8 @@ describe("SiPasti Hono API", () => {
     });
     expect(turn1Res.status).toBe(200);
     const turn1 = AnalyzeResponseSchema.parse(await turn1Res.json());
-    expect(turn1.status).toBe("needs_clarification");
+    expect(turn1.status).toBe("complete");
+    expect(turn1.analysis_mode).toBe("mock");
     expect(turn1.session_id).toBeNull();
 
     const streamRes = await app.request("/api/v1/analyze/stream", {
