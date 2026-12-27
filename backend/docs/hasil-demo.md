@@ -2,7 +2,7 @@
 
 Isi halaman ini jawaban asli SiPasti dari percobaan tanggal 27 Desember 2026, untuk tim dan persiapan demo hackathon. Tanda `…` berarti dipotong. Cara memakai API-nya ada di [android.md](android.md).
 
-Semua jawaban dari versi backend yang ada di branch ini. Beberapa pesan pertama memakai ulang temuan yang sudah tersimpan, jadi lebih cepat; itu ditandai **(tersimpan)**.
+Semua jawaban dari versi backend tepat sebelum perbaikan teks Share dan foto barang; bagian yang dicoba di sini tidak berubah. Beberapa pesan pertama memakai ulang temuan yang sudah tersimpan, jadi lebih cepat; itu ditandai **(tersimpan)**.
 
 Screenshot-nya dari demo web. Demo web itu sendiri **tidak ada di branch ini**.
 
@@ -145,7 +145,7 @@ Link contoh yang cuma berisi angka, tanpa nama barang.
 
 - **Kecepatan.** Pesan yang perlu mencari bisa 15 sampai 20 detik: celana baggy, foto label, dan ganti barang. Pesan yang tidak perlu mencari cuma 1 sampai 4 detik.
 - **Penilaian harga bisa beda antar percobaan**, karena sumber harganya sendiri bertentangan. Di versi sebelum ini, Poco yang sama pernah dibilang kemahalan; di versi ini dibilang masih wajar. Jangan jadikan "murah atau mahal" sebagai inti demo.
-- **Foto barang sering kosong.** Link foto dari Tokopedia punya masa berlaku, dan kadang sudah mati saat diterima.
+- **Foto barang kadang kosong.** Kalau halaman tokonya tidak terbaca atau link fotonya sudah mati, tidak ada foto yang ditampilkan. Di percobaan ini banyak yang kosong karena link-nya kedaluwarsa; itu sudah diperbaiki sesudahnya.
 - **Ulasan pembeli tidak dibaca sama sekali.** Jangan bilang SiPasti merangkum ulasan.
 - **Shopee sering memblokir**, jadi user harus menempel judul. Untuk demo, link Tokopedia lebih aman.
 - **Kalimatnya beda tiap kali.** Kesimpulannya biasanya sama, kata-katanya tidak. Sesekali ada kalimat yang kurang tepat, seperti di kasus earphone.

@@ -554,7 +554,7 @@ Pertanyaan lanjutan. Contoh ini dari obrolan charger lain, setelah user mengirim
 | `summary` | Penjelasan pendek. Pada jawaban lanjutan isinya sama dengan `answer` | Tidak | Isi hasil |
 | `reasons`, `evidence` | Alasan dan sumbernya | **Ya, `[]`** | Daftar; sembunyikan judulnya kalau kosong |
 | `product` | Barang yang dicek. Tetap sama selama sesinya sama | Tidak | Kartu barang |
-| `product.price_idr` | Harga dalam rupiah | **Ya, `null`** | Sembunyikan kalau kosong, jangan tulis Rp0 |
+| `product.price_idr` | Harga di halaman toko. Kalau halamannya tidak terbaca: harga dari teks user | **Ya, `null`** | Sembunyikan kalau kosong, jangan tulis Rp0. Harga di HP user bisa beda karena diskon akun |
 | `product.rating`, `review_count` | Rating di halaman toko | **Ya, `null`** | Boleh dilewati |
 | `product.url`, `image_url` | Link dan foto | **Ya, `null`** | Siapkan gambar pengganti |
 | `alternatives` | Barang lain yang disarankan, paling banyak 3 | **Ya, `[]`, dan itu sering** | Kartu, dengan tombol ke `url` |
@@ -564,7 +564,7 @@ Pertanyaan lanjutan. Contoh ini dari obrolan charger lain, setelah user mengirim
 
 - **`reviews_checked: false` berarti ulasan pembeli belum dibaca.** Aplikasi tidak boleh menulis "berdasarkan ulasan" atau sejenisnya. Tulis saja "Ulasan pembeli belum dicek". Saat ini nilainya selalu `false`.
 - Pada `needs_clarification`, `verdict` tetap terisi `yellow`. Itu bukan hasil cek, jadi jangan ditampilkan.
-- `image_url` dari Tokopedia punya masa berlaku. Umurnya sekitar satu sampai dua jam, dan kadang sudah mati (403) saat diterima. Jangan andalkan link itu untuk Riwayat, dan selalu siapkan gambar pengganti. Kalau mau menampilkan foto, library Coil bisa dipakai.
+- `image_url` tidak pernah dikirim kalau sudah kedaluwarsa: isinya link yang masih hidup, atau `null`. Biasanya link itu tahan lama, tapi ada yang cuma berlaku sekitar satu jam. Jadi untuk Riwayat tetap siapkan gambar pengganti. Kalau mau menampilkan foto, library Coil bisa dipakai.
 - `title`, `answer`, dan teks lain adalah teks biasa, bukan Markdown atau HTML.
 
 ## 4. Kalau gagal
@@ -1027,7 +1027,19 @@ Supaya SiPasti muncul di daftar Share, ubah `<activity>` di `AndroidManifest.xml
 </activity>
 ```
 
-Teks Share biasanya berisi nama barang, kadang harga, dan link. Kirim **seluruh teksnya sebagai `raw_text`** dan **link-nya sebagai `url`**. Nama barang di teks itu penting, karena halaman Shopee sering tidak bisa dibaca server.
+Contoh teks Share asli dari aplikasi Tokopedia:
+
+```text
+🤩 Ada diskon 40% jadi Rp565.000, nih. Cek di Tokopedia sebelum diskonnya kehabisan! https://tk.tokopedia.com/ZStLt9VgT/
+```
+
+Isinya cuma harga dan link, tanpa nama barang. Tidak apa-apa: kirim **seluruh teksnya sebagai `raw_text`**, apa adanya. Server yang mengurus sisanya:
+
+- Link di dalam teks ditemukan sendiri. Mengirimnya juga sebagai `url` boleh, seperti di kode bawah, tapi tidak wajib.
+- Nama barang diambil dari halaman toko, lalu dari link-nya. Kalimat promo tidak akan dikira nama barang. Kalau namanya tidak ketemu di mana pun, SiPasti menanyakannya, bukan menebak.
+- Harga di teks dianggap harga yang dilihat user, karena bisa termasuk diskon khusus akunnya. Kalau beda dengan harga di halaman toko, SiPasti diminta menyebut keduanya.
+
+Kami belum punya contoh teks Share asli dari Shopee.
 
 `data/FirstMessage.kt`
 
@@ -1121,11 +1133,9 @@ class MainActivity : ComponentActivity() {
 
 Contoh ini langsung mengecek tanpa pertanyaan, jadi SiPasti menilai barangnya secara umum. Lebih bagus lagi kalau aplikasinya menampilkan teks Share dulu dan menanyakan "Mau dicek soal apa?", lalu mengisi `question`.
 
-**Hati-hati kalau teks Share tidak memuat nama barang**, misalnya cuma "Cek produk ini di Shopee! https://…". Waktu kami coba, server menganggap kalimat itu sebagai nama barang lalu menebak barangnya, dan tebakannya jadi air fryer. Untuk teks seperti itu kosongkan `raw_text` dan kirim `url` saja, supaya SiPasti menanyakan judulnya. Paling aman: tampilkan teksnya ke user sebelum dikirim.
-
 ### Shopee sering minta judul atau screenshot
 
-Kalau link-nya cuma berisi angka dan halamannya diblokir, jawabannya `needs_clarification` dengan `missing_fields` berisi `product_name_or_screenshot`:
+Kalau link-nya cuma berisi angka, halamannya diblokir, dan teksnya tidak menyebut nama barang, jawabannya `needs_clarification` dengan `missing_fields` berisi `product_name_or_screenshot`:
 
 ```json
 {
@@ -1143,19 +1153,19 @@ Yang harus dikirim sesudahnya:
 
 | User memberi | Kirim | Catatan |
 |---|---|---|
-| Judul barang (paling bagus) | `session_id` + `question` berisi **judulnya saja**, boleh dengan harga | Barangnya langsung dikenali |
-| Screenshot | `session_id` + `image_base64`, **tanpa `question`** | Isinya dibaca, tapi `product.title` tetap "Produk Shopee (Judul tidak terbaca dari URL)" |
-| Judul dan screenshot | Ketiganya, `question` berisi judulnya | Paling lengkap |
+| Judul barang (paling bagus) | `session_id` + `question` berisi judulnya, boleh dengan harga | Barangnya langsung dikenali |
+| Screenshot | `session_id` + `image_base64`, `question` boleh diisi | Judul yang terbaca di gambar jadi nama barangnya |
+| Judul dan screenshot | Ketiganya | Paling lengkap |
 
-Pada langkah ini apa pun yang ada di `question` dipakai sebagai nama barang. Kalau kamu mengirim "Ini screenshot-nya", nama barangnya jadi "Ini screenshot-nya". Di kode atas, `needsProductName` dipakai untuk mengganti petunjuk di kolom chat jadi "Tempel judul barangnya".
+Balasan seperti "ini screenshot-nya" tidak akan dikira nama barang. Kalau balasannya tetap tidak memuat nama, SiPasti bertanya lagi dengan `missing_fields` yang sama. Di kode atas, `needsProductName` dipakai untuk mengganti petunjuk di kolom chat jadi "Tempel judul barangnya".
 
-Setelah judulnya masuk, SiPasti masih bisa bertanya satu kali lagi soal barang milik user, jadi siap-siap menerima `needs_clarification` dua kali.
+Setelah judulnya masuk, SiPasti masih bisa bertanya satu kali lagi soal barang milik user, jadi siap-siap menerima `needs_clarification` lebih dari sekali.
 
 ## 8. Foto
 
 Foto dikirim di `image_base64`, boleh di pesan pertama atau lanjutan. Contohnya foto label laptop atau screenshot halaman toko.
 
-- Foto tanpa `url` dan `raw_text` dianggap **barang yang mau dicek**. Kalau ada `url` atau `raw_text`, foto dianggap **barang milik user**, misalnya laptopnya.
+- Foto tanpa `url` dan `raw_text` dianggap **barang yang mau dicek**. Kalau ada `url` atau `raw_text`, foto dianggap **barang milik user**, misalnya laptopnya, kecuali fotonya jelas halaman toko atau kemasan barang.
 - Base64 polos sudah cukup. Awalan `data:image/jpeg;base64,` juga diterima. JPEG, PNG, dan WebP dikenali.
 - **`/analyze` tidak punya batas ukuran sendiri**, jadi server tidak akan menolak foto besar dengan pesan yang jelas. Yang terjadi: unggahnya lama, lalu bisa gagal. Perkecil di HP: sisi terpanjang 1280 px, JPEG 80, biasanya jadi beberapa ratus KB.
 - Endpoint terpisah `/api/v1/identify-device` (multipart, field `file`) menolak file di atas 10 MB dengan 413. Aplikasi tidak perlu memakainya; `image_base64` sudah cukup untuk obrolan.
