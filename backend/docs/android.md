@@ -2,9 +2,11 @@
 
 Panduan ini untuk project Android di branch `main` (package `com.satriabajaringan.sipasti`, minSdk 26, Kotlin 2.0.21, Jetpack Compose). Kamu cukup paham dasar Kotlin dan Compose.
 
-Mau lihat dulu jawabannya seperti apa? Buka [hasil-demo.md](hasil-demo.md).
+> **API-nya berubah total.** `/api/v1/analyze` dan `/api/v1/analyze/stream` sudah tidak ada (404). Gantinya `/api/v1/chat` dan `/api/v1/chat/stream`. Tidak ada lagi `verdict`, `headline`, `needs_clarification`, atau `profile`: setiap jawaban adalah satu teks bebas, kadang dengan kartu barang. Kalau kamu sudah memakai versi lama, lihat [bagian 11](#11-pindah-dari-versi-lama).
 
-**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alur obrolan](#2-alur-obrolan) · [3. Field jawaban](#3-field-jawaban) · [4. Kalau gagal](#4-kalau-gagal) · [5. Repository dan ViewModel](#5-repository-dan-viewmodel) · [6. Teks "sedang apa"](#6-teks-sedang-apa-stream) · [7. Terima Share](#7-terima-share-dari-shopee-dan-tokopedia) · [8. Foto](#8-foto) · [9. Riwayat](#9-riwayat) · [10. Kesalahan yang sering terjadi](#10-kesalahan-yang-sering-terjadi)
+Mau lihat dulu jawabannya seperti apa? Buka [hasil-demo.md](hasil-demo.md), atau coba [demonya](https://sipasti-api.zelzz.dev/demo/).
+
+**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alurnya](#2-alurnya) · [3. Isi jawaban](#3-isi-jawaban) · [4. Jawaban yang mengalir](#4-jawaban-yang-mengalir-stream) · [5. Kartu barang](#5-kartu-barang-dari-share) · [6. Yang diingat soal user](#6-yang-diingat-soal-user) · [7. ViewModel dan layar](#7-viewmodel-dan-layar) · [8. Foto dan bubble](#8-foto-dan-bubble) · [9. Riwayat](#9-riwayat) · [10. Kalau gagal, dan batasnya](#10-kalau-gagal-dan-batasnya) · [11. Pindah dari versi lama](#11-pindah-dari-versi-lama)
 
 ## 1. Jawaban pertama
 
@@ -121,116 +123,79 @@ val SiPastiJson = Json {
     explicitNulls = false
 }
 
+/** Minimal satu dari message, links, atau imageBase64. Tanpa sessionId, chat baru dimulai. */
 @Serializable
-data class AnalyzeRequest(
+data class ChatRequest(
     @SerialName("session_id") val sessionId: String? = null,
-    val url: String? = null,
-    @SerialName("raw_text") val rawText: String? = null,
-    /** Barang kedua untuk dibandingkan. Hanya di pesan pertama. */
-    @SerialName("compare_with") val compareWith: ProductLink? = null,
-    val question: String? = null,
-    val profile: UserProfile? = null,
+    val message: String = "",
+    /** Barang yang dilampirkan sebagai kartu, paling banyak 3. */
+    val links: List<ChatLink> = emptyList(),
     @SerialName("image_base64") val imageBase64: String? = null,
+    /** Semua catatan soal user yang tersimpan di HP. Kirim di setiap pesan, juga saat kosong. */
+    @SerialName("about_user") val aboutUser: List<String>? = null,
 )
 
-/** Satu barang: link-nya, seluruh teks Share-nya, atau keduanya. Ini juga isi permintaan /preview. */
 @Serializable
-data class ProductLink(
-    val url: String? = null,
-    @SerialName("raw_text") val rawText: String? = null,
+data class ChatLink(
+    val url: String,
+    /** Teks yang ikut dibagikan toko, atau nama barang yang diketik user. */
+    val text: String? = null,
 )
 
-/** Jawaban /preview: isi kartu barang. */
 @Serializable
-data class ProductPreview(
+data class ChatResponse(
+    /** null kalau chat-nya tidak tersimpan: jawabannya bisa dibaca, tapi tidak bisa dilanjutkan. */
+    @SerialName("session_id") val sessionId: String? = null,
+    /** Markdown ringan. */
+    val answer: String,
+    val cards: List<ProductCard> = emptyList(),
+    val sources: List<Source> = emptyList(),
+    val suggestions: List<String> = emptyList(),
+    @SerialName("about_user") val aboutUser: List<String> = emptyList(),
+)
+
+/** Barang di jawaban, atau hasil /preview. Isinya dari halaman toko, bukan tulisan AI. */
+@Serializable
+data class ProductCard(
+    /** Hanya null di /preview, saat namanya tidak ketemu. */
     val title: String? = null,
-    @SerialName("name_found") val nameFound: Boolean,
-    /** "read", "unreadable", "gone", atau "no_link". */
-    @SerialName("page_status") val pageStatus: String,
-    @SerialName("image_url") val imageUrl: String? = null,
     @SerialName("price_idr") val priceIdr: Long? = null,
+    /** Terisi kalau harganya tergantung varian. */
     @SerialName("price_min_idr") val priceMinIdr: Long? = null,
     @SerialName("price_max_idr") val priceMaxIdr: Long? = null,
+    /** Varian yang harganya ada di priceIdr. */
     val variant: String? = null,
+    val marketplace: String? = null,
     val shop: String? = null,
-    val marketplace: String,
-    val url: String? = null,
-)
-
-@Serializable
-data class UserProfile(
-    @SerialName("height_cm") val heightCm: Double? = null,
-    @SerialName("weight_kg") val weightKg: Double? = null,
-    @SerialName("budget_idr") val budgetIdr: Long? = null,
-    val devices: List<String> = emptyList(),
-    val notes: String? = null,
-)
-
-@Serializable
-enum class Status {
-    @SerialName("complete") COMPLETE,
-    @SerialName("needs_clarification") NEEDS_CLARIFICATION,
-}
-
-@Serializable
-enum class Verdict {
-    @SerialName("green") GREEN,
-    @SerialName("yellow") YELLOW,
-    @SerialName("red") RED,
-}
-
-@Serializable
-data class AnalyzeResponse(
-    @SerialName("session_id") val sessionId: String? = null,
-    val status: Status = Status.COMPLETE,
-    @SerialName("is_follow_up") val isFollowUp: Boolean = false,
-    val answer: String? = null,
-    @SerialName("clarification_question") val clarificationQuestion: String? = null,
-    @SerialName("missing_fields") val missingFields: List<String> = emptyList(),
-    val verdict: Verdict,
-    @SerialName("verdict_label") val verdictLabel: String? = null,
-    @SerialName("verdict_changed") val verdictChanged: Boolean = false,
-    val headline: String,
-    val summary: String,
-    val reasons: List<String> = emptyList(),
-    val evidence: List<String> = emptyList(),
-    val product: Product,
-    @SerialName("compared_product") val comparedProduct: Product? = null,
-    val alternatives: List<Alternative> = emptyList(),
-    val suggestions: List<String> = emptyList(),
-    @SerialName("reviews_checked") val reviewsChecked: Boolean = false,
-    @SerialName("analysis_mode") val analysisMode: String,
-)
-
-@Serializable
-data class Product(
-    val title: String,
-    @SerialName("price_idr") val priceIdr: Long? = null,
-    val marketplace: String,
     val rating: Double? = null,
-    @SerialName("review_count") val reviewCount: Int? = null,
+    /** Jumlah yang memberi bintang, bukan jumlah ulasan tertulis. */
     @SerialName("rating_count") val ratingCount: Int? = null,
-    val variant: String? = null,
-    val shop: String? = null,
     val url: String? = null,
     @SerialName("image_url") val imageUrl: String? = null,
+    /** Hanya dari /preview. */
+    @SerialName("name_found") val nameFound: Boolean = true,
+    /** Hanya dari /preview: "read", "unreadable", "gone", atau "no_link". */
+    @SerialName("page_status") val pageStatus: String = "read",
 )
 
 @Serializable
-data class Alternative(
-    val title: String,
-    @SerialName("price_idr") val priceIdr: Long? = null,
-    val reason: String,
+data class Source(val title: String, val url: String)
+
+@Serializable
+data class PreviewRequest(
     val url: String? = null,
-    val marketplace: String,
-    @SerialName("image_url") val imageUrl: String? = null,
+    @SerialName("raw_text") val rawText: String? = null,
 )
 
-/** Isi `data` pada event `progress`. */
+/** Isi event `step`. Nomor yang sama datang dua kali: "running", lalu "done". */
 @Serializable
-data class Progress(val step: String, val tool: String? = null, val message: String)
+data class Step(val id: Int, val status: String, val message: String)
 
-/** Isi `data` pada event `error`, dan bentuk error HTTP. Server memakai `error` atau `detail`. */
+/** Isi event `text`. */
+@Serializable
+data class TextPiece(val delta: String)
+
+/** Isi event `error`, dan bentuk error HTTP. */
 @Serializable
 data class ErrorBody(
     val error: String? = null,
@@ -277,13 +242,14 @@ class SiPastiClient(internal val baseUrl: String, internal val apiKey: String) {
     internal val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS) // unggah foto di sinyal lemah
-        .readTimeout(120, TimeUnit.SECONDS) // analisis bisa 20 detik atau lebih; bawaan OkHttp cuma 10
+        .readTimeout(120, TimeUnit.SECONDS) // satu jawaban bisa sampai 75 detik; bawaan OkHttp cuma 10
         .build()
 
-    suspend fun analyze(request: AnalyzeRequest): AnalyzeResponse = send(post("/api/v1/analyze", request))
+    /** Satu jawaban sekaligus. Untuk layar chat, pakai chatStream(). */
+    suspend fun chat(request: ChatRequest): ChatResponse = send(post("/api/v1/chat", request))
 
     /** Nama, foto, dan harga untuk kartu barang. Biasanya sekitar satu detik. */
-    suspend fun preview(link: ProductLink): ProductPreview = send(post("/api/v1/preview", link))
+    suspend fun preview(request: PreviewRequest): ProductCard = send(post("/api/v1/preview", request))
 
     private suspend inline fun <reified T> send(request: Request): T = withContext(Dispatchers.IO) {
         try {
@@ -359,7 +325,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.satriabajaringan.sipasti.data.AnalyzeRequest
+import com.satriabajaringan.sipasti.data.ChatRequest
 import com.satriabajaringan.sipasti.data.SiPastiClient
 import com.satriabajaringan.sipasti.data.SiPastiException
 
@@ -369,13 +335,7 @@ fun SiPastiApp() {
     LaunchedEffect(Unit) {
         val client = SiPastiClient("https://sipasti-api.zelzz.dev", BuildConfig.SIPASTI_API_KEY)
         text = try {
-            val response = client.analyze(
-                AnalyzeRequest(
-                    rawText = "Charger GaN 65W 3 Port Rp189.000. 2x USB-C, 1x USB-A. PD 3.0",
-                    question = "Cocok gak buat laptopku?",
-                ),
-            )
-            response.clarificationQuestion ?: response.headline
+            client.chat(ChatRequest(message = "halo, kamu bisa bantu apa?")).answer
         } catch (e: SiPastiException) {
             "Gagal: ${e.message}"
         }
@@ -386,705 +346,192 @@ fun SiPastiApp() {
 }
 ```
 
-Kalau muncul pertanyaan soal merek laptopmu, sambungannya sudah benar. Itu bukan error: SiPasti memang bertanya dulu kalau ada hal penting yang belum diketahui.
+Kalau SiPasti menjawab sapaanmu, sambungannya sudah benar. `chat()` sengaja dibuat paling sederhana: kirim, tunggu, dapat satu jawaban. Yang dipakai di layar chat adalah versi mengalir di [bagian 4](#4-jawaban-yang-mengalir-stream).
 
-`analyze()` sengaja dibuat paling sederhana: kirim, tunggu, dapat satu jawaban. Versi yang memberi kabar selama menunggu ada di [bagian 6](#6-teks-sedang-apa-stream).
-
-## 2. Alur obrolan
+## 2. Alurnya
 
 ```mermaid
 flowchart TD
-    S["User menekan Share<br/>atau menempel link"] --> P["/preview:<br/>kartu barang di kolom chat"]
-    P --> Q["User mengetik pertanyaan"]
-    Q --> A["Pesan pertama<br/>url / raw_text / foto + question<br/>tanpa session_id"]
-    A --> B{status}
-    B -- needs_clarification --> C["Tampilkan clarification_question"]
-    C --> D["Kirim jawaban user:<br/>session_id + question"]
-    D --> B
-    B -- complete --> E["Tampilkan hasil cek"]
-    E --> F["Pertanyaan lanjutan:<br/>session_id + question"]
-    F --> G["Tampilkan answer"]
-    G --> F
+    S["User menekan Share di Tokopedia/Shopee<br/>atau menempel link"] --> P["/preview"]
+    P --> K["Kartu barang di atas kolom chat,<br/>sampai 3, tetap ada saat panel ditutup"]
+    K --> Q["User bertanya"]
+    Q --> C["/chat/stream<br/>message + links + about_user"]
+    C --> T["Langkah yang sedang dikerjakan,<br/>lalu jawabannya mengalir"]
+    T --> A["Jawaban + kartu + sumber + saran<br/>simpan session_id dan about_user"]
+    A --> L["Pertanyaan lanjutan:<br/>session_id + message + about_user"]
+    L --> C
 ```
 
 | Langkah | Yang dikirim | Yang diterima |
 |---|---|---|
-| Barang dibagikan | `/preview` dengan `raw_text` atau `url` | Nama, foto, harga, toko. Belum ada yang dianalisis |
-| Pesan pertama | `url`, `raw_text`, atau `image_base64` (minimal satu), plus `question` kalau ada | `session_id` dan `status` |
-| Menjawab pertanyaan SiPasti | `session_id` + `question` berisi jawaban user | `status` lagi: biasanya `complete` |
-| Pertanyaan lanjutan | `session_id` + `question` | `is_follow_up: true` dan `answer` |
+| Barang dibagikan | `/preview` dengan `raw_text` | Nama, foto, harga, toko. Belum ada yang dianalisis |
+| Pesan pertama | `/chat/stream` dengan `message` dan `links` | `session_id` baru dan jawabannya |
+| Pesan berikutnya | `session_id` + `message`, boleh dengan `links` lagi | `session_id` yang sama |
 
-Aturan yang wajib diingat:
+- Semua pesan memakai endpoint yang sama. Tidak ada mode "tanya balik" yang terpisah: kalau SiPasti butuh info, pertanyaannya ada di dalam `answer`, dan user tinggal membalas.
+- `session_id` tidak berubah selama satu chat, juga saat user pindah ke barang lain.
+- Pesan lanjutan tidak perlu mengirim ulang link atau isi obrolan. Barang baru boleh dilampirkan di pesan mana pun.
+- Link yang diketik di dalam `message` juga dibuka.
 
-- **Selalu simpan `session_id` dari jawaban terakhir.** Kalau user bilang "sekarang cek yang ini aja" sambil mengirim link lain, server membuka sesi baru. `session_id` berubah dan `is_follow_up` jadi `false`.
-- Pesan lanjutan tidak perlu mengirim ulang link, teks barang, atau isi obrolan. Link pembanding cukup ditulis di dalam `question`.
-- Mau membandingkan dua barang dari awal? Barang pertama di `url`/`raw_text`, barang kedua di `compare_with`. `product` tetap barang pertama selama sesinya sama; yang kedua ada di `compared_product`.
-- `profile` (tinggi, berat, budget, barang milik user) boleh dikirim di pesan pertama. Yang diketik user di chat juga dibaca, jadi `profile` tidak wajib.
+## 3. Isi jawaban
 
-### Contoh nyata
-
-Contoh JSON di panduan ini jawaban asli dari API. Tanda `…` berarti dipotong.
-
-Pesan pertama:
+Contoh asli. Tanda `…` berarti dipotong.
 
 ```json
 {
-  "raw_text": "Charger GaN 65W 3 Port Fast Charging, Putih Rp189.000. 2x USB-C, 1x USB-A. 65W saat 1 port, 45W saat 2 port atau lebih. PD 3.0, QC 4+",
-  "question": "Ini cocok gak buat laptop sama HP gue? Budget maksimal 350 ribu."
-}
-```
-
-SiPasti bertanya dulu:
-
-```json
-{
-  "session_id": "ses_ZKVian9t…",
-  "status": "needs_clarification",
-  "is_follow_up": false,
-  "answer": null,
-  "clarification_question": "Biar aku bisa cek pasnya, laptop dan HP kamu merek dan tipe apa?",
-  "missing_fields": [
-    "laptop_merek_tipe",
-    "hp_merek_tipe"
-  ],
-  "verdict": "yellow",
-  "verdict_label": null,
-  "verdict_changed": false,
-  "headline": "Butuh info tambahan biar kecocokannya akurat",
-  "summary": "Biar aku bisa cek pasnya, laptop dan HP kamu merek dan tipe apa?",
-  "reasons": [
-    "Hasilnya bisa berubah tergantung ini: laptop, HP."
-  ],
-  "evidence": [
-    "Produk terdeteksi: Charger GaN 65W 3 Port Fast Charging, Putih (Manual Input).",
-    "Budget yang disebut: Rp 350.000."
-  ],
-  "product": {
-    "title": "Charger GaN 65W 3 Port Fast Charging, Putih",
-    "price_idr": 189000,
-    "marketplace": "Manual Input",
-    "rating": null,
-    "review_count": null,
-    "url": null,
-    "image_url": null
-  },
-  "alternatives": [],
-  "suggestions": [],
-  "reviews_checked": false,
-  "analysis_mode": "live"
-}
-```
-
-User menjawab:
-
-```json
-{ "session_id": "ses_ZKVian9t…", "question": "Lenovo IdeaPad 3, HP Samsung A54" }
-```
-
-Hasil cek:
-
-```json
-{
-  "session_id": "ses_ZKVian9t…",
-  "status": "complete",
-  "is_follow_up": false,
-  "answer": null,
-  "clarification_question": null,
-  "missing_fields": [],
-  "verdict": "yellow",
-  "verdict_label": "Tergantung varian laptop",
-  "verdict_changed": false,
-  "headline": "Cocok untuk HP, tapi laptop tergantung varian IdeaPad 3 kamu.",
-  "summary": "Untuk HP Samsung A54, charger ini aman: HP-nya pakai USB-C dengan PD maksimal 25W, jadi 45W atau 65W lebih dari cukup. Untuk laptop, belum pasti: IdeaPad 3 ada dua varian, ada yang bisa dicas lewat USB-C PD dan ada yang cuma lewat colokan barrel.",
-  "reasons": [
-    "Kalau laptop dan HP dicas bersamaan, laptop cuma dapat 45W. Cukup untuk sebagian besar IdeaPad 3, tapi kalau l…",
-    "Harga Rp189.000 masih di bawah budget Rp350.000."
-  ],
-  "evidence": [
-    "Galaxy A54 5G pakai USB-C dengan USB Power Delivery maksimal 25W (sumber: phonefactory.com, mobilefun.co.uk).",
-    …
-  ],
-  "product": {
-    "title": "Charger GaN 65W 3 Port Fast Charging, Putih",
-    "price_idr": 189000,
-    "marketplace": "Manual Input",
-    "rating": null,
-    "review_count": null,
-    "url": null,
-    "image_url": null
-  },
-  "alternatives": [],
-  "suggestions": [
-    "Cara cek port USB-C laptopku",
-    "IdeaPad 3 butuh berapa watt?",
-    "Ada charger 65W lebih murah?"
-  ],
-  "reviews_checked": false,
-  "analysis_mode": "live"
-}
-```
-
-Pertanyaan lanjutan. Contoh ini dari obrolan charger lain, setelah user mengirim foto label laptop dan kesimpulannya berubah jadi merah:
-
-```json
-{ "session_id": "ses_qKR-pFfh…", "question": "dari dua adaptor tadi, kamu saranin yang mana?" }
-```
-
-```json
-{
-  "session_id": "ses_qKR-pFfh…",
-  "status": "complete",
-  "is_follow_up": true,
-  "answer": "Aku sarankan yang Rp119.000 (itech-pro), karena di situ kamu bisa pilih varian 65W 20V 3.25A yang persis sama dengan adaptor laptopmu, sedangkan yang …",
-  "clarification_question": null,
-  "missing_fields": [],
-  "verdict": "red",
-  "verdict_label": "Tidak cocok untuk laptop",
-  "verdict_changed": false,
-  "headline": "Charger GaN tidak bisa mengisi IdeaPad 3 15ITL6",
-  "summary": "Aku sarankan yang Rp119.000 (itech-pro), karena di situ kamu…",
-  "reasons": [
-    "IdeaPad 3 15ITL6 hanya bisa diisi lewat colokan bulat 65W; port USB-C-nya cuma untuk data.",
-    "Untuk HP Samsung A54 charger ini tetap aman dan cepat."
-  ],
-  "evidence": [],
-  "product": {
-    "title": "Charger GaN 65W 3 Port Fast Charging, Putih",
-    "price_idr": 189000,
-    "marketplace": "Manual Input",
-    "rating": null,
-    "review_count": null,
-    "url": null,
-    "image_url": null
-  },
-  "alternatives": [
+  "message": "ini bisa langsung dicolok ke hp yang gaada lubang jack?",
+  "links": [
     {
-      "title": "ORI Adaptor Charger Laptop Lenovo Ideapad Slim 3 Slim 1 Slim 5 20V 3.25A 65W 20V 2.25A 45W 4.0 x 1.7 mm - 20V 3.25A 65W",
-      "price_idr": 119000,
-      "reason": "Varian 65W (20V 3.25A) dengan colokan bulat 4.0x1.7mm, sama persis dengan spesifikasi adaptor IdeaPad 3 15ITL6; tinggal pilih varian 65W saat checkout.",
-      "url": "https://www.tokopedia.com/itech-pro/ori-adaptor-charger-laptop-lenovo-…",
-      "marketplace": "Tokopedia",
-      "image_url": "https://p16-images-sign-sg.tokopedia-static.ne…"
-    },
-    …
+      "url": "https://tk.tokopedia.com/ZStLt9VgT/"
+    }
   ],
-  "suggestions": [
-    "Cara cek ukuran colokan laptopku",
-    "Charger GaN buat HP A54",
-    "Total harga dua-duanya"
-  ],
-  "reviews_checked": false,
-  "analysis_mode": "live"
+  "about_user": []
 }
 ```
 
-## 3. Field jawaban
-
-| Field | Isi | Bisa kosong? | Tampilkan sebagai |
-|---|---|---|---|
-| `session_id` | Kunci obrolan | `null` kalau database server mati | Simpan, jangan ditampilkan |
-| `status` | `complete` atau `needs_clarification` | Tidak | Penentu tampilan |
-| `clarification_question` | Pertanyaan SiPasti | `null` kalau `complete` | Gelembung chat |
-| `missing_fields` | Apa yang belum diketahui | Bisa `[]` | Jangan ditampilkan. Isinya bebas, kecuali satu yang tetap: `product_name_or_screenshot` ([bagian 7](#kalau-nama-barangnya-tidak-ketemu)) |
-| `is_follow_up` | `true` untuk jawaban lanjutan | Tidak | Penentu tampilan |
-| `answer` | Balasan lanjutan | `null` kalau bukan lanjutan | Gelembung chat |
-| `verdict` | `green`, `yellow`, `red` | Tidak | Warna |
-| `verdict_label` | 2-4 kata, misalnya "Tergantung varian laptop" | **Ya, `null`** | Label kecil |
-| `verdict_changed` | `true` kalau jawaban lanjutan mengubah kesimpulan | Tidak | Tampilkan lagi label dan `headline` yang baru |
-| `headline` | Kesimpulan satu kalimat | Tidak | Judul hasil |
-| `summary` | Penjelasan pendek. Pada jawaban lanjutan isinya sama dengan `answer` | Tidak | Isi hasil |
-| `reasons`, `evidence` | Alasan dan sumbernya | **Ya, `[]`** | Daftar; sembunyikan judulnya kalau kosong |
-| `product` | Barang yang dicek. Tetap sama selama sesinya sama | Tidak | Kartu barang |
-| `compared_product` | Barang kedua dari `compare_with`, bentuknya sama dengan `product` | **Ya, `null`** | Kartu barang kedua |
-| `product.price_idr` | Harga di halaman toko, untuk varian di `product.variant`. Kalau halamannya tidak terbaca: harga dari teks user | **Ya, `null`, dan di Shopee hampir selalu** | Sembunyikan kalau kosong, jangan tulis Rp0. Harga di HP user bisa beda karena diskon akun |
-| `product.price_min_idr`, `price_max_idr` | Rentang harga, kalau harganya tergantung varian | **Ya, tidak dikirim** | Boleh dilewati |
-| `product.rating`, `rating_count` | Bintang dan jumlah yang memberi bintang. Bukan jumlah ulasan tertulis; `review_count` hanya terisi dari jalur cadangan | **Ya, `null`** | Boleh dilewati |
-| `product.url`, `image_url` | Link dan foto | **Ya, `null`** | Siapkan gambar pengganti |
-| `alternatives` | Barang lain yang disarankan, paling banyak 3 | **Ya, `[]`, dan itu sering** | Kartu, dengan tombol ke `url` |
-| `suggestions` | Usulan pertanyaan berikutnya, paling banyak 3 | **Ya, `[]`** | Tombol yang langsung mengirim teksnya |
-| `reviews_checked` | Apakah ulasan pembeli dibaca | Tidak | Lihat di bawah |
-| `analysis_mode` | `live`, atau `mock` kalau analisisnya gagal dan jawabannya seadanya | Tidak | Kalau `mock`, tawarkan "Coba lagi" |
-
-- **`reviews_checked: false` berarti ulasan pembeli belum dibaca.** Aplikasi tidak boleh menulis "berdasarkan ulasan" atau sejenisnya. Tulis saja "Ulasan pembeli belum dicek". Saat ini nilainya selalu `false`.
-- Pada `needs_clarification`, `verdict` tetap terisi `yellow`. Itu bukan hasil cek, jadi jangan ditampilkan.
-- `image_url` tidak pernah dikirim kalau sudah kedaluwarsa: isinya link yang masih hidup, atau `null`. Biasanya link itu tahan lama, tapi ada yang cuma berlaku sekitar satu jam. Jadi untuk Riwayat tetap siapkan gambar pengganti. Kalau mau menampilkan foto, library Coil bisa dipakai.
-- `title`, `answer`, dan teks lain adalah teks biasa, bukan Markdown atau HTML.
-
-## 4. Kalau gagal
-
-`SiPastiClient` mengubah semua kegagalan jadi `SiPastiException`, jadi layar cukup menampilkan pesannya.
-
-| Yang terjadi | Jawaban server | Di aplikasi | Yang dilihat user |
-|---|---|---|---|
-| Kunci salah atau kosong | 401 `{"error": …}` | `WrongKey` | "Kunci API salah atau belum diisi." Ini urusan developer, bukan user |
-| Sesi tidak ada atau kedaluwarsa | 404, `code: "SESSION_NOT_FOUND"` | `SessionExpired` | "Obrolan ini sudah kedaluwarsa." Hapus `session_id`, tawarkan cek ulang |
-| Terlalu sering | 429 dengan header `Retry-After` (detik) | `TooManyRequests` | "Coba lagi N detik lagi." |
-| Database server mati | 503, `code: "DATABASE_UNAVAILABLE"` | `StorageDown` | "Coba lagi sebentar lagi." Cek baru masih bisa, tapi `session_id`-nya `null` |
-| Internet putus | tidak ada | `NoConnection` | "Cek internetmu, lalu coba lagi." |
-| Kelamaan | tidak ada | `TooSlow` | "Jawabannya kelamaan. Coba lagi ya." |
-| Isi request salah | 400 atau 422 `{"detail": …}` | `ServerError` | Ini bug di aplikasi; baca `detail`-nya di Logcat |
-| Analisis gagal | 502 `{"detail": …}` | `ServerError` | "Coba lagi ya." |
-
-Batasnya **15 permintaan per menit per alamat IP**. Permintaan yang gagal pun dihitung, dan satu Wi-Fi biasanya berbagi satu IP. Kalau satu tim mencoba bareng di Wi-Fi yang sama, jatahnya dibagi. Karena itu jangan membuat retry otomatis; pakai tombol "Coba lagi".
-
-Contoh asli 404:
-
 ```json
-{"error":"Session not found or expired. Please start a new analysis.","code":"SESSION_NOT_FOUND"}
+{
+  "session_id": "ses_9GuZg2Nn…",
+  "answer": "Bisa, asal kamu pilih varian **DSP** — itu yang ada di link kamu (Rp565.000), dan di deskripsinya tertulis \"Plug: USB-C\". Jadi langsung dicolok ke port USB-C HP tanpa jack, nggak perlu adapter.\n\nYang perlu diperhatikan: varian **NON DSP** (Rp449.000) itu plug 3.5mm, jadi nggak akan masuk ke HP tanpa jack. Di ulasan juga ada yang…",
+  "cards": [
+    {
+      "title": "Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
+      "price_idr": 565000,
+      "price_min_idr": 449000,
+      "price_max_idr": 565000,
+      "variant": "DSP",
+      "marketplace": "Tokopedia",
+      "shop": "URBAN GEEKS",
+      "rating": 4.9,
+      "rating_count": 583,
+      "url": "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518",
+      "image_url": "https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/f7f2dbdbf7174207bdc18972d3718abf~.jpeg"
+    }
+  ],
+  "sources": [
+    {
+      "title": "Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
+      "url": "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518"
+    },
+    {
+      "title": "Ulasan: Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
+      "url": "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518/review"
+    }
+  ],
+  "suggestions": [
+    "ada yang lebih murah?",
+    "bedanya DSP sama NON DSP apa?",
+    "mic-nya bagus buat game?"
+  ],
+  "about_user": []
+}
 ```
 
-dan 422:
+| Field | Isi | Bisa kosong? | Di layar |
+|---|---|---|---|
+| `session_id` | Kunci obrolan | `null` kalau chat-nya gagal disimpan | Simpan, jangan ditampilkan |
+| `answer` | Jawabannya: **Markdown ringan** (tebal, miring, daftar, link). Tidak ada judul, tabel, atau HTML | Tidak | Gelembung chat, lihat [Markdown](#markdown) |
+| `cards` | Barang yang disarankan atau dibandingkan, paling banyak 4 | **Ya, `[]`** | Kartu di bawah jawaban, ketuk untuk membuka `url` |
+| `sources` | Halaman yang benar-benar dibuka untuk jawaban ini | **Ya, `[]`** | Daftar terlipat, "Sumber (3)" |
+| `suggestions` | Paling banyak 3 pesan lanjutan, dengan kata-kata user | **Ya, `[]`** | Tombol yang langsung mengirim teksnya |
+| `about_user` | Semua catatan soal user sekarang | **Ya, `[]`** | Lihat [bagian 6](#6-yang-diingat-soal-user) |
 
-```json
-{"detail":"Validation error","errors":[{"path":"url","message":"At least one of 'url', 'raw_text', or 'image_base64' must be provided."}]}
-```
+Isi kartu:
 
-## 5. Repository dan ViewModel
+- `price_idr` adalah harga varian di `variant`. **Di Shopee selalu `null`**, karena Shopee tidak menampilkan harga ke pembaca otomatis. Sembunyikan saja, jangan tulis Rp0. Harga di HP user juga bisa beda karena voucher dan diskon akun.
+- `price_min_idr` dan `price_max_idr` hanya terisi kalau harganya tergantung varian.
+- `rating_count` itu jumlah yang memberi bintang, bukan jumlah ulasan. Jangan tulis "583 ulasan".
+- `image_url` bisa `null`, dan sebagian link foto cuma hidup satu sampai dua jam. Siapkan gambar pengganti, juga untuk Riwayat. Untuk menampilkan foto, library Coil bisa dipakai.
+- Data kartu dibaca dari halaman toko, jadi lebih bisa dipercaya daripada angka di dalam `answer`.
 
-Kode di bagian ini memakai stream dari [bagian 6](#6-teks-sedang-apa-stream) dan fungsi dari [bagian 7](#7-terima-share-dari-shopee-dan-tokopedia). Salin semuanya sekaligus, baru build.
+Jangan membuat logika dari isi `answer`: kata-katanya beda tiap kali.
 
-`data/CheckRepository.kt`
+### Markdown
+
+Compose tidak punya penampil Markdown bawaan. Untuk yang dipakai SiPasti, ini cukup:
+
+`data/Markdown.kt`
 
 ```kotlin
 package com.satriabajaringan.sipasti.data
 
-import kotlinx.coroutines.flow.Flow
+/** Sepotong teks dengan gaya yang sama. */
+data class Span(val text: String, val bold: Boolean = false, val italic: Boolean = false, val url: String? = null)
 
-class CheckRepository(private val client: SiPastiClient) {
-    suspend fun preview(link: ProductLink): ProductPreview = client.preview(link)
+/** Satu baris. marker: "•" atau "1." untuk daftar, null untuk paragraf biasa. */
+data class MarkdownLine(val spans: List<Span>, val marker: String? = null)
 
-    /** Pesan pertama: tanpa session_id. */
-    fun start(request: AnalyzeRequest): Flow<StreamEvent> = client.analyzeStream(request)
-
-    /** Pesan berikutnya, termasuk jawaban atas pertanyaan SiPasti: cukup session_id dan isinya. */
-    fun reply(sessionId: String, text: String?, photoBase64: String? = null): Flow<StreamEvent> =
-        client.analyzeStream(
-            AnalyzeRequest(sessionId = sessionId, question = text, imageBase64 = photoBase64),
-        )
-}
-```
-
-`CheckViewModel.kt`
-
-```kotlin
-package com.satriabajaringan.sipasti
-
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import com.satriabajaringan.sipasti.data.AnalyzeRequest
-import com.satriabajaringan.sipasti.data.AnalyzeResponse
-import com.satriabajaringan.sipasti.data.CheckRepository
-import com.satriabajaringan.sipasti.data.ProductLink
-import com.satriabajaringan.sipasti.data.ProductPreview
-import com.satriabajaringan.sipasti.data.SiPastiClient
-import com.satriabajaringan.sipasti.data.SiPastiException
-import com.satriabajaringan.sipasti.data.Status
-import com.satriabajaringan.sipasti.data.StreamEvent
-import com.satriabajaringan.sipasti.data.requestFromTyped
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-
-sealed interface ChatItem {
-    data class FromUser(val text: String) : ChatItem
-    data class FromSiPasti(val response: AnalyzeResponse) : ChatItem
-}
-
-/** Barang yang menempel di kolom chat dan ikut terkirim bersama pertanyaan berikutnya. */
-data class ProductCard(
-    val link: ProductLink,
-    /** null selama masih dibuka, atau kalau gagal (lihat error). */
-    val preview: ProductPreview? = null,
-    val error: String? = null,
-    /** Diketik user kalau namanya tidak terbaca. */
-    val typedName: String = "",
-) {
-    val gone get() = preview?.pageStatus == "gone"
-    val ready get() = preview != null && !gone
-
-    fun toRequest() = ProductLink(
-        url = preview?.url ?: link.url,
-        rawText = typedName.trim().ifBlank { link.rawText },
-    )
-}
-
-data class CheckState(
-    val items: List<ChatItem> = emptyList(),
-    val sessionId: String? = null,
-    val cards: List<ProductCard> = emptyList(),
-    /** Teks "sedang apa" dari server; null kalau tidak sedang bekerja. */
-    val working: String? = null,
-    val error: String? = null,
-    /** SiPasti minta nama barangnya karena halaman tokonya tidak terbaca. */
-    val needsProductName: Boolean = false,
+private val ITEM = Regex("""^\s*(?:[-*•]|(\d+)[.)])\s+(.*)$""")
+private val STYLE = Regex(
+    """\*\*(.+?)\*\*|\[([^\]]+)]\((https?://[^)\s]+)\)|(?<![\w*])[*_]([^*_\s](?:[^*_]*[^*_\s])?)[*_](?![\w*])""",
 )
 
-class CheckViewModel : ViewModel() {
-    private val repository =
-        CheckRepository(SiPastiClient("https://sipasti-api.zelzz.dev", BuildConfig.SIPASTI_API_KEY))
-
-    private val _state = MutableStateFlow(CheckState())
-    val state = _state.asStateFlow()
-
-    private var job: Job? = null
-    private var firstRequest: AnalyzeRequest? = null
-    private var lastTry: (() -> Unit)? = null
-
-    /** Dari Share atau link yang ditempel: pasang kartunya, belum bertanya apa-apa. */
-    fun attach(link: ProductLink) {
-        if (_state.value.cards.size >= MAX_CARDS || _state.value.cards.any { it.link == link }) return
-        _state.update { it.copy(cards = it.cards + ProductCard(link)) }
-        load(link)
+/** Aman dipanggil untuk teks yang belum selesai: tanda yang belum ditutup tampil apa adanya. */
+fun parseMarkdown(text: String): List<MarkdownLine> =
+    text.lines().filter { it.isNotBlank() }.map { line ->
+        val item = ITEM.find(line)
+        if (item == null) MarkdownLine(spansOf(line.trim()))
+        else MarkdownLine(spansOf(item.groupValues[2]), item.groupValues[1].let { if (it.isEmpty()) "•" else "$it." })
     }
 
-    fun load(link: ProductLink) {
-        changeCard(link) { it.copy(preview = null, error = null) }
-        viewModelScope.launch {
-            try {
-                val preview = repository.preview(link)
-                changeCard(link) { it.copy(preview = preview) }
-            } catch (e: SiPastiException) {
-                changeCard(link) { it.copy(error = messageFor(e)) }
-            }
-        }
-    }
-
-    fun remove(link: ProductLink) = _state.update { s -> s.copy(cards = s.cards.filter { it.link != link }) }
-
-    fun typeName(link: ProductLink, name: String) = changeCard(link) { it.copy(typedName = name) }
-
-    private fun changeCard(link: ProductLink, change: (ProductCard) -> ProductCard) =
-        _state.update { s -> s.copy(cards = s.cards.map { if (it.link == link) change(it) else it }) }
-
-    /** Kolom chat: pesan pertama atau lanjutan, tergantung sudah ada sesi atau belum. */
-    fun send(text: String, photoBase64: String? = null) {
-        val (_, sessionId, cards) = _state.value
-        val products = cards.map { it.toRequest() }
-        val names = cards.map { it.preview?.title ?: it.typedName }.filter { it.isNotBlank() }
-        val shown = (names + text.ifBlank { "(foto)" }).joinToString("\n")
-        if (sessionId != null) {
-            // Di obrolan yang sudah jalan, link barangnya cukup ditulis di dalam pesannya.
-            val question = (listOf(text) + products.mapNotNull { it.url }).filter { it.isNotBlank() }.joinToString("\n")
-            _state.update { it.copy(cards = emptyList()) }
-            run(shown) { repository.reply(sessionId, question.ifBlank { null }, photoBase64) }
-        } else if (products.isNotEmpty()) {
-            val request = AnalyzeRequest(
-                url = products[0].url,
-                rawText = products[0].rawText,
-                compareWith = products.getOrNull(1),
-                question = text.ifBlank { null },
-                imageBase64 = photoBase64,
-            )
-            start(request, shownText = shown)
-        } else {
-            start(requestFromTyped(text, photoBase64), shownText = shown)
-        }
-    }
-
-    /** Cek baru: obrolan lama ditutup dulu. */
-    fun start(request: AnalyzeRequest, shownText: String) {
-        job?.cancel()
-        firstRequest = request
-        _state.value = CheckState()
-        run(shownText) { repository.start(request) }
-    }
-
-    fun retry() = lastTry?.invoke()
-
-    private fun run(shownText: String, call: () -> Flow<StreamEvent>) {
-        if (_state.value.working != null) return
-        _state.update { it.copy(items = it.items + ChatItem.FromUser(shownText)) }
-        lastTry = { collect(call) }
-        collect(call)
-    }
-
-    private fun collect(call: () -> Flow<StreamEvent>) {
-        if (_state.value.working != null) return
-        _state.update { it.copy(working = "Sebentar ya...", error = null) }
-        job = viewModelScope.launch {
-            try {
-                call().collect { event ->
-                    when (event) {
-                        is StreamEvent.Working -> _state.update { it.copy(working = event.progress.message) }
-                        is StreamEvent.Finished -> show(event.response)
-                    }
-                }
-            } catch (e: SiPastiException) {
-                fail(e)
-            } finally {
-                // Kalau dibatalkan oleh cek baru, statusnya sudah milik cek baru itu.
-                if (isActive) _state.update { it.copy(working = null) }
-            }
-        }
-    }
-
-    private fun show(response: AnalyzeResponse) = _state.update {
-        it.copy(
-            items = it.items + ChatItem.FromSiPasti(response),
-            // Selalu ditimpa: sesi bisa ganti saat user pindah ke barang lain.
-            sessionId = response.sessionId,
-            needsProductName = response.status == Status.NEEDS_CLARIFICATION &&
-                "product_name_or_screenshot" in response.missingFields,
-        )
-    }
-
-    private fun fail(e: SiPastiException) {
-        if (e is SiPastiException.SessionExpired) {
-            // Tombol "Coba lagi" sekarang mengulang cek dari awal.
-            _state.update { it.copy(sessionId = null) }
-            firstRequest?.let { first -> lastTry = { collect { repository.start(first) } } }
-        }
-        _state.update { it.copy(error = messageFor(e)) }
-    }
-
-    private fun messageFor(e: SiPastiException) = when (e) {
-        is SiPastiException.WrongKey -> "Kunci API salah atau belum diisi. Cek local.properties."
-        is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau dicek ulang dari awal?"
-        is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
-        is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
-        is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."
-        is SiPastiException.TooSlow -> "Jawabannya kelamaan. Coba lagi ya."
-        is SiPastiException.ServerError -> "Ada yang salah di server. Coba lagi ya."
-    }
-
-    private companion object {
-        const val MAX_CARDS = 2
-    }
-}
-```
-
-`CheckScreen.kt`, layar polos yang sudah lengkap fungsinya. Silakan ganti tampilannya sesuai desain:
-
-```kotlin
-package com.satriabajaringan.sipasti
-
-import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.satriabajaringan.sipasti.data.AnalyzeResponse
-import com.satriabajaringan.sipasti.data.Status
-import com.satriabajaringan.sipasti.data.photoAsBase64
-import com.satriabajaringan.sipasti.data.productFromText
-import java.text.NumberFormat
-import java.util.Locale
-import kotlinx.coroutines.launch
-
-@Composable
-fun CheckScreen(viewModel: CheckViewModel) {
-    val state by viewModel.state.collectAsStateWithLifecycle()
-    var input by rememberSaveable { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val pickPhoto = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            runCatching { context.contentResolver.photoAsBase64(uri) }
-                .onSuccess { viewModel.send(input, photoBase64 = it); input = "" }
-        }
-    }
-
-    Scaffold(Modifier.fillMaxSize()) { innerPadding ->
-        Column(Modifier.padding(innerPadding).imePadding().padding(16.dp)) {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                items(state.items) { item ->
-                    when (item) {
-                        is ChatItem.FromUser -> Text("Kamu: ${item.text}")
-                        is ChatItem.FromSiPasti -> Answer(item.response, onSuggestion = { viewModel.send(it) })
-                    }
-                }
-            }
-            state.working?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            state.error?.let { message ->
-                Text(message, color = MaterialTheme.colorScheme.error)
-                TextButton(onClick = { viewModel.retry() }) { Text("Coba lagi") }
-            }
-            state.cards.forEach { card ->
-                ProductCardRow(
-                    card,
-                    onRemove = { viewModel.remove(card.link) },
-                    onRetry = { viewModel.load(card.link) },
-                    onName = { viewModel.typeName(card.link, it) },
-                )
-            }
-            OutlinedTextField(
-                value = input,
-                onValueChange = { text ->
-                    // Link yang ditempel jadi kartu; sisanya tetap di kolom chat.
-                    val product = if (text.length > input.length + 1) productFromText(text) else null
-                    if (product == null) input = text else { viewModel.attach(product); input = "" }
-                },
-                modifier = Modifier.fillMaxWidth(),
-                placeholder = {
-                    Text(if (state.needsProductName) "Ketik nama barangnya" else "Tanya soal barang ini")
-                },
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
-                    enabled = state.working == null && state.cards.all { it.ready },
-                    onClick = { pickPhoto.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
-                ) { Text("Foto") }
-                Button(
-                    enabled = input.isNotBlank() && state.working == null && state.cards.all { it.ready },
-                    onClick = { viewModel.send(input); input = "" },
-                ) { Text("Kirim") }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ProductCardRow(
-    card: ProductCard,
-    onRemove: () -> Unit,
-    onRetry: () -> Unit,
-    onName: (String) -> Unit,
-) {
-    val preview = card.preview
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Column(Modifier.weight(1f)) {
-            when {
-                card.error != null -> Text(card.error)
-                preview == null -> Text("Membuka produk...")
-                card.gone -> Text("Produk ini sudah tidak ada.")
-                !preview.nameFound -> OutlinedTextField(
-                    value = card.typedName,
-                    onValueChange = onName,
-                    label = { Text("Nama barangnya tidak terbaca, boleh diketik") },
-                )
-                else -> {
-                    // preview.imageUrl adalah fotonya; tampilkan dengan Coil (AsyncImage).
-                    Text(preview.title.orEmpty(), maxLines = 1)
-                    preview.priceIdr?.let { Text(listOfNotNull(rupiah(it), preview.variant).joinToString(" · ")) }
-                    Text(
-                        listOfNotNull(preview.marketplace, preview.shop).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
-        if (card.error != null) TextButton(onClick = onRetry) { Text("Coba lagi") }
-        TextButton(onClick = onRemove) { Text("Hapus") }
-    }
-}
-
-@Composable
-private fun Answer(response: AnalyzeResponse, onSuggestion: (String) -> Unit) {
-    val context = LocalContext.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun spansOf(text: String, bold: Boolean = false): List<Span> {
+    val spans = mutableListOf<Span>()
+    var at = 0
+    for (match in STYLE.findAll(text)) {
+        if (match.range.first > at) spans += Span(text.substring(at, match.range.first), bold)
+        val (strong, label, url, italic) = match.destructured
         when {
-            response.status == Status.NEEDS_CLARIFICATION ->
-                Text(response.clarificationQuestion ?: response.summary)
-            response.isFollowUp -> {
-                if (response.verdictChanged) Text(response.headline, style = MaterialTheme.typography.titleMedium)
-                Text(response.answer ?: response.summary)
-            }
-            else -> {
-                Text(response.product.title, style = MaterialTheme.typography.labelLarge)
-                response.product.priceIdr?.let { Text(rupiah(it)) }
-                response.verdictLabel?.let { Text(it) }
-                Text(response.headline, style = MaterialTheme.typography.titleMedium)
-                Text(response.summary)
-                response.reasons.forEach { Text("• $it") }
-                response.evidence.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
-                if (!response.reviewsChecked) {
-                    Text("Ulasan pembeli belum dicek.", style = MaterialTheme.typography.bodySmall)
-                }
-            }
+            strong.isNotEmpty() -> spans += spansOf(strong, bold = true)
+            label.isNotEmpty() -> spans += Span(label, bold, url = url)
+            else -> spans += Span(italic, bold, italic = true)
         }
-        response.alternatives.forEach { alt ->
-            Text("${alt.title} — ${alt.priceIdr?.let(::rupiah) ?: "harga belum diketahui"}")
-            Text(alt.reason, style = MaterialTheme.typography.bodySmall)
-            alt.url?.let { url ->
-                TextButton(onClick = {
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                }) { Text("Buka di ${alt.marketplace}") }
-            }
-        }
-        response.suggestions.forEach { TextButton(onClick = { onSuggestion(it) }) { Text(it) } }
+        at = match.range.last + 1
     }
+    if (at < text.length) spans += Span(text.substring(at), bold)
+    return spans
 }
-
-private fun rupiah(value: Long): String =
-    "Rp" + NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")).format(value)
 ```
 
-## 6. Teks "sedang apa" (stream)
+## 4. Jawaban yang mengalir (stream)
 
-Satu analisis bisa makan waktu 2 sampai 20 detik. `/api/v1/analyze/stream` menerima isi yang sama persis dengan `/api/v1/analyze`, tapi mengirim kabar selama bekerja. Formatnya Server-Sent Events: baris teks yang datang satu per satu.
+Satu jawaban biasanya makan waktu 3 sampai 20 detik, paling lama 75. `/api/v1/chat/stream` menerima isi yang sama persis dengan `/api/v1/chat`, tapi mengirim kabar selama bekerja. Formatnya Server-Sent Events: baris teks yang datang satu per satu.
 
-Contoh asli, bagian akhirnya dipotong:
+Contoh asli, dipotong:
 
 ```text
-event: progress
-data: {"step":"started","message":"Permintaan diterima, memulai analisis SiPasti..."}
-id: 1
+event: step
+data: {"id":1,"status":"running","message":"Membuka tk.tokopedia.com"}
 
-event: progress
-data: {"step":"resolve_url","message":"Membuka tautan pendek marketplace..."}
-id: 2
+event: step
+data: {"id":1,"status":"done","message":"Membaca Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-…"}
 
-event: progress
-data: {"step":"scrape_product","tool":"scrape_product","message":"Mengambil detail & spesifikasi produk..."}
-id: 3
+event: text
+data: {"delta":"Bisa, "}
 
-event: progress
-data: {"step":"agent_start","message":"Memulai agen SiPasti (arnict)..."}
-id: 4
+event: text
+data: {"delta":"asal "}
 
-event: progress
-data: {"step":"synthesize","message":"Menyusun verdict akhir (arnict)..."}
-id: 5
+event: text
+data: {"delta":"kamu pilih varian "}
 
-event: progress
-data: {"step":"finalize","message":"Menyusun hasil akhir analisis..."}
-id: 6
+…
 
-event: result
-data: {"session_id":"ses_Gt7Y3Eu9…","status":"complete","is_follow_up":false,"answer":null,"clarification_question":null,"missing_fields":[],"verdict":"yellow","verdict_label":"Tergantung colokan & suara","verdict_changed":false,"headline":"…",…}
-id: 7
+event: done
+data: {"session_id":"ses_9GuZg2Nn…","answer":"Bisa, asal kamu pilih varian **DSP** …","cards":[…],"sources":[…],"suggestions":[…],"about_user":[]}
 ```
 
-| Event | Isi `data` | Artinya |
+| Event | Isi `data` | Yang dilakukan aplikasi |
 |---|---|---|
-| `progress` | `{"step", "message"}`, kadang ditambah `"tool"` | Sedang mengerjakan sesuatu. Datang beberapa kali |
-| `clarification` | Sama dengan jawaban `/analyze`, `status: "needs_clarification"` | Selesai, SiPasti bertanya |
-| `result` | Sama dengan jawaban `/analyze`, `status: "complete"` | Selesai, termasuk untuk jawaban lanjutan |
-| `error` | `{"detail", "code"}` | Gagal di tengah jalan. `code`: `ANALYSIS_ERROR`, `SESSION_NOT_FOUND`, atau `DATABASE_UNAVAILABLE` |
+| `step` | `{"id", "status", "message"}` | Tampilkan `message`. `id` yang sama datang lagi dengan `status: "done"`, kadang dengan `message` yang lebih jelas; ganti barisnya |
+| `text` | `{"delta"}` | Tambahkan ke teks yang sedang ditulis |
+| `reset` | `{}` | **Hapus teks yang sudah tampil.** Itu cuma catatan sebelum memakai alat, atau jawabannya sedang dibetulkan karena salah membandingkan harga |
+| `done` | Sama dengan jawaban `/chat` | Selesai. Ganti teks yang mengalir dengan `answer` |
+| `error` | `{"error", "code"}` | Gagal di tengah jalan |
 
-- Selalu ada tepat satu event penutup: `clarification`, `result`, atau `error`.
-- 401, 404, 422, 429, dan 503 biasanya datang sebagai error HTTP biasa sebelum stream dimulai.
-- Isi `message` boleh langsung ditampilkan. Beberapa bunyinya teknis, misalnya "Memulai agen SiPasti (arnict)...". Kalau mau lebih rapi, ganti berdasarkan `step`, dan pakai teks umum untuk `step` yang tidak kamu kenal.
-- Nilai `step` yang ada sekarang: `started`, `resolve_url`, `vision_extract`, `scrape_product`, `agent_start`, `search_specs`, `search_alternatives`, `agent_step`, `synthesize`, `finalize`, `needs_clarification`, `follow_up`, `evaluate_compatibility`, `fallback`. Daftar ini bisa bertambah.
+- Selalu ada tepat satu event penutup: `done` atau `error`. Kalau sambungan putus tanpa itu, anggap gagal.
+- `reset` wajib ditangani, dan bisa datang lebih dari sekali. Kalau diabaikan, user melihat dua jawaban menempel jadi satu.
+- Teks datang per kata, tapi kalimat yang memuat harga ditahan sampai selesai dan sudah dicek. Jeda sebentar di tengah jawaban itu normal.
+- 401, 404, 422, 429, dan 503 datang sebagai error HTTP biasa sebelum stream dimulai.
 
 `data/SiPastiStream.kt`
 
@@ -1101,13 +548,15 @@ import kotlinx.serialization.SerializationException
 import okio.BufferedSource
 
 sealed interface StreamEvent {
-    data class Working(val progress: Progress) : StreamEvent
-    data class Finished(val response: AnalyzeResponse) : StreamEvent
+    data class Working(val step: Step) : StreamEvent
+    data class Text(val delta: String) : StreamEvent
+    data object Reset : StreamEvent
+    data class Done(val response: ChatResponse) : StreamEvent
 }
 
-/** Mengirim beberapa Working, lalu satu Finished. Kegagalan dilempar sebagai SiPastiException. */
-fun SiPastiClient.analyzeStream(request: AnalyzeRequest): Flow<StreamEvent> = callbackFlow {
-    val call = http.newCall(post("/api/v1/analyze/stream", request))
+/** Diakhiri satu Done. Kegagalan dilempar sebagai SiPastiException. */
+fun SiPastiClient.chatStream(request: ChatRequest): Flow<StreamEvent> = callbackFlow {
+    val call = http.newCall(post("/api/v1/chat/stream", request))
     launch(Dispatchers.IO) {
         try {
             call.execute().use { response ->
@@ -1115,10 +564,12 @@ fun SiPastiClient.analyzeStream(request: AnalyzeRequest): Flow<StreamEvent> = ca
                 var finished = false
                 response.body!!.source().readEvents { event, data ->
                     when (event) {
-                        "progress" -> send(StreamEvent.Working(SiPastiJson.decodeFromString(data)))
-                        "clarification", "result" -> {
+                        "step" -> send(StreamEvent.Working(SiPastiJson.decodeFromString(data)))
+                        "text" -> send(StreamEvent.Text(SiPastiJson.decodeFromString<TextPiece>(data).delta))
+                        "reset" -> send(StreamEvent.Reset)
+                        "done" -> {
                             finished = true
-                            send(StreamEvent.Finished(SiPastiJson.decodeFromString(data)))
+                            send(StreamEvent.Done(SiPastiJson.decodeFromString(data)))
                         }
                         "error" -> throw errorFor(SiPastiJson.decodeFromString(data))
                     }
@@ -1160,7 +611,9 @@ private suspend fun BufferedSource.readEvents(onEvent: suspend (event: String, d
 }
 ```
 
-## 7. Terima Share dari Shopee dan Tokopedia
+## 5. Kartu barang dari Share
+
+User menekan Share, melihat kartu barangnya, lalu mengetik pertanyaan. Tidak perlu screenshot atau menyalin nama barang, dan tidak ada yang dianalisis sebelum user bertanya.
 
 Supaya SiPasti muncul di daftar Share, ubah `<activity>` di `AndroidManifest.xml`:
 
@@ -1187,61 +640,28 @@ Supaya SiPasti muncul di daftar Share, ubah `<activity>` di `AndroidManifest.xml
 </activity>
 ```
 
-Contoh teks Share asli dari aplikasi Tokopedia:
-
-```text
-🤩 Ada diskon 40% jadi Rp565.000, nih. Cek di Tokopedia sebelum diskonnya kehabisan! https://tk.tokopedia.com/ZStLt9VgT/
-```
-
-Isinya cuma harga dan link, tanpa nama barang. Tidak apa-apa: kirim **seluruh teksnya sebagai `raw_text`**, apa adanya. Server yang mengurus sisanya:
-
-- Link di dalam teks ditemukan sendiri. Mengirimnya juga sebagai `url` boleh, seperti di kode bawah, tapi tidak wajib.
-- Nama barang diambil dari halaman toko, lalu dari link-nya. Kalimat promo tidak akan dikira nama barang. Kalau namanya tidak ketemu di mana pun, SiPasti menanyakannya, bukan menebak.
-- Harga di teks dianggap harga yang dilihat user, karena bisa termasuk diskon khusus akunnya. Kalau beda dengan harga di halaman toko, SiPasti diminta menyebut keduanya.
-
-Teks Share dari Shopee yang kami punya cuma link pendek, misalnya `https://id.shp.ee/fFseuwPn`. Itu juga sudah cukup.
-
-### Pasang kartu dulu, jangan langsung menganalisis
-
-User cukup menekan Share, melihat kartu barangnya, lalu mengetik pertanyaan. Tidak perlu screenshot atau menyalin nama barang.
-
-1. Kirim teks Share ke `/api/v1/preview`. Biasanya selesai sekitar satu detik, tidak memanggil model AI, dan tidak memakai jatah pencarian. Kunci dan batas 15 permintaan per menitnya sama dengan `/analyze`.
-2. Tampilkan hasilnya sebagai kartu di atas kolom chat.
-3. Setelah user bertanya, kirim `url` + `raw_text` yang sama bersama `question` ke `/analyze/stream`. Halaman yang tadi dibaca dipakai lagi.
+Contoh teks Share asli dari Tokopedia. Isinya cuma harga dan link, tanpa nama barang, dan itu cukup:
 
 ```json
 { "raw_text": "🤩 Ada diskon 40% jadi Rp565.000, nih. Cek di Tokopedia sebelum diskonnya kehabisan! https://tk.tokopedia.com/ZStLt9VgT/" }
 ```
+
+`/api/v1/preview` membalas dalam sekitar satu detik, tanpa memanggil model AI:
 
 ```json
 {
   "title": "Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
   "name_found": true,
   "page_status": "read",
-  "image_url": "https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/f7f2dbdbf7174207bdc18972d3718abf~.jpeg",
   "price_idr": 565000,
   "price_min_idr": 449000,
   "price_max_idr": 565000,
   "variant": "DSP",
-  "variants": [
-    {
-      "name": "DSP",
-      "price_idr": 565000
-    },
-    {
-      "name": "NON DSP",
-      "price_idr": 449000
-    },
-    {
-      "name": "CHU 3 Black Jack 3.5",
-      "price_idr": 499000
-    }
-  ],
   "shop": "URBAN GEEKS",
   "marketplace": "Tokopedia",
   "rating": 4.9,
   "rating_count": 583,
-  "review_count": null,
+  "image_url": "https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/f7f2dbdbf7174207bdc18972d3718abf~.jpeg",
   "url": "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518"
 }
 ```
@@ -1249,53 +669,538 @@ User cukup menekan Share, melihat kartu barangnya, lalu mengetik pertanyaan. Tid
 | `page_status` | Artinya | Kartunya |
 |---|---|---|
 | `read` | Halaman terbaca | Foto, nama, harga, toko |
-| `unreadable` | Halaman tidak terbaca. Namanya mungkin tetap ada, diambil dari link; cek `name_found` | Kalau `name_found` false: "Namanya tidak terbaca", dengan kolom untuk mengetik nama |
+| `unreadable` | Halaman tidak terbaca. Namanya mungkin tetap ada, diambil dari alamatnya; cek `name_found` | Kalau `name_found` false: kolom untuk mengetik nama barang |
 | `gone` | Toko menjawab barangnya sudah tidak ada | "Produk ini sudah tidak ada", tombol Hapus |
-| `no_link` | Tidak ada link di teksnya | Sama dengan nama yang tidak terbaca |
+| `no_link` | Tidak ada link di teksnya | Jangan jadi kartu; taruh teksnya di kolom chat |
 
-- **Shopee tidak menampilkan harga** di halaman yang bisa dibaca server, jadi `price_idr`-nya `null`. Itu normal: kartunya tetap ada nama, foto, dan toko, dan SiPasti tetap menjawab.
-- Kalau harga di teks Share sama dengan harga salah satu varian, `variant` dan `price_idr` mengikuti varian itu.
-- Nama yang diketik user dikirim sebagai `raw_text`, menggantikan teks Share-nya.
+**Sampai 3 kartu.** User sering share satu barang, balik ke toko, lalu share barang lain untuk dibandingkan. Jadi kartunya harus tetap ada saat panel atau Activity ditutup, sampai dikirim atau dihapus. Karena itu simpan di luar ViewModel, di satu tempat untuk seluruh aplikasi:
 
-Dua kartu berarti user mau membandingkan. Barang pertama dikirim seperti biasa, yang kedua di `compare_with`:
-
-```json
-{
-  "url": "https://id.shp.ee/fFseuwPn",
-  "compare_with": { "raw_text": "🤩 Ada diskon 40% jadi Rp565.000, nih. … https://tk.tokopedia.com/ZStLt9VgT/" },
-  "question": "mending yang mana?"
-}
-```
-
-Kalau barang kedua tidak terbaca sama sekali, `compared_product` berisi `null` dan SiPasti bilang begitu di jawabannya.
-
-`data/FirstMessage.kt`
+`data/Basket.kt`
 
 ```kotlin
 package com.satriabajaringan.sipasti.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 private val LINK = Regex("""https?://[^\s<>"{}|\\^`\[\]]+""", RegexOption.IGNORE_CASE)
 
 fun findLink(text: String): String? = LINK.find(text)?.value?.trimEnd('.', ',', '!', '?', ';', ':', ')')
 
-/** Teks dari tombol Share atau yang ditempel: seluruh teks jadi raw_text, link-nya jadi url. */
-fun productFromText(text: String): ProductLink? = findLink(text)?.let { link ->
-    ProductLink(url = link, rawText = text.trim().takeIf { it != link })
-}
+/** Barang yang menempel di kolom chat dan ikut terkirim bersama pertanyaan berikutnya. */
+data class BasketItem(
+    val url: String,
+    /** Seluruh teks Share-nya. */
+    val sharedText: String,
+    /** null selama masih dibuka, atau kalau gagal (lihat error). */
+    val preview: ProductCard? = null,
+    val error: SiPastiException? = null,
+    /** Diketik user kalau namanya tidak terbaca. */
+    val typedName: String = "",
+) {
+    val gone get() = preview?.pageStatus == "gone"
+    val ready get() = preview != null && !gone
+    val name get() = typedName.trim().ifBlank { preview?.title ?: "Barang dari link" }
 
-/** Pesan pertama yang diketik sendiri, dengan atau tanpa link. */
-fun requestFromTyped(text: String, photoBase64: String? = null): AnalyzeRequest {
-    val link = findLink(text)
-    val rest = text.replace(link.orEmpty(), "").trim().ifBlank { null }
-    return AnalyzeRequest(
-        url = link,
-        // Tanpa link dan foto, teksnya yang menjelaskan barangnya. Kalau hanya ada foto, fotonyalah barangnya.
-        rawText = rest.takeIf { link == null && photoBase64 == null },
-        question = rest,
-        imageBase64 = photoBase64,
+    fun toLink() = ChatLink(
+        url = preview?.url ?: url,
+        text = typedName.trim().ifBlank { sharedText.takeIf { it != url }?.take(1000) },
     )
 }
+
+/** Satu untuk seluruh aplikasi, supaya Share berikutnya menambah ke kartu yang sama. */
+class Basket(private val client: SiPastiClient, private val scope: CoroutineScope) {
+    private val _items = MutableStateFlow<List<BasketItem>>(emptyList())
+    val items = _items.asStateFlow()
+
+    enum class Added { YES, FULL, NO_LINK }
+
+    fun add(sharedText: String): Added {
+        val text = sharedText.trim()
+        val url = findLink(text) ?: return Added.NO_LINK
+        if (_items.value.any { it.url == url }) return Added.YES
+        if (_items.value.size >= MAX_ITEMS) return Added.FULL
+        _items.update { it + BasketItem(url, text) }
+        load(url)
+        return Added.YES
+    }
+
+    fun load(url: String) {
+        change(url) { it.copy(preview = null, error = null) }
+        scope.launch {
+            try {
+                val preview = client.preview(PreviewRequest(url = url))
+                change(url) { it.copy(preview = preview) }
+            } catch (e: SiPastiException) {
+                change(url) { it.copy(error = e) }
+            }
+        }
+    }
+
+    fun typeName(url: String, name: String) = change(url) { it.copy(typedName = name) }
+
+    fun remove(url: String) = _items.update { list -> list.filter { it.url != url } }
+
+    /** Mengambil semuanya untuk dikirim; keranjangnya jadi kosong. */
+    fun take(): List<BasketItem> = _items.value.also { _items.value = emptyList() }
+
+    private fun change(url: String, change: (BasketItem) -> BasketItem) =
+        _items.update { list -> list.map { if (it.url == url) change(it) else it } }
+
+    private companion object {
+        const val MAX_ITEMS = 3
+    }
+}
 ```
+
+`SiPastiApplication.kt`, tempat menyimpan yang dipakai bersama. Daftarkan di manifest: `<application android:name=".SiPastiApplication" …>`.
+
+```kotlin
+package com.satriabajaringan.sipasti
+
+import android.app.Application
+import com.satriabajaringan.sipasti.data.Basket
+import com.satriabajaringan.sipasti.data.HistoryStore
+import com.satriabajaringan.sipasti.data.ProfileStore
+import com.satriabajaringan.sipasti.data.SiPastiClient
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+class SiPastiApplication : Application() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val client by lazy { SiPastiClient("https://sipasti-api.zelzz.dev", BuildConfig.SIPASTI_API_KEY) }
+    val basket by lazy { Basket(client, scope) }
+    val profile by lazy { ProfileStore(File(filesDir, "catatan-user.json")) }
+    val history by lazy { HistoryStore(File(filesDir, "riwayat.json")) }
+}
+```
+
+Kartu bertahan selama prosesnya hidup. Kalau Android mematikan aplikasinya, kartu yang belum ditanyakan hilang.
+
+## 6. Yang diingat soal user
+
+SiPasti mengingat hal yang berguna untuk chat berikutnya: barang yang dimiliki user, ukuran, kebiasaan budget, keperluan. Tidak ada akun, dan server tidak menyimpannya di luar chat itu. **Aplikasilah yang menyimpan daftarnya di HP**, lalu mengirimnya di setiap pesan sebagai `about_user`.
+
+Contoh asli. Yang dikirim:
+
+```json
+{
+  "message": "aku barusan ganti hp ke poco x6, charger bawaannya berapa watt?",
+  "about_user": [
+    "HP: Samsung A54",
+    "Budget belanja biasanya mentok Rp600.000"
+  ]
+}
+```
+
+Yang kembali, di `about_user`:
+
+```json
+[
+  "Budget belanja biasanya mentok Rp600.000",
+  "HP: Poco X6"
+]
+```
+
+- Kirim `about_user` di **setiap** pesan, juga kalau kosong (`[]`). Daftar yang dikirim menggantikan yang diingat chat itu, jadi catatan yang dihapus user benar-benar tidak dipakai lagi.
+- Yang kembali selalu daftar lengkap. Catatan yang sudah berubah diganti, misalnya HP lama jadi HP baru.
+- Hadiah untuk orang lain, budget sekali pakai, kesehatan, dan kontak tidak disimpan. AI yang menilai jenisnya, jadi sesekali bisa keliru. Karena itu **user harus bisa melihat dan menghapusnya**: buat halaman "Yang SiPasti ingat", dan beri tahu di chat saat ada yang baru disimpan.
+- Paling banyak 20 catatan disimpan. Server menolak lebih dari 30 catatan, atau catatan di atas 200 huruf, dengan 422.
+- Yang sudah diketik user di dalam sebuah chat tetap ada di chat itu sampai chat-nya kedaluwarsa.
+
+User bisa menghapus catatan saat jawaban masih dibuat. Kalau daftar dari server langsung ditimpa, catatan itu muncul lagi. Jadi terapkan perubahannya saja:
+
+`data/ProfileStore.kt`
+
+```kotlin
+package com.satriabajaringan.sipasti.data
+
+import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.encodeToString
+
+/** Yang SiPasti ingat soal user, hanya di HP ini. */
+class ProfileStore(private val file: File) {
+    data class Change(val added: List<String>, val removed: List<String>)
+
+    private val _facts = MutableStateFlow(read())
+    val facts = _facts.asStateFlow()
+
+    /** sent: yang dikirim bersama pesannya. returned: about_user dari jawabannya. */
+    @Synchronized
+    fun merge(sent: List<String>, returned: List<String>): Change {
+        val change = Change(added = returned - sent.toSet(), removed = sent - returned.toSet())
+        val gone = (change.added + change.removed).toSet()
+        write(_facts.value.filter { it !in gone } + change.added)
+        return change
+    }
+
+    @Synchronized
+    fun delete(fact: String) = write(_facts.value - fact)
+
+    @Synchronized
+    fun deleteAll() = write(emptyList())
+
+    private fun write(facts: List<String>) {
+        if (facts == _facts.value) return
+        file.writeText(SiPastiJson.encodeToString(facts))
+        _facts.value = facts
+    }
+
+    private fun read(): List<String> =
+        runCatching { SiPastiJson.decodeFromString<List<String>>(file.readText()) }.getOrDefault(emptyList())
+}
+```
+
+File kecil ini boleh dibaca dan ditulis langsung. Kalau `android:allowBackup` aktif, catatannya ikut tercadang ke akun Google user; keluarkan `catatan-user.json` lewat `data_extraction_rules.xml` kalau tidak mau.
+
+## 7. ViewModel dan layar
+
+`ChatViewModel.kt`
+
+```kotlin
+package com.satriabajaringan.sipasti
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.satriabajaringan.sipasti.data.Basket
+import com.satriabajaringan.sipasti.data.ChatItem
+import com.satriabajaringan.sipasti.data.ChatRequest
+import com.satriabajaringan.sipasti.data.HistoryItem
+import com.satriabajaringan.sipasti.data.HistoryStore
+import com.satriabajaringan.sipasti.data.ProfileStore
+import com.satriabajaringan.sipasti.data.SiPastiClient
+import com.satriabajaringan.sipasti.data.SiPastiException
+import com.satriabajaringan.sipasti.data.StreamEvent
+import com.satriabajaringan.sipasti.data.chatStream
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+data class ChatState(
+    val items: List<ChatItem> = emptyList(),
+    val sessionId: String? = null,
+    /** Yang sedang dikerjakan; null kalau tidak sedang bekerja. */
+    val working: String? = null,
+    /** Jawaban yang sedang ditulis. */
+    val writing: String = "",
+    val suggestions: List<String> = emptyList(),
+    /** Catatan soal user yang baru disimpan dari jawaban terakhir. */
+    val remembered: List<String> = emptyList(),
+    val error: String? = null,
+)
+
+class ChatViewModel(
+    private val client: SiPastiClient,
+    val basket: Basket,
+    val profile: ProfileStore,
+    private val history: HistoryStore,
+) : ViewModel() {
+    private val _state = MutableStateFlow(ChatState())
+    val state = _state.asStateFlow()
+
+    private var job: Job? = null
+    private var failed: ChatRequest? = null
+
+    /** screenText: teks halaman toko di layar, kalau dibuka dari bubble. */
+    fun send(text: String, photoBase64: String? = null, screenText: String? = null) {
+        if (_state.value.working != null) return
+        val products = basket.take()
+        val typed = text.trim()
+        val request = ChatRequest(
+            sessionId = _state.value.sessionId,
+            message = typed + screenText?.let { "\n\n[Teks di layar user saat bertanya: ${it.take(3000)}]" }.orEmpty(),
+            links = products.map { it.toLink() },
+            imageBase64 = photoBase64,
+        )
+        val shown = ChatItem.FromUser(typed, products.map { it.name }, hasPhoto = photoBase64 != null, links = request.links)
+        _state.update { it.copy(items = it.items + shown) }
+        run(request)
+    }
+
+    fun retry() {
+        failed?.let(::run)
+    }
+
+    fun newChat() {
+        job?.cancel()
+        failed = null
+        _state.value = ChatState()
+    }
+
+    fun open(item: HistoryItem) {
+        newChat()
+        _state.value = ChatState(items = item.items, sessionId = item.sessionId)
+    }
+
+    private fun run(request: ChatRequest) {
+        if (_state.value.working != null) return
+        failed = null
+        _state.update {
+            it.copy(working = "Sebentar ya...", writing = "", suggestions = emptyList(), remembered = emptyList(), error = null)
+        }
+        job = viewModelScope.launch {
+            val facts = profile.facts.value
+            try {
+                client.chatStream(request.copy(aboutUser = facts)).collect { event ->
+                    when (event) {
+                        is StreamEvent.Working -> _state.update { it.copy(working = event.step.message) }
+                        is StreamEvent.Text -> _state.update { it.copy(writing = it.writing + event.delta) }
+                        StreamEvent.Reset -> _state.update { it.copy(writing = "") }
+                        is StreamEvent.Done -> {
+                            val answer = event.response
+                            val change = profile.merge(facts, answer.aboutUser)
+                            _state.update {
+                                it.copy(
+                                    items = it.items + ChatItem.FromSiPasti(answer.answer, answer.cards, answer.sources),
+                                    sessionId = answer.sessionId,
+                                    suggestions = answer.suggestions,
+                                    remembered = change.added,
+                                )
+                            }
+                            answer.sessionId?.let { id -> history.save(HistoryItem.of(id, _state.value.items)) }
+                        }
+                    }
+                }
+            } catch (e: SiPastiException) {
+                fail(request, e)
+            } finally {
+                // Kalau dibatalkan oleh chat baru, statusnya sudah milik chat baru itu.
+                if (isActive) _state.update { it.copy(working = null, writing = "") }
+            }
+        }
+    }
+
+    private fun fail(request: ChatRequest, e: SiPastiException) {
+        failed = request
+        if (e is SiPastiException.SessionExpired) {
+            // "Coba lagi" memulai chat baru dengan barang-barang terakhir dari chat ini.
+            val links = _state.value.items.filterIsInstance<ChatItem.FromUser>().flatMap { it.links }
+            failed = request.copy(sessionId = null, links = links.distinctBy { it.url }.takeLast(3))
+            _state.update { it.copy(sessionId = null) }
+        }
+        _state.update { it.copy(error = messageFor(e)) }
+    }
+}
+
+fun messageFor(e: SiPastiException) = when (e) {
+    is SiPastiException.WrongKey -> "Kunci API salah atau belum diisi. Cek local.properties."
+    is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau mulai ulang dengan barang yang sama?"
+    is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
+    is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
+    is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."
+    is SiPastiException.TooSlow -> "Jawabannya kelamaan. Coba lagi ya."
+    is SiPastiException.ServerError -> "Ada yang salah di server. Coba lagi ya."
+}
+```
+
+`ChatScreen.kt`, layar polos yang sudah lengkap fungsinya. Silakan ganti tampilannya sesuai desain:
+
+```kotlin
+package com.satriabajaringan.sipasti
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.satriabajaringan.sipasti.data.Basket
+import com.satriabajaringan.sipasti.data.BasketItem
+import com.satriabajaringan.sipasti.data.ChatItem
+import com.satriabajaringan.sipasti.data.ProductCard
+import com.satriabajaringan.sipasti.data.findLink
+import com.satriabajaringan.sipasti.data.parseMarkdown
+import com.satriabajaringan.sipasti.data.photoAsBase64
+import java.text.NumberFormat
+import java.util.Locale
+import kotlinx.coroutines.launch
+
+@Composable
+fun ChatScreen(viewModel: ChatViewModel) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val basket by viewModel.basket.items.collectAsStateWithLifecycle()
+    var input by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val canSend = state.working == null && basket.all { it.ready }
+    val pickPhoto = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            runCatching { context.contentResolver.photoAsBase64(uri) }
+                .onSuccess { viewModel.send(input, photoBase64 = it); input = "" }
+        }
+    }
+
+    Scaffold(Modifier.fillMaxSize()) { innerPadding ->
+        Column(Modifier.padding(innerPadding).imePadding().padding(16.dp)) {
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                items(state.items) { item ->
+                    when (item) {
+                        is ChatItem.FromUser -> Text("Kamu: ${(item.products + item.text).joinToString("\n")}")
+                        is ChatItem.FromSiPasti -> Answer(item)
+                    }
+                }
+                if (state.writing.isNotEmpty()) item { MarkdownText(state.writing) }
+            }
+            if (state.writing.isEmpty()) state.working?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            if (state.remembered.isNotEmpty()) {
+                // Beri tombol ke halaman "Yang SiPasti ingat" di sini.
+                Text("Kuingat: ${state.remembered.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall)
+            }
+            state.error?.let { message ->
+                Text(message, color = MaterialTheme.colorScheme.error)
+                TextButton(onClick = { viewModel.retry() }) { Text("Coba lagi") }
+            }
+            state.suggestions.forEach { TextButton(onClick = { viewModel.send(it) }, enabled = canSend) { Text(it) } }
+            basket.forEach { BasketRow(it, viewModel.basket) }
+            OutlinedTextField(
+                value = input,
+                onValueChange = { text ->
+                    // Link yang ditempel jadi kartu; yang diketik huruf demi huruf dibiarkan.
+                    val pasted = text.length > input.length + 1 && findLink(text) != null
+                    input = if (pasted && viewModel.basket.add(text) == Basket.Added.YES) "" else text
+                },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text(if (basket.isEmpty()) "Tempel link atau tanya" else "Tanya soal barangnya") },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    enabled = canSend,
+                    onClick = { pickPhoto.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                ) { Text("Foto") }
+                Button(
+                    enabled = canSend && input.isNotBlank(),
+                    onClick = { viewModel.send(input); input = "" },
+                ) { Text("Kirim") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BasketRow(item: BasketItem, basket: Basket) {
+    val preview = item.preview
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            when {
+                item.error != null -> Text(messageFor(item.error))
+                preview == null -> Text("Membuka produk...")
+                item.gone -> Text("Produk ini sudah tidak ada.")
+                !preview.nameFound -> OutlinedTextField(
+                    value = item.typedName,
+                    onValueChange = { basket.typeName(item.url, it) },
+                    label = { Text("Namanya tidak terbaca, boleh diketik") },
+                )
+                else -> ProductSummary(preview)
+            }
+        }
+        if (item.error != null) TextButton(onClick = { basket.load(item.url) }) { Text("Coba lagi") }
+        TextButton(onClick = { basket.remove(item.url) }) { Text("Hapus") }
+    }
+}
+
+/** card.imageUrl adalah fotonya; tampilkan dengan Coil (AsyncImage). */
+@Composable
+private fun ProductSummary(card: ProductCard) {
+    Text(card.title.orEmpty(), maxLines = 1)
+    card.priceIdr?.let { Text(listOfNotNull(rupiah(it), card.variant).joinToString(" · ")) }
+    Text(
+        listOfNotNull(card.marketplace, card.shop).joinToString(" · "),
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
+@Composable
+private fun Answer(item: ChatItem.FromSiPasti) {
+    val context = LocalContext.current
+    var showSources by rememberSaveable { mutableStateOf(false) }
+    fun open(url: String) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        MarkdownText(item.answer)
+        item.cards.forEach { card ->
+            ProductSummary(card)
+            card.url?.let { url -> TextButton(onClick = { open(url) }) { Text("Buka di ${card.marketplace}") } }
+        }
+        if (item.sources.isNotEmpty()) {
+            TextButton(onClick = { showSources = !showSources }) { Text("Sumber (${item.sources.size})") }
+            if (showSources) item.sources.forEach { TextButton(onClick = { open(it.url) }) { Text(it.title) } }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownText(text: String) {
+    val lines = remember(text) { parseMarkdown(text) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        lines.forEach { line ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                line.marker?.let { Text(it) }
+                Text(
+                    buildAnnotatedString {
+                        line.spans.forEach { span ->
+                            val style = SpanStyle(
+                                fontWeight = if (span.bold) FontWeight.Bold else null,
+                                fontStyle = if (span.italic) FontStyle.Italic else null,
+                            )
+                            val url = span.url
+                            if (url == null) withStyle(style) { append(span.text) }
+                            else withLink(LinkAnnotation.Url(url)) { append(span.text) }
+                        }
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun rupiah(value: Long): String =
+    "Rp" + NumberFormat.getIntegerInstance(Locale.forLanguageTag("id-ID")).format(value)
+```
+
+`withLink` butuh Compose UI 1.7 (BOM 2024.09.00) ke atas.
 
 `MainActivity.kt`
 
@@ -1305,30 +1210,36 @@ package com.satriabajaringan.sipasti
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.lifecycleScope
-import com.satriabajaringan.sipasti.data.AnalyzeRequest
-import com.satriabajaringan.sipasti.data.ProductLink
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.satriabajaringan.sipasti.data.Basket
 import com.satriabajaringan.sipasti.data.photoAsBase64
-import com.satriabajaringan.sipasti.data.productFromText
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: CheckViewModel by viewModels()
+    private val app get() = application as SiPastiApplication
+    private val viewModel: ChatViewModel by viewModels {
+        viewModelFactory {
+            initializer { ChatViewModel(app.client, app.basket, app.profile, app.history) }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Saat layar diputar intent yang sama datang lagi; jangan dicek dua kali.
+        // Saat layar diputar intent yang sama datang lagi; jangan ditambah dua kali.
         if (savedInstanceState == null) handleShare(intent)
         setContent {
             SiPastiTheme {
-                CheckScreen(viewModel)
+                ChatScreen(viewModel)
             }
         }
     }
@@ -1341,49 +1252,32 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShare(intent: Intent) {
         if (intent.action != Intent.ACTION_SEND) return
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
+        val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         val photo = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-        when {
-            text.isNotEmpty() -> viewModel.attach(productFromText(text) ?: ProductLink(rawText = text))
-            photo != null -> lifecycleScope.launch {
-                val base64 = runCatching { contentResolver.photoAsBase64(photo) }.getOrNull() ?: return@launch
-                viewModel.start(AnalyzeRequest(imageBase64 = base64), shownText = "(screenshot)")
+        if (photo != null && text.isBlank()) {
+            lifecycleScope.launch {
+                runCatching { contentResolver.photoAsBase64(photo) }.onSuccess { viewModel.send("", photoBase64 = it) }
             }
+            return
+        }
+        when (app.basket.add(text)) {
+            Basket.Added.YES -> Unit
+            Basket.Added.FULL -> Toast.makeText(this, "Maksimal 3 barang. Hapus salah satu dulu.", Toast.LENGTH_SHORT).show()
+            Basket.Added.NO_LINK -> Toast.makeText(this, "Tidak ada link barang di teks itu.", Toast.LENGTH_SHORT).show()
         }
     }
 }
 ```
 
-Share kedua menambah kartu kedua, jadi user bisa membandingkan. Kalau obrolannya sudah berjalan, link barang yang baru ditambahkan ke dalam `question`; server yang menentukan itu pembanding atau barang baru.
+Halaman "Yang SiPasti ingat" cukup membaca `profile.facts` dan memanggil `profile.delete(fact)` atau `profile.deleteAll()`.
 
-### Kalau nama barangnya tidak ketemu
+## 8. Foto dan bubble
 
-Ini jarang: halamannya tidak terbaca, link-nya cuma berisi angka, dan teksnya tidak menyebut nama barang. Atau barangnya memang sudah dihapus dari toko. Jawaban `/analyze` jadi `needs_clarification` dengan `missing_fields` berisi `product_name_or_screenshot`:
+Foto dikirim di `image_base64`, boleh di pesan mana pun: label laptop, kemasan, atau screenshot halaman toko. Fotonya dibaca dulu jadi teks, lalu ikut dipertimbangkan.
 
-```json
-{
-  "session_id": "ses_J8bklAdE…",
-  "status": "needs_clarification",
-  "clarification_question": "Produk di link Shopee ini sudah tidak ada di tokonya. Boleh kirim link lain, atau ketik nama barang yang kamu maksud?",
-  "missing_fields": [
-    "product_name_or_screenshot"
-  ],
-  …
-}
-```
-
-Kirim balasannya sebagai `session_id` + `question`. Isinya cukup nama barang, atau link lain. Screenshot di `image_base64` juga diterima, tapi jangan jadikan itu permintaan utama. Kalau balasannya tetap tidak memuat nama, SiPasti bertanya lagi dengan `missing_fields` yang sama. Di kode atas, `needsProductName` dipakai untuk mengganti petunjuk di kolom chat jadi "Ketik nama barangnya".
-
-Setelah namanya masuk, SiPasti masih bisa bertanya satu kali lagi soal barang milik user, jadi siap-siap menerima `needs_clarification` lebih dari sekali.
-
-## 8. Foto
-
-Foto dikirim di `image_base64`, boleh di pesan pertama atau lanjutan. Contohnya foto label laptop atau screenshot halaman toko.
-
-- Foto tanpa `url` dan `raw_text` dianggap **barang yang mau dicek**. Kalau ada `url` atau `raw_text`, foto dianggap **barang milik user**, misalnya laptopnya, kecuali fotonya jelas halaman toko atau kemasan barang.
 - Base64 polos sudah cukup. Awalan `data:image/jpeg;base64,` juga diterima. JPEG, PNG, dan WebP dikenali.
-- **`/analyze` tidak punya batas ukuran sendiri**, jadi server tidak akan menolak foto besar dengan pesan yang jelas. Yang terjadi: unggahnya lama, lalu bisa gagal. Perkecil di HP: sisi terpanjang 1280 px, JPEG 80, biasanya jadi beberapa ratus KB.
-- Endpoint terpisah `/api/v1/identify-device` (multipart, field `file`) menolak file di atas 10 MB dengan 413. Aplikasi tidak perlu memakainya; `image_base64` sudah cukup untuk obrolan.
+- **`/chat` tidak punya batas ukuran foto sendiri**, jadi foto besar tidak ditolak dengan pesan yang jelas: unggahnya lama, lalu bisa gagal. Perkecil di HP: sisi terpanjang 1280 px, JPEG 80, biasanya jadi beberapa ratus KB.
+- Endpoint `/api/v1/identify-device` (multipart, field `file`, maksimal 10 MB) tidak perlu dipakai untuk chat.
 
 `data/Photo.kt`
 
@@ -1436,16 +1330,21 @@ private fun ContentResolver.readSmall(uri: Uri): Bitmap {
 }
 ```
 
-Pemilih foto di `CheckScreen` (`PickVisualMedia`) tidak butuh izin penyimpanan. Di contoh itu, foto langsung terkirim bersama teks yang sudah diketik.
+Pemilih foto di `ChatScreen` (`PickVisualMedia`) tidak butuh izin penyimpanan. Di contoh itu, foto langsung terkirim bersama teks yang sudah diketik.
+
+**Dari bubble**, saat user sedang di halaman toko dan aplikasi membaca layarnya: kirim teks layarnya di belakang pesan, setelah satu baris kosong, di dalam kurung siku. `send(…, screenText = …)` sudah melakukannya:
+
+```text
+ini cocok buat hp ku?
+
+[Teks di layar user saat bertanya: Charger GaN 65W 3 Port … Rp189.000 …]
+```
+
+Bentuk itu penting: yang di dalam kurung siku setelah baris kosong tidak dianggap kata-kata user, jadi tidak ikut diingat sebagai catatan soal user. Panjang seluruh `message` maksimal 4.000 huruf.
 
 ## 9. Riwayat
 
-Server tidak punya endpoint daftar obrolan, jadi Riwayat disimpan di HP. Sesi di server hilang **7 hari setelah terakhir dipakai**.
-
-Simpan `session_id`, judul, verdict, dan pesan pertamanya. Kalau obrolan dibuka lagi:
-
-- masih di bawah 7 hari: lanjutkan dengan `session_id` + `question`;
-- dapat 404: tampilkan isi lama dari HP, lalu tawarkan cek ulang dengan `firstRequest`.
+Server tidak punya daftar obrolan, jadi Riwayat disimpan di HP. Obrolan di server hilang **7 hari setelah terakhir dipakai**. Setelah itu isinya masih bisa dibaca dari HP, tapi pesan baru dijawab 404, dan `retry()` memulai chat baru dengan barang yang sama.
 
 `data/HistoryStore.kt`
 
@@ -1454,44 +1353,127 @@ package com.satriabajaringan.sipasti.data
 
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
+
+@Serializable
+sealed interface ChatItem {
+    @Serializable
+    @SerialName("user")
+    data class FromUser(
+        val text: String,
+        /** Nama barang yang dilampirkan. */
+        val products: List<String> = emptyList(),
+        val hasPhoto: Boolean = false,
+        /** Untuk memulai ulang saat obrolannya sudah kedaluwarsa. */
+        val links: List<ChatLink> = emptyList(),
+    ) : ChatItem
+
+    @Serializable
+    @SerialName("sipasti")
+    data class FromSiPasti(
+        val answer: String,
+        val cards: List<ProductCard> = emptyList(),
+        val sources: List<Source> = emptyList(),
+    ) : ChatItem
+}
 
 @Serializable
 data class HistoryItem(
     val sessionId: String,
     val title: String,
-    val verdict: Verdict,
-    val headline: String,
-    /** Untuk mengecek ulang saat sesi di server sudah kedaluwarsa. */
-    val firstRequest: AnalyzeRequest,
+    val items: List<ChatItem>,
     val lastUsedAt: Long,
-)
-
-/** Di Android: HistoryStore(File(context.filesDir, "riwayat.json")) */
-class HistoryStore(private val file: File) {
-    suspend fun load(): List<HistoryItem> = withContext(Dispatchers.IO) {
-        if (file.exists()) SiPastiJson.decodeFromString(file.readText()) else emptyList()
+) {
+    companion object {
+        fun of(sessionId: String, items: List<ChatItem>): HistoryItem {
+            val first = items.filterIsInstance<ChatItem.FromUser>().first()
+            val title = first.products.firstOrNull() ?: first.text.ifBlank { "Foto" }
+            return HistoryItem(sessionId, title.take(80), items, System.currentTimeMillis())
+        }
     }
+}
+
+class HistoryStore(private val file: File) {
+    private val lock = Mutex()
+
+    suspend fun load(): List<HistoryItem> = withContext(Dispatchers.IO) { lock.withLock { read() } }
 
     suspend fun save(item: HistoryItem) = withContext(Dispatchers.IO) {
-        val others = load().filter { it.sessionId != item.sessionId }
-        file.writeText(SiPastiJson.encodeToString((listOf(item) + others).take(50)))
+        lock.withLock {
+            val others = read().filter { it.sessionId != item.sessionId }
+            file.writeText(SiPastiJson.encodeToString((listOf(item) + others).take(20)))
+        }
     }
+
+    private fun read(): List<HistoryItem> =
+        runCatching { SiPastiJson.decodeFromString<List<HistoryItem>>(file.readText()) }.getOrDefault(emptyList())
 }
 ```
 
-Contoh ini menyimpan ringkasannya saja. Kalau mau menampilkan ulang seluruh obrolan, simpan juga daftar pesannya. Kalau pesan pertamanya berisi foto, kosongkan `imageBase64` sebelum disimpan supaya file-nya tidak membengkak. Panggil `save` satu per satu, jangan bersamaan.
+## 10. Kalau gagal, dan batasnya
 
-## 10. Kesalahan yang sering terjadi
+`SiPastiClient` mengubah semua kegagalan jadi `SiPastiException`, jadi layar cukup menampilkan `messageFor(e)`.
 
-- **Timeout.** Bawaan OkHttp cuma 10 detik, padahal analisis bisa 20 detik atau lebih. Pakai 120 detik seperti di `SiPastiClient`.
-- **`session_id` lama dipakai terus.** Timpa dengan yang dari jawaban terakhir, setiap kali.
-- **Mengirim ulang `url` atau `raw_text` di pesan lanjutan.** Cukup `session_id` dan `question`.
-- **Menganggap `alternatives` selalu ada.** Sering kosong, dan itu normal: SiPasti hanya menyarankan barang yang halamannya terbaca dan harganya jelas.
-- **Menganggap `missing_fields` daftar tetap.** Tampilkan `clarification_question` saja.
-- **Membuat request di main thread.** `analyze()` dan `analyzeStream()` sudah pindah thread sendiri; panggil dari `viewModelScope`.
-- **`BuildConfig` tidak ditemukan.** Cek `buildConfig = true`, lalu build sekali.
+| Yang terjadi | Jawaban server | Di aplikasi |
+|---|---|---|
+| Kunci salah atau kosong | 401 `{"error": …}` | `WrongKey`. Ini urusan developer, bukan user |
+| Obrolan tidak ada atau kedaluwarsa | 404, `SESSION_NOT_FOUND` | `SessionExpired`. Tawarkan mulai ulang |
+| Isi request salah | 400 atau 422 `{"detail": …}` | `ServerError`. Bug di aplikasi; baca `detail` di Logcat |
+| Terlalu sering | 429 dengan header `Retry-After` (detik) | `TooManyRequests` |
+| Jawaban gagal dibuat | 502, atau event `error`, `CHAT_FAILED` | `ServerError` |
+| Database mati | 503, `DATABASE_UNAVAILABLE` | `StorageDown`. Chat lama tidak bisa dilanjutkan; chat baru masih dijawab, dengan `session_id: null` |
+| Model AI belum diatur di server | 503, `LLM_UNAVAILABLE` | `ServerError` |
+| Internet putus, atau stream berhenti tanpa `done` | tidak ada | `NoConnection` |
+| Lebih dari 120 detik tanpa kabar | tidak ada | `TooSlow` |
+
+Contoh asli:
+
+```json
+{"error":"Session not found or expired. Please start a new chat.","code":"SESSION_NOT_FOUND"}
+```
+
+```json
+{"detail":"Validation error","errors":[{"path":"message","message":"At least one of 'message', 'links', or 'image_base64' must be provided."}]}
+```
+
+| Batas | |
+|---|---|
+| Permintaan | **15 per menit per alamat IP**, termasuk `/preview` dan yang gagal. Satu Wi-Fi biasanya berbagi satu IP, jadi jatahnya dibagi satu tim |
+| `message` | 4.000 huruf |
+| `links` | 3 per pesan; `text`-nya 1.000 huruf |
+| `about_user` | 30 catatan, masing-masing 200 huruf |
+| Waktu satu jawaban | 75 detik, lalu dijawab dengan yang sudah ada |
+| Umur obrolan | 7 hari setelah terakhir dipakai |
+
+Jangan membuat retry otomatis; pakai tombol "Coba lagi". Yang gagal pun dihitung.
+
+Yang juga sering bikin bingung:
+
+- **Timeout.** Bawaan OkHttp cuma 10 detik. Pakai 120 seperti di `SiPastiClient`.
+- **Teks dobel di layar.** Event `reset` belum ditangani.
+- **Bintang-bintang di jawaban** (`**tebal**`). `answer` itu Markdown, lihat [bagian 3](#markdown).
+- **Catatan yang sudah dihapus muncul lagi.** Pakai `profile.merge()`, jangan menimpa daftarnya.
 - **401 padahal kunci sudah diisi.** Cek tidak ada spasi atau tanda kutip di `local.properties`, lalu Sync dan build ulang.
-- **Pertanyaan sama, kata-kata jawabannya beda.** Normal, jawabannya ditulis ulang tiap kali. Jangan membuat logika dari isi teksnya; pakai `verdict` dan `status`.
+- **`BuildConfig` tidak ditemukan.** Cek `buildConfig = true`, lalu build sekali.
+
+## 11. Pindah dari versi lama
+
+| Dulu | Sekarang |
+|---|---|
+| `/api/v1/analyze`, `/analyze/stream` | `/api/v1/chat`, `/chat/stream` |
+| `url` + `raw_text`, `compare_with` | `links: [{url, text}]`, sampai 3, di pesan mana pun |
+| `question` | `message` |
+| `profile` | `about_user`, daftar teks yang disimpan aplikasi |
+| `status`, `clarification_question`, `missing_fields` | Tidak ada. Pertanyaan balik ada di `answer` |
+| `verdict`, `verdict_label`, `headline`, `summary`, `reasons`, `evidence` | Satu `answer` |
+| `product`, `compared_product`, `alternatives` | `cards` |
+| `reviews_checked` | Tidak ada. Ulasan Tokopedia sekarang benar-benar dibaca; ulasan Shopee tidak bisa |
+| Event `progress`, `clarification`, `result` | `step`, `text`, `reset`, `done` |
+| `session_id` bisa berganti di tengah chat | Tetap sama |
+
+`/preview` masih ada, tapi `variants` dan `review_count` hilang. Obrolan dari versi lama tidak bisa dilanjutkan, jadi kosongkan Riwayat lama saat aplikasinya diperbarui.
