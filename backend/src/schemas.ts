@@ -15,6 +15,7 @@ export const ConversationMessageSchema = z.object({
 
 export const AnalyzeRequestSchema = z
   .object({
+    session_id: z.string().trim().min(1).nullable().optional(),
     url: z.string().nullable().optional(),
     raw_text: z.string().nullable().optional(),
     profile: UserProfileSchema.nullable().optional(),
@@ -23,9 +24,24 @@ export const AnalyzeRequestSchema = z
     conversation: z.array(ConversationMessageSchema).optional().default([]),
   })
   .superRefine((data, ctx) => {
+    const hasSession = Boolean(data.session_id && data.session_id.trim().length > 0);
     const hasUrl = Boolean(data.url && data.url.trim().length > 0);
     const hasText = Boolean(data.raw_text && data.raw_text.trim().length > 0);
     const hasImage = Boolean(data.image_base64 && data.image_base64.trim().length > 0);
+    const hasQuestion = Boolean(data.question && data.question.trim().length > 0);
+
+    if (hasSession) {
+      if (!hasQuestion && !hasText && !hasImage && !hasUrl) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "When 'session_id' is provided, at least one of 'question', 'raw_text', 'image_base64', or 'url' must be provided.",
+          path: ["question"],
+        });
+      }
+      return;
+    }
+
     if (!hasUrl && !hasText && !hasImage) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -51,10 +67,14 @@ export const AlternativeProductSchema = z.object({
   reason: z.string(),
   url: z.string().nullable().optional().default(null),
   marketplace: z.string(),
+  image_url: z.string().nullable().optional().default(null),
 });
 
 export const AnalyzeResponseSchema = z.object({
+  session_id: z.string().nullable().optional().default(null),
   status: z.enum(["complete", "needs_clarification"]).optional().default("complete"),
+  is_follow_up: z.boolean().optional().default(false),
+  answer: z.string().nullable().optional().default(null),
   clarification_question: z.string().nullable().optional().default(null),
   missing_fields: z.array(z.string()).optional().default([]),
   verdict: z.enum(["green", "yellow", "red"]),
@@ -64,6 +84,7 @@ export const AnalyzeResponseSchema = z.object({
   evidence: z.array(z.string()),
   product: ProductPreviewSchema,
   alternatives: z.array(AlternativeProductSchema),
+  reviews_checked: z.boolean().optional().default(false),
   analysis_mode: z.enum(["live", "mock"]),
 });
 
@@ -76,6 +97,8 @@ export const IdentifyDeviceResponseSchema = z.object({
 
 export const HealthResponseSchema = z.object({
   ok: z.boolean(),
+  database_configured: z.boolean(),
+  database_ok: z.boolean(),
   api_key_required: z.boolean(),
   rate_limit_max_requests: z.number().int().positive(),
   tavily_configured: z.boolean(),

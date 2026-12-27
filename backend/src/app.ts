@@ -1,16 +1,53 @@
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
-import { identifyDeviceFromUpload, runCompatibilityAgent } from "./agent/compatibilityAgent.js";
+import {
+  SessionNotFoundError,
+  identifyDeviceFromUpload,
+  runCompatibilityAgent,
+} from "./agent/compatibilityAgent.js";
 import { loadConfig, type AppConfig } from "./config.js";
+import {
+  DatabaseUnavailableError,
+  PostgresSessionStore,
+  type SessionStore,
+} from "./db/sessionStore.js";
 import { apiKeyAuth, rateLimiter } from "./middleware/security.js";
+import { buildOpenApiSpec, renderSwaggerUiHtml } from "./openapi.js";
 import { AnalyzeRequestSchema, HealthResponseSchema } from "./schemas.js";
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
-export function createApp(configOverride?: AppConfig): Hono {
+export interface CreateAppOptions {
+  config?: AppConfig;
+  sessionStore?: SessionStore | null;
+}
+
+export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono {
+  let configOverride: AppConfig | undefined;
+  let sessionStoreOverride: SessionStore | null | undefined;
+
+  if (configOrOptions && "port" in configOrOptions) {
+    configOverride = configOrOptions;
+  } else if (configOrOptions) {
+    configOverride = configOrOptions.config;
+    sessionStoreOverride = configOrOptions.sessionStore;
+  }
+
   const app = new Hono();
   const resolveConfig = (): AppConfig => configOverride ?? loadConfig();
+
+  let defaultStore: SessionStore | null = null;
+  const resolveSessionStore = (): SessionStore | null => {
+    if (sessionStoreOverride !== undefined) return sessionStoreOverride;
+    if (!defaultStore) {
+      const cfg = resolveConfig();
+      if (cfg.databaseConfigured) {
+        defaultStore = new PostgresSessionStore(cfg.databaseUrl);
+      }
+    }
+    return defaultStore;
+  };
 
   app.use(
     "*",
@@ -24,10 +61,22 @@ export function createApp(configOverride?: AppConfig): Hono {
   app.use("/api/v1/*", rateLimiter(resolveConfig));
   app.use("/api/v1/*", apiKeyAuth(resolveConfig));
 
-  app.get("/health", (c) => {
+  app.get("/", (c) => c.redirect("/docs", 302));
+
+  app.get("/openapi.json", (c) => c.json(buildOpenApiSpec()));
+
+  app.get("/docs", (c) => c.html(renderSwaggerUiHtml()));
+
+  app.get("/health", async (c) => {
     const config = resolveConfig();
+    const store = resolveSessionStore();
+    const databaseConfigured = Boolean(store?.configured);
+    const databaseOk = store && databaseConfigured ? await store.ping() : false;
+
     const body = HealthResponseSchema.parse({
       ok: true,
+      database_configured: databaseConfigured,
+      database_ok: databaseOk,
       api_key_required: config.apiKeyRequired,
       rate_limit_max_requests: config.rateLimitMaxRequests,
       tavily_configured: config.tavilyConfigured,
@@ -66,9 +115,28 @@ export function createApp(configOverride?: AppConfig): Hono {
 
     try {
       const config = resolveConfig();
-      const result = await runCompatibilityAgent(parsed.data, config);
+      const store = resolveSessionStore();
+      const result = await runCompatibilityAgent(parsed.data, config, undefined, store);
       return c.json(result);
     } catch (error) {
+      if (error instanceof SessionNotFoundError) {
+        return c.json(
+          {
+            error: "Session not found or expired. Please start a new analysis.",
+            code: "SESSION_NOT_FOUND",
+          },
+          404,
+        );
+      }
+      if (error instanceof DatabaseUnavailableError) {
+        return c.json(
+          {
+            error: "Session storage is temporarily unavailable. Please try again shortly.",
+            code: "DATABASE_UNAVAILABLE",
+          },
+          503,
+        );
+      }
       const message = error instanceof Error ? error.message : String(error);
       return c.json({ detail: `Analysis pipeline failed: ${message}` }, 502);
     }
@@ -97,6 +165,43 @@ export function createApp(configOverride?: AppConfig): Hono {
     }
 
     const config = resolveConfig();
+    const store = resolveSessionStore();
+
+    // Validate session existence & DB health BEFORE opening the SSE stream so 404 / 503 return clean HTTP codes!
+    if (parsed.data.session_id) {
+      if (!store || !store.configured) {
+        return c.json(
+          {
+            error: "Session storage is temporarily unavailable. Please try again shortly.",
+            code: "DATABASE_UNAVAILABLE",
+          },
+          503,
+        );
+      }
+      try {
+        const existing = await store.getSession(parsed.data.session_id);
+        if (!existing) {
+          return c.json(
+            {
+              error: "Session not found or expired. Please start a new analysis.",
+              code: "SESSION_NOT_FOUND",
+            },
+            404,
+          );
+        }
+      } catch (error) {
+        if (error instanceof DatabaseUnavailableError) {
+          return c.json(
+            {
+              error: "Session storage is temporarily unavailable. Please try again shortly.",
+              code: "DATABASE_UNAVAILABLE",
+            },
+            503,
+          );
+        }
+        throw error;
+      }
+    }
 
     return streamSSE(c, async (stream) => {
       let eventId = 1;
@@ -110,13 +215,18 @@ export function createApp(configOverride?: AppConfig): Hono {
           }),
         });
 
-        const result = await runCompatibilityAgent(parsed.data, config, async (evt) => {
-          await stream.writeSSE({
-            id: String(eventId++),
-            event: "progress",
-            data: JSON.stringify(evt),
-          });
-        });
+        const result = await runCompatibilityAgent(
+          parsed.data,
+          config,
+          async (evt) => {
+            await stream.writeSSE({
+              id: String(eventId++),
+              event: "progress",
+              data: JSON.stringify(evt),
+            });
+          },
+          store,
+        );
 
         await stream.writeSSE({
           id: String(eventId++),
@@ -125,10 +235,16 @@ export function createApp(configOverride?: AppConfig): Hono {
         });
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        const code =
+          error instanceof SessionNotFoundError
+            ? "SESSION_NOT_FOUND"
+            : error instanceof DatabaseUnavailableError
+              ? "DATABASE_UNAVAILABLE"
+              : "ANALYSIS_ERROR";
         await stream.writeSSE({
           id: String(eventId++),
           event: "error",
-          data: JSON.stringify({ detail: message }),
+          data: JSON.stringify({ detail: message, code }),
         });
       }
     });

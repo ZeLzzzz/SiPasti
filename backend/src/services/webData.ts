@@ -54,6 +54,58 @@ const TRACKING_PARAMS = new Set([
   "is_from_signup",
 ]);
 
+const TOKOPEDIA_NON_PRODUCT_FIRST_SEGMENTS = new Set([
+  "find",
+  "search",
+  "p",
+  "discovery",
+  "promo",
+  "blog",
+  "help",
+  "katalog",
+  "tag",
+  "hot",
+  "recommended",
+  "rekomendasi",
+  "official-store",
+  "cart",
+  "login",
+  "register",
+  "wishlist",
+  "tokopedia-care",
+  "s",
+  "v",
+  "mitra",
+  "now",
+  "play",
+  "feed",
+  "artikel",
+]);
+
+const TOKOPEDIA_NON_PRODUCT_SECOND_SEGMENTS = new Set([
+  "product",
+  "review",
+  "info",
+  "etalase",
+  "home",
+  "page",
+]);
+
+const TRUSTED_MARKETPLACE_IMAGE_HOSTS: Record<string, string[]> = {
+  Tokopedia: ["images.tokopedia.net", "ecs7.tokopedia.net", "p16-images-sign-sg.tokopedia-static.net", "tokopedia-static.net"],
+  Shopee: ["susercontent.com", "cf.shopee.co.id", "down-id.img.susercontent.com"],
+  Blibli: ["static-src.com", "blibli.com"],
+};
+
+const BLOCKED_IMAGE_HOST_MARKERS = [
+  "lookaside.instagram.com",
+  "placehold.co",
+  "media-amazon.com",
+  "images-na.ssl-images-amazon.com",
+  "gravatar.com",
+  "favicon",
+];
+
 export type ProductCategory = "charger" | "fashion" | "bag" | "game" | "generic";
 
 export interface ResolvedProductUrl {
@@ -71,6 +123,7 @@ export interface ScrapedProductData {
   specs: Record<string, string>;
   category: ProductCategory;
   scrape_mode: "live" | "mock";
+  reviews_checked: boolean;
   unresolved_product?: boolean;
 }
 
@@ -94,12 +147,14 @@ interface TavilySearchResponse {
   images?: Array<string | { url?: string }>;
 }
 
+interface TavilyExtractItem {
+  url?: string;
+  raw_content?: string;
+  images?: string[];
+}
+
 interface TavilyExtractResponse {
-  results?: Array<{
-    url?: string;
-    raw_content?: string;
-    images?: string[];
-  }>;
+  results?: TavilyExtractItem[];
   failed_results?: Array<{
     url?: string;
     error?: string;
@@ -124,6 +179,77 @@ export function isIndonesianMarketplaceUrl(url?: string | null): boolean {
     return INDONESIAN_MARKETPLACE_DOMAINS.some(
       (domain) => host === domain || host.endsWith(`.${domain}`),
     );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Strictly validates that a URL is an actual product detail page (PDP) on
+ * tokopedia.com, shopee.co.id, or blibli.com — rejecting /find/, /search,
+ * category, editorial/blog, and shop-home pages.
+ */
+export function isRealMarketplaceProductPageUrl(url?: string | null): boolean {
+  if (!url || !url.trim()) return false;
+  try {
+    const parsed = new URL(url.includes("://") ? url : `https://${url}`);
+    const host = parsed.hostname.toLowerCase();
+    const path = parsed.pathname.replace(/\/+$/, "");
+    const segments = path.split("/").filter(Boolean);
+
+    if (host === "tokopedia.com" || host === "www.tokopedia.com" || host === "m.tokopedia.com") {
+      if (segments.length < 2) return false;
+      const first = segments[0].toLowerCase();
+      const second = segments[1].toLowerCase();
+      if (TOKOPEDIA_NON_PRODUCT_FIRST_SEGMENTS.has(first)) return false;
+      if (TOKOPEDIA_NON_PRODUCT_SECOND_SEGMENTS.has(second)) return false;
+      // Product slugs on Tokopedia have multiple words separated by hyphens or trailing numeric ID.
+      return second.length >= 6 && (second.includes("-") || /\d{5,}/.test(second));
+    }
+
+    if (host === "shopee.co.id" || host === "www.shopee.co.id") {
+      if (/^\/product\/\d+\/\d+$/i.test(path)) return true;
+      if (segments.length === 1 && /-i\.\d+\.\d+$/i.test(segments[0])) return true;
+      return false;
+    }
+
+    if (host === "blibli.com" || host === "www.blibli.com") {
+      return /^\/p\/[^/]+\/(?:ps|pc)--[A-Za-z0-9-]+$/i.test(path);
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+export function isTrustedMarketplaceImageUrl(
+  imageUrl?: string | null,
+  marketplace?: string | null,
+): boolean {
+  if (!imageUrl || !imageUrl.trim()) return false;
+  const trimmed = imageUrl.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return false;
+  const lowered = trimmed.toLowerCase();
+  if (BLOCKED_IMAGE_HOST_MARKERS.some((marker) => lowered.includes(marker))) {
+    return false;
+  }
+  // Skip SVG icons / logos / banners / sprites
+  if (/\.(?:svg|ico)(?:\?|$)/i.test(lowered) || /(?:logo|icon|badge|sprite|banner-promo|avatar)/i.test(lowered)) {
+    return false;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (marketplace && TRUSTED_MARKETPLACE_IMAGE_HOSTS[marketplace]) {
+      return TRUSTED_MARKETPLACE_IMAGE_HOSTS[marketplace].some(
+        (allowed) => host === allowed || host.endsWith(`.${allowed}`),
+      );
+    }
+    return Object.values(TRUSTED_MARKETPLACE_IMAGE_HOSTS)
+      .flat()
+      .some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
   } catch {
     return false;
   }
@@ -156,27 +282,6 @@ function unwrapWrapperUrl(rawUrl: string): string {
     return parsed.toString();
   } catch {
     return rawUrl;
-  }
-}
-
-function isCanonicalMarketplaceProductUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl);
-    const host = parsed.hostname.toLowerCase();
-    const path = parsed.pathname;
-    if (host.endsWith("tokopedia.com") && !host.startsWith("tk.")) {
-      const parts = path.split("/").filter(Boolean);
-      return parts.length >= 2;
-    }
-    if (host.endsWith("shopee.co.id") && !host.startsWith("s.")) {
-      return /\/product\/\d+\/\d+/i.test(path) || /-i\.\d+\.\d+/i.test(path);
-    }
-    if (host.endsWith("blibli.com")) {
-      return path.includes("/p/");
-    }
-    return false;
-  } catch {
-    return false;
   }
 }
 
@@ -318,7 +423,6 @@ export function slugToTitle(url?: string | null): string | null {
       .map((s) => decodeURIComponent(s))
       .filter((s) => s.length > 0 && !ignored.has(s.toLowerCase()) && !/^[\d.i]+$/.test(s));
 
-    // On Tokopedia (/shop-name/product-slug), skip the leading shop slug when a product slug exists.
     if (host.endsWith("tokopedia.com") && segments.length >= 2) {
       segments = segments.slice(1);
     }
@@ -326,14 +430,12 @@ export function slugToTitle(url?: string | null): string | null {
     if (segments.length === 0) return null;
 
     const longest = segments.reduce((a, b) => (b.length > a.length ? b : a));
-    // Strip Shopee "-i.<shopid>.<itemid>" and Tokopedia long numeric IDs (e.g. "-1734929141663630873-1735422132575438361").
-    let slug = longest
+    const slug = longest
       .replace(/-i\.\d+\.\d+$/i, "")
       .replace(/(?:-\d{8,})+$/g, "")
       .replace(/-[0-9a-f]{5,}$/i, "");
 
     const cleaned = slug.replace(/[-_+]+/g, " ").replace(/\s+/g, " ").trim();
-    // Reject short random alphanumeric codes with no spaces (e.g. shortlink remnants).
     if (cleaned.length < 4 || (!cleaned.includes(" ") && /^[A-Za-z0-9]{5,14}$/.test(cleaned))) {
       return null;
     }
@@ -342,6 +444,17 @@ export function slugToTitle(url?: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+export function extractRawTextTitle(rawText: string): string {
+  const firstLine = rawText.split(/\r?\n/)[0]?.trim() ?? rawText.trim();
+  // Take up to the first sentence / price separator for a clean locked product title.
+  const beforePeriod = firstLine.split(/\.\s+/)[0]?.trim() ?? firstLine;
+  const cleaned = beforePeriod
+    .replace(/\s*(?:Rp\.?\s*|IDR\s*)(\d{1,3}(?:[.,]\d{3})+|\d{4,9})\b.*$/i, "")
+    .replace(/[,\s-]+$/, "")
+    .trim();
+  return (cleaned.length >= 4 ? cleaned : firstLine).slice(0, 140);
 }
 
 export async function resolveProductUrl(
@@ -374,7 +487,6 @@ export async function resolveProductUrl(
         });
 
         const location = response.headers.get("location");
-        // Consume/cancel body to avoid leaking sockets.
         await response.body?.cancel().catch(() => undefined);
 
         if (location && response.status >= 300 && response.status < 400) {
@@ -382,8 +494,7 @@ export async function resolveProductUrl(
           if (nextUrl === current) break;
           current = nextUrl;
           wasRedirected = true;
-          // Stop as soon as we reach a canonical marketplace product URL to avoid blocked GET timeouts.
-          if (isCanonicalMarketplaceProductUrl(current)) {
+          if (isRealMarketplaceProductPageUrl(current)) {
             break;
           }
           continue;
@@ -474,9 +585,18 @@ function extractMarkdownHeadingTitle(text: string): string | null {
   return match[1].replace(/[*`\\[\]]+/g, "").replace(/\s+/g, " ").trim();
 }
 
-function extractRatingAndReviews(text: string): { rating: number | null; reviewCount: number | null } {
+/**
+ * Extracts rating (out of 5) and actual review/rating count.
+ * Explicitly does NOT count "terjual" (units sold) as reviews.
+ */
+export function extractRatingAndReviews(text: string): {
+  rating: number | null;
+  reviewCount: number | null;
+} {
   const ratingMatch = text.match(/\b([34]\.\d|5\.0)\s*(?:\/\s*5|out of 5|bintang|stars?)/i);
-  const reviewMatch = text.match(/(\d{1,3}(?:[.,]\d{3})+|\d{1,5})\s*(?:ulasan|penilaian|terjual|reviews?|ratings?)/i);
+  const reviewMatch = text.match(
+    /(\d{1,3}(?:[.,]\d{3})+|\d{1,5})\s*(?:ulasan|penilaian|reviews?|ratings?)\b/i,
+  );
   const rating = ratingMatch?.[1] ? Number.parseFloat(ratingMatch[1]) : null;
   const reviewCount = reviewMatch?.[1]
     ? Number.parseInt(reviewMatch[1].replace(/[^\d]/g, ""), 10)
@@ -487,11 +607,16 @@ function extractRatingAndReviews(text: string): { rating: number | null; reviewC
   };
 }
 
-function firstImageUrl(images?: Array<string | { url?: string }>): string | null {
+function firstTrustedMarketplaceImage(
+  images: Array<string | { url?: string }> | undefined,
+  marketplace: string,
+): string | null {
   if (!images || images.length === 0) return null;
   for (const item of images) {
     const url = typeof item === "string" ? item : item?.url;
-    if (url && /^https?:\/\//i.test(url)) return url;
+    if (url && isTrustedMarketplaceImageUrl(url, marketplace)) {
+      return url;
+    }
   }
   return null;
 }
@@ -533,7 +658,11 @@ async function tavilySearch(
   return data;
 }
 
-async function tavilyExtract(url: string, config: AppConfig): Promise<TavilyExtractResponse> {
+async function tavilyExtractUrls(
+  urls: string[],
+  config: AppConfig,
+  timeoutMs = 10_000,
+): Promise<TavilyExtractResponse> {
   const started = Date.now();
   const response = await fetch(TAVILY_EXTRACT_ENDPOINT, {
     method: "POST",
@@ -542,10 +671,10 @@ async function tavilyExtract(url: string, config: AppConfig): Promise<TavilyExtr
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      urls: [url],
+      urls,
       include_images: true,
     }),
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 
   if (!response.ok) {
@@ -555,7 +684,7 @@ async function tavilyExtract(url: string, config: AppConfig): Promise<TavilyExtr
 
   const data = (await response.json()) as TavilyExtractResponse;
   console.info(
-    `[SiPasti] Tavily extract finished (results=${data.results?.length ?? 0}, failed=${data.failed_results?.length ?? 0}, ms=${Date.now() - started})`,
+    `[SiPasti] Tavily extract finished (requested=${urls.length}, results=${data.results?.length ?? 0}, failed=${data.failed_results?.length ?? 0}, ms=${Date.now() - started})`,
   );
   return data;
 }
@@ -629,6 +758,44 @@ async function fetchViaBrightData(url: string, config: AppConfig): Promise<strin
   return response.text();
 }
 
+function buildRawTextProduct(
+  rawText: string,
+  url: string | null,
+  marketplace: string,
+  mode: "live" | "mock",
+): ScrapedProductData {
+  const title = extractRawTextTitle(rawText);
+  const priceIdr = extractPriceIdr(rawText);
+  const { rating, reviewCount } = extractRatingAndReviews(rawText);
+  const category = detectCategory(`${url ?? ""} ${rawText}`, marketplace);
+
+  const specs: Record<string, string> = {
+    data_source: "user_raw_text",
+    marketplace,
+  };
+  const wattMatch = rawText.match(/(\d{2,3})\s?w\b/i);
+  if (wattMatch?.[1]) {
+    specs.stated_max_watt = `${wattMatch[1]}W`;
+  }
+
+  return {
+    preview: {
+      title,
+      price_idr: priceIdr,
+      marketplace,
+      rating,
+      review_count: reviewCount,
+      url,
+      image_url: null, // Never invent or attach an unrelated image for raw text input
+    },
+    description: rawText,
+    specs,
+    category,
+    scrape_mode: mode,
+    reviews_checked: false,
+  };
+}
+
 function mockScrapeProduct(params: {
   url?: string | null;
   rawText?: string | null;
@@ -636,11 +803,16 @@ function mockScrapeProduct(params: {
   const url = params.url?.trim() || null;
   const rawText = params.rawText?.trim() || null;
   const marketplace = detectMarketplace(url);
+
+  if (!url && rawText) {
+    return buildRawTextProduct(rawText, null, marketplace, "mock");
+  }
+
   const combined = [url, rawText].filter(Boolean).join(" ");
   const category = detectCategory(combined, marketplace);
   const extractedPrice = extractPriceIdr(rawText ?? "");
   const titleFromSlug = slugToTitle(url);
-  const firstLine = rawText ? rawText.split(/\r?\n/)[0]?.trim().slice(0, 120) : null;
+  const firstLine = rawText ? extractRawTextTitle(rawText) : null;
 
   if (category === "charger") {
     const wattMatch = combined.match(/(\d{2,3})\s?w\b/i);
@@ -655,7 +827,7 @@ function mockScrapeProduct(params: {
         rating: 4.9,
         review_count: 2840,
         url,
-        image_url: "https://placehold.co/600x600/png?text=GaN+Charger",
+        image_url: null,
       },
       description:
         rawText ??
@@ -673,6 +845,7 @@ function mockScrapeProduct(params: {
       },
       category,
       scrape_mode: "mock",
+      reviews_checked: false,
     };
   }
 
@@ -687,7 +860,7 @@ function mockScrapeProduct(params: {
         rating: 4.8,
         review_count: 1120,
         url,
-        image_url: "https://placehold.co/600x600/png?text=Apparel",
+        image_url: null,
       },
       description:
         rawText ?? `${title}. Bahan katun kanvas nyaman dipakai harian, tersedia size M, L, XL.`,
@@ -700,6 +873,7 @@ function mockScrapeProduct(params: {
       },
       category,
       scrape_mode: "mock",
+      reviews_checked: false,
     };
   }
 
@@ -716,7 +890,7 @@ function mockScrapeProduct(params: {
         rating: 4.8,
         review_count: 865,
         url,
-        image_url: "https://placehold.co/600x600/png?text=Daily+Bag",
+        image_url: null,
       },
       description:
         rawText ??
@@ -729,6 +903,7 @@ function mockScrapeProduct(params: {
       },
       category,
       scrape_mode: "mock",
+      reviews_checked: false,
     };
   }
 
@@ -743,7 +918,7 @@ function mockScrapeProduct(params: {
         rating: 4.7,
         review_count: 15420,
         url,
-        image_url: "https://placehold.co/600x600/png?text=Steam+Game",
+        image_url: null,
       },
       description:
         rawText ?? `${title}. Membutuhkan Windows 64-bit, GPU diskrit, dan penyimpanan SSD.`,
@@ -756,6 +931,7 @@ function mockScrapeProduct(params: {
       },
       category,
       scrape_mode: "mock",
+      reviews_checked: false,
     };
   }
 
@@ -768,7 +944,7 @@ function mockScrapeProduct(params: {
       rating: 4.7,
       review_count: 340,
       url,
-      image_url: "https://placehold.co/600x600/png?text=Product",
+      image_url: null,
     },
     description: rawText ?? `${title} dari ${marketplace}.`,
     specs: {
@@ -777,6 +953,7 @@ function mockScrapeProduct(params: {
     },
     category,
     scrape_mode: "mock",
+    reviews_checked: false,
   };
 }
 
@@ -787,109 +964,116 @@ export async function scrapeProduct(
   const rawUrl = params.url?.trim() || null;
   const rawText = params.rawText?.trim() || null;
 
+  // When the user submits raw_text WITHOUT a URL, lock strictly to the given text.
+  // Never overwrite title/price/specs or attach random images from unrelated web listings!
+  if (!rawUrl && rawText) {
+    return buildRawTextProduct(
+      rawText,
+      null,
+      "Manual Input",
+      config.tavilyConfigured ? "live" : "mock",
+    );
+  }
+
   const resolved = rawUrl ? await resolveProductUrl(rawUrl) : null;
   const url = resolved?.resolvedUrl ?? rawUrl;
   const marketplace = resolved?.marketplace ?? detectMarketplace(url);
   const slugTitle = resolved?.titleHint ?? slugToTitle(url);
-  const firstLine = rawText ? rawText.split(/\r?\n/)[0]?.trim().slice(0, 120) : null;
+  const rawTextTitle = rawText ? extractRawTextTitle(rawText) : null;
 
-  // 1. Primary live path: Tavily Extract on RESOLVED URL -> fallback to Tavily Search enrichment from readable slug/rawText.
-  if (config.tavilyConfigured) {
-    if (url) {
-      try {
-        const extracted = await tavilyExtract(url, config);
-        const page = extracted.results?.[0];
-        if (page?.raw_content && !isBlockedContent(page.raw_content)) {
-          const rawContent = page.raw_content;
-          const headingTitle = extractMarkdownHeadingTitle(rawContent);
-          const text = rawContent.replace(/\s+/g, " ").trim();
-          const title = headingTitle || slugTitle || firstLine || text.slice(0, 100);
-          const priceIdr = extractPriceIdr(rawContent) ?? extractPriceIdr(rawText ?? "");
-          const { rating, reviewCount } = extractRatingAndReviews(text);
-          const category = detectCategory(`${url} ${title} ${text.slice(0, 800)}`, marketplace);
+  // 1. Primary live path: Tavily Extract directly on the RESOLVED URL.
+  if (config.tavilyConfigured && url) {
+    try {
+      const extracted = await tavilyExtractUrls([url], config, 10_000);
+      const page = extracted.results?.[0];
+      if (page?.raw_content && !isBlockedContent(page.raw_content)) {
+        const rawContent = page.raw_content;
+        const headingTitle = extractMarkdownHeadingTitle(rawContent);
+        const text = rawContent.replace(/\s+/g, " ").trim();
+        const title = headingTitle || slugTitle || rawTextTitle || text.slice(0, 100);
+        const priceIdr = extractPriceIdr(rawContent) ?? extractPriceIdr(rawText ?? "");
+        const { rating, reviewCount } = extractRatingAndReviews(text);
+        const category = detectCategory(`${url} ${title} ${text.slice(0, 800)}`, marketplace);
+        const imageUrl = firstTrustedMarketplaceImage(page.images, marketplace);
 
-          return {
-            preview: {
-              title: title.slice(0, 180),
-              price_idr: priceIdr,
-              marketplace,
-              rating,
-              review_count: reviewCount,
-              url,
-              image_url: firstImageUrl(page.images),
-            },
-            description: text.slice(0, 2200),
-            specs: {
-              data_source: "tavily_extract",
-              resolved_url: url,
-              marketplace,
-              ...(slugTitle ? { url_slug_title: slugTitle } : {}),
-            },
-            category,
-            scrape_mode: "live",
-          };
-        }
-      } catch (error) {
-        const msg = error instanceof Error ? error.message : String(error);
-        console.warn(`[SiPasti] Tavily extract skipped (${msg}); checking slug/text enrichment.`);
-      }
-    }
-
-    // NEVER search Tavily using a bare shortlink code or numeric-only URL!
-    const searchSubject = slugTitle || firstLine || "";
-    if (searchSubject.length >= 4) {
-      try {
-        const query = `${searchSubject} harga Indonesia spesifikasi review ${marketplace !== "Manual Input" ? marketplace : ""}`.trim();
-        const searchData = await tavilySearch(query, config, {
-          maxResults: 5,
-          includeImages: true,
-        });
-        const results = searchData.results ?? [];
-        if (searchData.answer || results.length > 0) {
-          const combinedText = [
-            searchData.answer ?? "",
-            ...results.map((r) => `${r.title ?? ""} ${r.content ?? ""}`),
-            rawText ?? "",
-          ]
-            .join("\n")
-            .trim();
-
-          const title = slugTitle || firstLine || results[0]?.title?.slice(0, 160) || "Produk Marketplace";
-          const priceIdr = extractPriceIdr(rawText ?? "") ?? extractPriceIdr(combinedText);
-          const { rating, reviewCount } = extractRatingAndReviews(combinedText);
-          const category = detectCategory(`${url ?? ""} ${title} ${combinedText.slice(0, 800)}`, marketplace);
-
-          const specs: Record<string, string> = {
-            data_source: "tavily_search_enrichment",
-            ...(url ? { resolved_url: url } : {}),
+        return {
+          preview: {
+            title: title.slice(0, 180),
+            price_idr: priceIdr,
+            marketplace,
+            rating,
+            review_count: reviewCount,
+            url,
+            image_url: imageUrl,
+          },
+          description: text.slice(0, 2200),
+          specs: {
+            data_source: "tavily_extract",
+            resolved_url: url,
             marketplace,
             ...(slugTitle ? { url_slug_title: slugTitle } : {}),
-          };
-          if (searchData.answer) {
-            specs.web_summary = searchData.answer.slice(0, 600);
-          }
-          results.slice(0, 3).forEach((item, idx) => {
-            if (item.url) {
-              specs[`source_${idx + 1}`] = `${item.title ?? "Web"} (${item.url})`;
-            }
-          });
+          },
+          category,
+          scrape_mode: "live",
+          reviews_checked: false,
+        };
+      }
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[SiPasti] Tavily extract skipped (${msg}); checking slug/text enrichment.`);
+    }
 
-          return {
-            preview: {
-              title: title.slice(0, 180),
-              price_idr: priceIdr,
-              marketplace,
-              rating,
-              review_count: reviewCount,
-              url,
-              image_url: firstImageUrl(searchData.images),
-            },
-            description: combinedText.slice(0, 2200),
-            specs,
-            category,
-            scrape_mode: "live",
-          };
+    // If the URL could not be extracted directly, only enrich from a real readable slug or user-supplied product title.
+    // Keep image_url = null (never attach an unrelated search image!).
+    const searchSubject = rawTextTitle || slugTitle || "";
+    if (searchSubject.length >= 4) {
+      try {
+        const query = `${searchSubject} spesifikasi harga Indonesia`.trim();
+        const searchData = await tavilySearch(query, config, {
+          maxResults: 4,
+          includeImages: false,
+        });
+        const results = searchData.results ?? [];
+        const webContext = [
+          searchData.answer ?? "",
+          ...results.map((r) => `${r.title ?? ""}: ${(r.content ?? "").slice(0, 350)}`),
+        ]
+          .filter(Boolean)
+          .join("\n")
+          .trim();
+
+        const title = rawTextTitle || slugTitle || "Produk Marketplace";
+        const priceIdr = extractPriceIdr(rawText ?? "") ?? extractPriceIdr(webContext);
+        const category = detectCategory(`${url} ${title} ${webContext.slice(0, 800)}`, marketplace);
+
+        const specs: Record<string, string> = {
+          data_source: "tavily_search_reference",
+          resolved_url: url,
+          marketplace,
+          note: "Halaman marketplace tidak bisa dibaca langsung; referensi spesifikasi diambil dari pencarian web berdasarkan judul produk.",
+        };
+        if (searchData.answer) {
+          specs.web_reference_summary = searchData.answer.slice(0, 600);
         }
+
+        return {
+          preview: {
+            title: title.slice(0, 180),
+            price_idr: priceIdr,
+            marketplace,
+            rating: null,
+            review_count: null,
+            url,
+            image_url: null, // No verified image from the actual listing -> null is better than wrong
+          },
+          description: rawText
+            ? `${rawText}\n\n[Referensi web untuk "${title}"]: ${webContext.slice(0, 1600)}`
+            : `[Referensi web untuk "${title}"]: ${webContext.slice(0, 2000)}`,
+          specs,
+          category,
+          scrape_mode: "live",
+          reviews_checked: false,
+        };
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         console.warn(`[SiPasti] Tavily search enrichment failed: ${msg}`);
@@ -902,11 +1086,14 @@ export async function scrapeProduct(
     try {
       const apifyResult = await fetchViaApify(url, config);
       if (apifyResult) {
-        const title = apifyResult.title || slugTitle || firstLine || "Produk Marketplace";
+        const title = apifyResult.title || slugTitle || rawTextTitle || "Produk Marketplace";
         const fullText = `${title} ${apifyResult.text} ${rawText ?? ""}`;
         const priceIdr = extractPriceIdr(fullText);
         const { rating, reviewCount } = extractRatingAndReviews(fullText);
         const category = detectCategory(`${url} ${fullText.slice(0, 800)}`, marketplace);
+        const imageUrl = isTrustedMarketplaceImageUrl(apifyResult.imageUrl, marketplace)
+          ? apifyResult.imageUrl
+          : null;
 
         return {
           preview: {
@@ -916,7 +1103,7 @@ export async function scrapeProduct(
             rating,
             review_count: reviewCount,
             url,
-            image_url: apifyResult.imageUrl,
+            image_url: imageUrl,
           },
           description: apifyResult.text.slice(0, 2000),
           specs: {
@@ -926,6 +1113,7 @@ export async function scrapeProduct(
           },
           category,
           scrape_mode: "live",
+          reviews_checked: false,
         };
       }
     } catch (error) {
@@ -951,7 +1139,8 @@ export async function scrapeProduct(
         plainText.slice(0, 1200) ||
         rawText ||
         title;
-      const imageUrl = extractMetaContent(html, "og:image");
+      const rawImg = extractMetaContent(html, "og:image");
+      const imageUrl = isTrustedMarketplaceImageUrl(rawImg, marketplace) ? rawImg : null;
       const fullText = `${title} ${description} ${plainText.slice(0, 2000)}`;
       const priceIdr = extractPriceIdr(fullText) ?? extractPriceIdr(rawText ?? "");
       const { rating, reviewCount } = extractRatingAndReviews(fullText);
@@ -975,6 +1164,7 @@ export async function scrapeProduct(
         },
         category,
         scrape_mode: "live",
+        reviews_checked: false,
       };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
@@ -1009,6 +1199,7 @@ export async function scrapeProduct(
       },
       category: "generic",
       scrape_mode: "live",
+      reviews_checked: false,
       unresolved_product: true,
     };
   }
@@ -1031,8 +1222,8 @@ export async function searchSpecs(
     try {
       const enrichedQuery =
         params.category === "charger"
-          ? `${query} specifications port power split wattage review`
-          : `${query} specifications dimensions compatibility review`;
+          ? `${query} specifications USB-C PD wattage charging requirement`
+          : `${query} specifications dimensions compatibility`;
       const data = await tavilySearch(enrichedQuery, config, { maxResults: 4 });
       const specs: Record<string, string> = {
         data_source: "tavily_search",
@@ -1136,31 +1327,114 @@ export async function searchSpecs(
   return {
     query,
     specs: {
-      general_check: "Bandingkan spesifikasi utama, garansi resmi, dan ulasan pembeli terverifikasi.",
+      general_check: "Bandingkan spesifikasi utama, garansi resmi, dan kompatibilitas teknis.",
     },
     notes: ["Tambahkan TAVILY_API_KEY untuk pencarian spesifikasi live dari web."],
     source: "mock",
   };
 }
 
+function tokenizeTitle(title: string): Set<string> {
+  const stop = new Set(["jual", "promo", "murah", "terbaik", "original", "resmi", "tokopedia", "shopee", "blibli", "indonesia", "dan", "untuk"]);
+  return new Set(
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter((t) => t.length >= 2 && !stop.has(t)),
+  );
+}
+
+function isSameProduct(
+  candidate: AlternativeProduct,
+  exclude?: { url?: string | null; title?: string | null },
+): boolean {
+  if (!exclude) return false;
+  if (candidate.url && exclude.url) {
+    const cleanA = cleanTrackingParams(candidate.url);
+    const cleanB = cleanTrackingParams(exclude.url);
+    if (cleanA === cleanB) {
+      return true;
+    }
+    // Treat variant URLs of the exact same marketplace listing slug (e.g. Tokopedia color/RAM variants) as same product
+    const slugA = slugToTitle(cleanA);
+    const slugB = slugToTitle(cleanB);
+    if (slugA && slugB && slugA.toLowerCase() === slugB.toLowerCase()) {
+      return true;
+    }
+  }
+  if (candidate.title && exclude.title) {
+    const a = tokenizeTitle(candidate.title);
+    const b = tokenizeTitle(exclude.title);
+    if (a.size >= 3 && b.size >= 3) {
+      let overlap = 0;
+      for (const tok of a) {
+        if (b.has(tok)) overlap += 1;
+      }
+      const union = a.size + b.size - overlap;
+      if (union > 0 && overlap / union >= 0.72) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+export interface FilterAlternativesOptions {
+  maxPriceIdr?: number | null;
+  excludeProduct?: { url?: string | null; title?: string | null } | null;
+}
+
+/**
+ * Enforces all alternative quality rules in code:
+ * - Real product detail page on tokopedia.com, shopee.co.id, or blibli.com (no /find/, /search, category/blog)
+ * - Known positive price_idr
+ * - Within maxPriceIdr when given
+ * - Not the same product as the locked product
+ * - Valid trusted marketplace image_url (or null when none is found)
+ */
 export function filterMarketplaceAlternatives(
   items: AlternativeProduct[],
+  options: FilterAlternativesOptions = {},
 ): AlternativeProduct[] {
   const seen = new Set<string>();
   const filtered: AlternativeProduct[] = [];
 
   for (const item of items) {
-    const url = item.url?.trim() || "";
-    if (!url || !isIndonesianMarketplaceUrl(url)) continue;
-    // Skip generic login/error pages.
-    if (/login sekarang|waduh, tujuanmu/i.test(item.title)) continue;
-    if (seen.has(url)) continue;
-    seen.add(url);
-    filtered.push({
-      ...item,
-      url: cleanTrackingParams(url),
-      marketplace: detectMarketplace(url),
-    });
+    const rawUrl = item.url?.trim() || "";
+    if (!rawUrl || !isRealMarketplaceProductPageUrl(rawUrl)) continue;
+    if (/login sekarang|waduh, tujuanmu|jual .* murah & terbaik/i.test(item.title)) continue;
+    if (typeof item.price_idr !== "number" || !Number.isFinite(item.price_idr) || item.price_idr <= 0) {
+      continue;
+    }
+    if (
+      options.maxPriceIdr != null &&
+      options.maxPriceIdr > 0 &&
+      item.price_idr > options.maxPriceIdr
+    ) {
+      continue;
+    }
+
+    const cleanedUrl = cleanTrackingParams(rawUrl);
+    if (seen.has(cleanedUrl)) continue;
+
+    const marketplace = detectMarketplace(cleanedUrl);
+    const candidate: AlternativeProduct = {
+      title: item.title.trim().slice(0, 140),
+      price_idr: Math.round(item.price_idr),
+      reason: item.reason.trim(),
+      url: cleanedUrl,
+      marketplace,
+      image_url: isTrustedMarketplaceImageUrl(item.image_url, marketplace)
+        ? item.image_url!.trim()
+        : null,
+    };
+
+    if (isSameProduct(candidate, options.excludeProduct ?? undefined)) continue;
+
+    seen.add(cleanedUrl);
+    filtered.push(candidate);
   }
 
   return filtered;
@@ -1172,169 +1446,174 @@ export async function searchAlternatives(
     maxPriceIdr?: number | null;
     marketplace?: string;
     category?: string;
+    excludeProduct?: { url?: string | null; title?: string | null } | null;
   },
   config: AppConfig,
 ): Promise<AlternativeProduct[]> {
   const lowered = `${params.query} ${params.category ?? ""}`.toLowerCase();
-  const preferredMarketplace =
-    params.marketplace && params.marketplace !== "Manual Input" ? params.marketplace : "Shopee";
 
   if (config.tavilyConfigured) {
     try {
       const budgetHint =
         params.maxPriceIdr && params.maxPriceIdr > 0
-          ? `harga dibawah Rp ${params.maxPriceIdr.toLocaleString("id-ID")}`
-          : "harga Indonesia official store";
-      const searchQuery = `${params.query} ${budgetHint}`;
+          ? `harga Rp`
+          : "official store harga Rp";
+      // Query real product listings across Indonesian marketplaces (avoiding /find/ and /search pages)
+      const searchQuery = `${params.query} ${budgetHint} -inurl:find -inurl:search -inurl:inspirasi`;
       const data = await tavilySearch(searchQuery, config, {
-        maxResults: 6,
+        maxResults: 10,
         includeDomains: INDONESIAN_MARKETPLACE_DOMAINS,
       });
 
-      const candidates: AlternativeProduct[] = [];
+      // Step 1: keep only real PDP URLs on tokopedia.com / shopee.co.id / blibli.com
+      const pdpItems: TavilySearchResultItem[] = [];
+      const seenUrls = new Set<string>();
       for (const item of data.results ?? []) {
-        const itemUrl = item.url?.trim();
-        const itemTitle = item.title?.trim();
-        if (!itemUrl || !itemTitle) continue;
+        const u = item.url?.trim();
+        if (!u || !isRealMarketplaceProductPageUrl(u)) continue;
+        const cleaned = cleanTrackingParams(u);
+        if (seenUrls.has(cleaned)) continue;
+        seenUrls.add(cleaned);
+        pdpItems.push({ ...item, url: cleaned });
+        if (pdpItems.length >= 4) break;
+      }
 
-        const content = (item.content ?? "").replace(/\s+/g, " ").trim();
-        const detectedPrice = extractPriceIdr(`${itemTitle} ${content}`);
+      // Step 2: batch-extract Tokopedia/Blibli PDP URLs in one parallel Tavily Extract call
+      // (skip Shopee URLs in extract batch since Shopee blocks automated extract and slows the whole batch).
+      const extractedByUrl = new Map<string, TavilyExtractItem>();
+      const extractableUrls = pdpItems
+        .map((p) => p.url!)
+        .filter((u) => !u.includes("shopee.co.id"))
+        .slice(0, 3);
+      if (extractableUrls.length > 0) {
+        try {
+          const extractResp = await tavilyExtractUrls(extractableUrls, config, 8_000);
+          for (const res of extractResp.results ?? []) {
+            if (res.url && res.raw_content && !isBlockedContent(res.raw_content)) {
+              extractedByUrl.set(cleanTrackingParams(res.url), res);
+            }
+          }
+        } catch (extractErr) {
+          const msg = extractErr instanceof Error ? extractErr.message : String(extractErr);
+          console.warn(`[SiPasti] Alternative batch extract skipped: ${msg}`);
+        }
+      }
+
+      const candidates: AlternativeProduct[] = [];
+      for (const item of pdpItems) {
+        const itemUrl = item.url!;
+        const marketplace = detectMarketplace(itemUrl);
+        const extracted = extractedByUrl.get(itemUrl);
+        const rawContent = extracted?.raw_content ?? "";
+        const headingTitle = rawContent ? extractMarkdownHeadingTitle(rawContent) : null;
+        const itemTitle =
+          headingTitle ||
+          item.title?.replace(/\s*\|\s*(?:Tokopedia|Shopee Indonesia|Blibli).*$/i, "").trim() ||
+          slugToTitle(itemUrl) ||
+          "";
+        if (!itemTitle) continue;
+
+        const rawSnippet = (item.content ?? "").replace(/\s+/g, " ").trim();
+        const detectedPrice =
+          (rawContent ? extractPriceIdr(rawContent) : null) ??
+          extractPriceIdr(`${itemTitle} ${rawSnippet}`);
+        const imageUrl = firstTrustedMarketplaceImage(extracted?.images, marketplace);
+        const isNavBoilerplate =
+          /download tokopedia app|tentang tokopedia|mulai berjualan|tokopedia care|kejar diskon|atur jumlah dan catatan|kategori\s*#{2,}/i.test(
+            rawSnippet,
+          );
+        const cleanReason =
+          !rawSnippet || isNavBoilerplate
+            ? `Alternatif produk di ${marketplace}${detectedPrice ? ` (Rp ${detectedPrice.toLocaleString("id-ID")})` : ""} yang relevan dengan kebutuhan.`
+            : rawSnippet.slice(0, 200);
 
         candidates.push({
           title: itemTitle.slice(0, 140),
           price_idr: detectedPrice,
-          reason:
-            content.slice(0, 220) ||
-            `Alternatif marketplace Indonesia yang relevan dengan "${params.query}".`,
+          reason: cleanReason,
           url: itemUrl,
-          marketplace: detectMarketplace(itemUrl),
+          marketplace,
+          image_url: imageUrl,
         });
       }
 
-      const liveAlternatives = filterMarketplaceAlternatives(candidates).slice(0, 3);
-      if (liveAlternatives.length > 0) {
-        return liveAlternatives;
-      }
+      // Enforce all rules in code (PDP URL, known price, within budget, not same product, trusted image or null).
+      // Returning fewer or 0 alternatives is strictly better than returning invalid/over-budget/search-page items!
+      return filterMarketplaceAlternatives(candidates, {
+        maxPriceIdr: params.maxPriceIdr,
+        excludeProduct: params.excludeProduct,
+      }).slice(0, 3);
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[SiPasti] Tavily searchAlternatives fallback: ${msg}`);
+      console.warn(`[SiPasti] Tavily searchAlternatives error: ${msg}`);
       if (!config.allowMockFallback) {
         throw error;
       }
+      return [];
     }
   }
 
-  if (config.brightdataConfigured) {
-    try {
-      const searchUrl =
-        preferredMarketplace === "Tokopedia"
-          ? `https://www.tokopedia.com/search?q=${encodeURIComponent(params.query)}`
-          : `https://shopee.co.id/search?keyword=${encodeURIComponent(params.query)}`;
-      const html = await fetchViaBrightData(searchUrl, config);
-      const titleTag = html.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]?.trim();
-      if (titleTag) {
-        return [
-          {
-            title: `${params.query} (${preferredMarketplace} Live Search)`,
-            price_idr: params.maxPriceIdr ?? null,
-            reason: `Hasil pencarian live di ${preferredMarketplace}: ${titleTag.slice(0, 90)}`,
-            url: searchUrl,
-            marketplace: preferredMarketplace,
-          },
-        ];
-      }
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.warn(`[SiPasti] Bright Data searchAlternatives fallback: ${msg}`);
-      if (!config.allowMockFallback) {
-        throw error;
-      }
-    }
-  }
-
+  // Deterministic mock alternatives (only used when no live Tavily key is configured)
+  const mockCandidates: AlternativeProduct[] = [];
   if (lowered.includes("charger") || lowered.includes("gan") || lowered.includes("100w") || lowered.includes("65w")) {
-    const candidates: AlternativeProduct[] = [
+    mockCandidates.push(
+      {
+        title: "Baseus GaN5 Pro 65W Fast Charger 3-Port",
+        price_idr: 229_000,
+        reason: "Alternatif 65W PD/PPS dengan harga lebih ramah budget.",
+        url: "https://www.tokopedia.com/baseusofficial/baseus-gan5-pro-65w-fast-charger-3-port-1730000001",
+        marketplace: "Tokopedia",
+        image_url: null,
+      },
+      {
+        title: "Anker 335 67W GaN 3-Port Charger",
+        price_idr: 329_000,
+        reason: "Output 67W dengan kontrol suhu stabil di bawah Rp350.000.",
+        url: "https://www.tokopedia.com/ankerofficial/anker-335-67w-gan-3-port-charger-1730000002",
+        marketplace: "Tokopedia",
+        image_url: null,
+      },
       {
         title: "UGREEN Nexode 100W GaN 4-Port Charger",
         price_idr: 549_000,
         reason: "Saat 2 port aktif tetap menyalurkan 65W ke laptop + 30W ke HP tanpa throttling.",
-        url: "https://shopee.co.id/search?keyword=ugreen+nexode+100w+gan",
-        marketplace: preferredMarketplace,
-      },
-      {
-        title: "Anker Prime 100W GaN Wall Charger",
-        price_idr: 629_000,
-        reason: "Manajemen suhu GaN lebih stabil untuk pemakaian multi-port jangka panjang.",
-        url: "https://www.tokopedia.com/search?q=anker+100w+gan",
+        url: "https://www.tokopedia.com/ugreenofficial/ugreen-nexode-100w-gan-4-port-charger-1730000003",
         marketplace: "Tokopedia",
+        image_url: null,
       },
+    );
+  } else if (lowered.includes("jaket") || lowered.includes("fashion") || lowered.includes("hoodie")) {
+    mockCandidates.push({
+      title: "Roughneck Everyday Canvas Jacket Unisex",
+      price_idr: 189_000,
+      reason: "Model serupa dengan size chart jelas dan harga lebih ekonomis.",
+      url: "https://www.tokopedia.com/roughneck1991/roughneck-everyday-canvas-jacket-unisex-1730000004",
+      marketplace: "Tokopedia",
+      image_url: null,
+    });
+  } else if (lowered.includes("tas") || lowered.includes("bag") || lowered.includes("backpack")) {
+    mockCandidates.push(
       {
-        title: "Baseus GaN5 Pro 65W Fast Charger",
-        price_idr: 229_000,
-        reason: "Alternatif 65W PD/PPS dengan harga lebih ramah budget.",
-        url: "https://shopee.co.id/search?keyword=baseus+gan5+pro+65w",
-        marketplace: preferredMarketplace,
-      },
-    ];
-    if (params.maxPriceIdr && params.maxPriceIdr < 400_000) {
-      return [candidates[2], candidates[0]];
-    }
-    return [candidates[0], candidates[1]];
-  }
-
-  if (lowered.includes("jaket") || lowered.includes("fashion") || lowered.includes("hoodie")) {
-    return [
-      {
-        title: "Erigo / Roughneck Everyday Canvas Jacket",
-        price_idr: 189_000,
-        reason: "Model serupa dengan size chart jelas dan harga lebih ekonomis.",
-        url: "https://www.tokopedia.com/search?q=jaket+canvas+unisex",
-        marketplace: "Tokopedia",
-      },
-    ];
-  }
-
-  if (lowered.includes("tas") || lowered.includes("bag") || lowered.includes("backpack")) {
-    return [
-      {
-        title: "Bodypack / Eiger Commuter Backpack 16 Inch 22L",
-        price_idr: 349_000,
-        reason: "Kompartemen laptop empuk hingga 16 inch dan tahan percikan hujan.",
-        url: "https://www.tokopedia.com/search?q=backpack+laptop+16+inch+waterproof",
-        marketplace: "Tokopedia",
-      },
-      {
-        title: "Torch Daily Laptop Backpack 18L",
+        title: "Torch Daily Laptop Backpack 18L Water-Repellent",
         price_idr: 245_000,
         reason: "Ringan, water-repellent, dan lebih masuk ke budget harian.",
-        url: "https://shopee.co.id/search?keyword=torch+backpack+laptop+18l",
-        marketplace: "Shopee",
+        url: "https://www.tokopedia.com/torchofficial/torch-daily-laptop-backpack-18l-1730000005",
+        marketplace: "Tokopedia",
+        image_url: null,
       },
-    ];
-  }
-
-  if (lowered.includes("game") || lowered.includes("steam")) {
-    return [
       {
-        title: "Baldur's Gate 3 / Hades II (Native macOS & Windows)",
-        price_idr: 245_000,
-        reason: "Mendukung macOS Apple Silicon dan Windows secara native di Steam.",
-        url: "https://store.steampowered.com/",
-        marketplace: "Steam",
+        title: "Bodypack Commuter Backpack 16 Inch 22L",
+        price_idr: 349_000,
+        reason: "Kompartemen laptop empuk hingga 16 inch dan tahan percikan hujan.",
+        url: "https://www.tokopedia.com/bodypackofficial/bodypack-commuter-backpack-16-inch-22l-1730000006",
+        marketplace: "Tokopedia",
+        image_url: null,
       },
-    ];
+    );
   }
 
-  return [
-    {
-      title: `${params.query} (Official Store / Varian Hemat)`,
-      price_idr: params.maxPriceIdr ?? 179_000,
-      reason: "Opsi dari Official Store dengan harga lebih sesuai budget.",
-      url:
-        preferredMarketplace === "Tokopedia"
-          ? `https://www.tokopedia.com/search?q=${encodeURIComponent(params.query)}`
-          : `https://shopee.co.id/search?keyword=${encodeURIComponent(params.query)}`,
-      marketplace: preferredMarketplace,
-    },
-  ];
+  return filterMarketplaceAlternatives(mockCandidates, {
+    maxPriceIdr: params.maxPriceIdr,
+    excludeProduct: params.excludeProduct,
+  }).slice(0, 3);
 }

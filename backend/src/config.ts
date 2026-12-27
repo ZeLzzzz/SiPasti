@@ -28,6 +28,7 @@ function parseOptionalProvider(value?: string): LlmProvider | null {
 
 const RawEnvSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(8000),
+  DATABASE_URL: z.string().optional().default(""),
   SIPASTI_API_KEY: z.string().optional().default(""),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(15),
@@ -58,6 +59,8 @@ const RawEnvSchema = z.object({
 
 export interface AppConfig {
   port: number;
+  databaseUrl: string;
+  databaseConfigured: boolean;
   sipastiApiKey: string;
   apiKeyRequired: boolean;
   rateLimitWindowMs: number;
@@ -146,6 +149,7 @@ export function resolveDefaultVisionModel(
 export function loadConfig(env: Record<string, string | undefined> = process.env): AppConfig {
   const parsed = RawEnvSchema.parse(env);
 
+  const databaseUrl = parsed.DATABASE_URL.trim();
   const sipastiApiKey = parsed.SIPASTI_API_KEY.trim();
   const tavilyApiKey = parsed.TAVILY_API_KEY.trim();
   const apifyApiToken = parsed.APIFY_API_TOKEN.trim();
@@ -196,6 +200,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   return {
     port: parsed.PORT,
+    databaseUrl,
+    databaseConfigured: databaseUrl.length > 0,
     sipastiApiKey,
     apiKeyRequired: sipastiApiKey.length > 0,
     rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
