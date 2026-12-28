@@ -53,6 +53,7 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 |---|---|---|---|---|---|
 | T-001 | [Aplikasi lengkap dengan tampilan polos](specs/F-001-aplikasi-dasar/spec.md) | Hazel | — | [PR #2](https://github.com/ZeLzzzz/SiPasti/pull/2) | done |
 | T-017 | [Alur utama jalan di HP dengan toko asli](specs/F-004-rilis-demo/spec.md) | Hazel | T-001 | `test/t-017-real-phone` | in-progress |
+| T-018 | [Tombol di chat berfungsi](specs/F-005-desain-layar/spec.md) | Hazel | T-014, T-016 | `feat/t-018-chat-actions` | in-progress |
 | T-010 | [APK release, gladi, dan video cadangan](specs/F-004-rilis-demo/spec.md) | Hazel, dibantu semua | semua ticket di atas | `build/t-010-release-demo` | draft |
 
 ## Ide
@@ -61,3 +62,4 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 |---|---|---|---|
 | 1 | Foto (label, kemasan) sebagai pertanyaan | 2026-12-27 | D-004: paling akhir atau tidak sama sekali |
 | 2 | Link yang ditempel di kolom chat jadi kartu | 2026-12-27 | Tanpa ini pun link di dalam pesan tetap dibuka server |
+| 3 | Login Google dan riwayat tersinkron | 2026-12-29 | Sesudah lomba. Tanda tangan APK beda di tiap laptop, jadi login Google harus didaftarkan satu per satu, dan langkah login muncul sebelum alur utama demo |

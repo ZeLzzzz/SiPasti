@@ -46,9 +46,9 @@ Selesai kalau:
 
 ## T-014 — Pertanyaan dan jawaban
 Selesai kalau:
-- [ ] Pertanyaan di kanan dan jawaban di kiri, dalam gelembung sesuai `DESIGN.md`. Tebal, daftar, dan link tetap terbaca.
+- [ ] Pertanyaan di gelembung kanan dan jawaban tanpa gelembung, sesuai `DESIGN.md`. Tebal, daftar, dan link tetap terbaca.
 - [ ] Langkah yang selesai dan yang masih berjalan dibedakan dengan tanda, bukan warna saja.
-- [ ] Kalimat "Bisa salah. Cek lagi di halaman toko sebelum checkout." masih ada.
+- [ ] Kalimat "Jawaban SiPasti bisa salah. Cek lagi di halaman toko sebelum checkout." masih ada.
 
 ## T-015 — Kartu barang
 Selesai kalau:
@@ -62,3 +62,16 @@ Selesai kalau:
 - [ ] Tinggi, sudut, dan pegangan panel sesuai `DESIGN.md`, dan toko di belakangnya tetap terlihat.
 - [ ] Waktu keyboard terbuka dengan dua kartu, kolom ketik dan tombol kirim tetap terlihat. Ini dicek di HP.
 - [ ] Waktu gagal, alasannya dan tombol "Coba lagi" tampil di dalam obrolan.
+
+## T-018 — Tombol di chat berfungsi
+Bukan ticket desain: Hazel yang mengerjakan, dan logikanya ikut berubah (D-027).
+
+Selesai kalau:
+- [ ] "Hapus chat" meminta konfirmasi, menghentikan jawaban, dan menghapus chat dari riwayat di HP.
+- [ ] Nama baru tampil di kepala chat dan Riwayat, juga sesudah bertanya lagi dan aplikasi dimatikan.
+- [ ] Chat yang disematkan ada di atas Riwayat. Batas 20 chat hanya menghitung yang tidak disematkan, jadi yang disematkan tidak pernah dibuang.
+- [ ] Jempol tersimpan di jawabannya dan terkirim ke server. Kalau gagal, kembali seperti semula dan ada pesannya.
+- [ ] "Kirim masukan" yang gagal tidak menghapus ketikan.
+- [ ] Teks yang disalin dan dibagikan tidak memuat tanda Markdown.
+
+Untuk T-013: `HomeChat.isPinned` sudah ada untuk ikon sematan, dan urutannya sudah diatur di `HomeViewModel`.
