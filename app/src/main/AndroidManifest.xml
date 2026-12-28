@@ -43,6 +43,10 @@
             </intent-filter>
         </activity>
 
+        <service
+            android:name=".AnswerService"
+            android:exported="false" />
+
     </application>
 
 </manifest>

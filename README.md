@@ -75,7 +75,7 @@ Semua ada di `app/src/main/java/com/satriabajaringan/sipasti/`.
 
 - `data/`: bicara dengan server dan menyimpan ke HP.
 - File `...ViewModel.kt`, `...UiState.kt`, `...Route.kt`, dan `ChatAutoScroll.kt`.
-- `ui/navigation/`, `MainActivity.kt`, `ShareActivity.kt`, `SiPastiApplication.kt`.
+- `ui/navigation/`, `MainActivity.kt`, `ShareActivity.kt`, `SiPastiApplication.kt`, `AnswerService.kt`.
 - `build.gradle.kts` dan folder `gradle/`.
 
 Kalau rasanya desainnya butuh data baru dari sana, tanya Hazel dulu.

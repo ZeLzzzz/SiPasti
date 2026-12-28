@@ -147,6 +147,8 @@ def set_dark(is_dark):
     if SDK == 29:  # `cmd uimode` belum berpengaruh di Android 10, jadi lewat Pengaturan
         shop()
         tap("Dark theme")
+        if any(n[0] == "Got it" for n in nodes()):
+            tap("Got it")
     else:
         shell(f"cmd uimode night {'yes' if is_dark else 'no'}")
     time.sleep(3)
@@ -379,7 +381,8 @@ def share_panel():
     tap("Kirim")
     tap("Tutup")
     closed("tombol Tutup saat menjawab")
-    wait_answer(before + 1)
+    wait_answer(before + 1)  # sekitar 20 detik; Android 15 memutus internet sesudah 5 detik
+    assert in_front() == "com.android.settings"
     share(SHARE_1)
     wait("Hapus")
     wait("mending mana")
