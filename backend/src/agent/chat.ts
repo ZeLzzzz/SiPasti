@@ -3,23 +3,32 @@ import type { AppConfig } from "../config.js";
 import type { ChatState } from "../db/sessionStore.js";
 import type { ChatRequest, ChatResponse, ProductCard } from "../schemas.js";
 import { extractUrls } from "../services/links.js";
-import { lastingImageUrl, openPage } from "../services/pages.js";
+import { openPage, rupiah } from "../services/pages.js";
 import { reviewPageUrl } from "../services/shopPage.js";
 import { withCreditLog } from "../services/tavily.js";
 import { AnswerText } from "./answerText.js";
+import { describeCopies, findCopiedTitles, isUnproven, shortName } from "./candidates.js";
 import { PriceGate, describePrices, findAmounts } from "./prices.js";
-import { createTools, openLink, type StepEvent, type Turn } from "./tools.js";
+import { findRatingMistake } from "./ratings.js";
+import { checkProducts, createTools, openLink, type StepEvent, type Turn } from "./tools.js";
 import { describePhoto } from "./vision.js";
 
 export const CHAT_LIMITS = {
   steps: 12,
   /** No new tool calls after this; the rest of the time is for writing the answer. */
-  researchMs: 42_000,
+  researchMs: 30_000,
   totalMs: 75_000,
 };
 /** Links opened before the model starts. It can open the others itself. */
 const MAX_OPENED_LINKS = 5;
+/** A round of checks that began before `researchMs` may still take this long. */
+const LAST_ROUND_MS = 5_000;
+/** What checking the products of an answer and writing it again may take. */
+const REWRITE_MS = 25_000;
 const MAX_CARDS = 10;
+/** Added when the answer offers a product nobody bought or rated yet, and does not say this itself. */
+const STAY_INSIDE = "\n\nBuat toko yang belum punya rating dan penjualan: bayar dan chat cuma di dalam Tokopedia, ya.";
+const SAYS_STAY_INSIDE = /(?:bayar|transaksi|chat)[^.\n]{0,60}(?:tokopedia|toko online|aplikasi)/i;
 /** When the model did not name any products. */
 const MAX_GUESSED_CARDS = 4;
 
@@ -53,13 +62,16 @@ Urusanmu barang dan belanja: memilih, mencari, membandingkan, menawar, memakai, 
 Kalau user minta dicarikan barang:
 - Pikirkan dulu apa yang menentukan untuk kebutuhannya, lalu spek, tipe, atau model apa yang realistis di budget itu, baru atau bekas. Cari nama-nama itu, 3 sampai 5 kata kunci berbeda sekaligus, mulai dari kelas terbaik yang mungkin masih masuk budget kalau beli bekas; turun kelas cuma kalau yang di atasnya tidak ketemu. Kata umum seperti nama jenis barangnya saja cuma mengembalikan yang laku dan aksesorinya. Kalau kamu tidak yakin model apa yang pantas di harga itu, cari_web dulu.
 - Lihat hasilnya: kalau yang cocok sedikit, atau kamu tahu ada yang lebih pas dan mungkin masih masuk budget, ganti kata kunci dan cari lagi sebelum menjawab. Jangan menutup jawaban dengan tawaran mencari yang lebih cocok atau mengecek ulasannya: kerjakan sebelum menjawab.
-- Pilihan pertamamu yang paling memenuhi kebutuhan yang dia sebut, bukan yang ratingnya paling tinggi atau mereknya paling dikenal. Yang ternyata rusak di bagian yang dia butuhkan, atau bukan jenis yang dia minta, coret dan ganti dengan yang lain. Buka dulu halaman 3 sampai 5 calon terbaik.
-- Jumlah barangnya ikut permintaan user; kalau dia tidak menyebut jumlah, 2 sampai 4. Kalau dia minta 10, beri 10, bukan cuma yang sempat kamu buka: ambil sisanya dari daftar pencarian, asal judul dan harganya cocok dengan kebutuhannya, dan bilang bahwa yang itu baru kamu lihat judulnya. Jangan membuka semuanya, kelamaan. Aplikasi cuma memuat 10 barang per jawaban, jadi kalau dia minta lebih, tidak perlu mengumpulkan sebanyak itu: beri 10 yang terbaik dan bilang batasnya segitu. Kalau yang cocok memang kurang dari permintaannya, bilang juga; jangan ditambal dengan yang tidak cocok.
+- Semua yang mau kamu tawarkan diperiksa dulu dengan cek_barang, sekaligus dan kira-kira satu setengah kali jumlah yang diminta karena sebagian pasti gugur, dengan varian yang dia butuhkan. Yang ukurannya salah, stoknya habis, lewat budget, atau rusak: ganti dan jangan ditawarkan, walaupun jumlahnya jadi kurang. Barang yang belum dicek tidak usah disebut.
+- Pilihan pertamamu yang paling memenuhi kebutuhan yang dia sebut. Kalau setara, dahulukan yang sudah punya rating atau penjualan.
+- Waspadai barang tanpa rating yang diberi PERHATIAN, atau yang penjualnya minta dihubungi sebelum transaksi atau mengirim dengan kurir sendiri: pakai yang lain kalau ada. Kalau tetap ditawarkan, sebut faktanya dan ingatkan bayar serta chat cuma di dalam toko online-nya; jangan menuduh penipu. Belum punya rating saja bukan tanda bahaya.
+- Jumlah barangnya ikut permintaan user, paling banyak 10 karena aplikasi cuma memuat segitu; kalau dia tidak menyebut jumlah, 2 sampai 4. Kalau yang cocok kurang dari permintaannya, bilang; jangan ditambal dengan yang tidak cocok.
 
 Tulis seperti chat ke teman, pakai "aku" dan "kamu": jawabannya di kalimat pertama, lalu alasan yang benar-benar menentukan saja. Dibaca di HP, jadi biasanya cukup 3 sampai 8 kalimat; lebih panjang cuma kalau user minta rinci. Boleh **tebal** dan daftar pendek; tanpa judul dan tabel. Sebut barang dengan namanya, bukan kodenya. Tiap barang di @KARTU tampil sebagai kartu di bawah jawabanmu, lengkap dengan harga, toko, dan link, jadi jangan menulis link-nya atau mendaftar semuanya lagi: bahas 2 atau 3 yang terbaik saja.
 
-Setelah jawaban, tutup dengan dua baris ini untuk aplikasi (user tidak melihatnya):
-@KARTU: kode semua barang yang kamu tawarkan, termasuk yang belum kamu buka, yang terbaik dulu, misalnya P1, P3; atau kosong. Sebanyak yang user minta, dan tanpa yang kamu sarankan untuk dihindari
+Setelah jawaban, tutup dengan tiga baris ini untuk aplikasi (user tidak melihatnya):
+@RUSAK: kode semua barang yang sudah dicek dan menurut penjualnya ada fungsi yang rusak atau cacat (layar bergaris, dead pixel, VGA mati, engsel bermasalah), termasuk kalau kamu ingin menawarkannya; lecet pemakaian tidak dihitung. Aplikasi tidak menampilkan kartunya. Kosong kalau tidak ada
+@KARTU: kode semua barang yang kamu tawarkan, yang terbaik dulu, misalnya BRG1, BRG3; atau kosong. Tanpa yang kamu sarankan untuk dihindari
 @SARAN: paling banyak 3 permintaan pendek yang bisa user suruh kamu kerjakan, dipisah |, misalnya "ada yang lebih murah?" atau "cek ulasannya". Tiap saran terkirim sebagai kata-kata user begitu diketuk, jadi harus benar untuk user mana pun: jangan menyebut keadaan, barang, atau selera dia yang belum dia bilang ("laptopku USB-C", "buat gaming aja"), dan jangan bertanya ke dia ("lagi cari apa?"). Kalau jawabanmu diakhiri pertanyaan untuk user, atau kamu bilang itu bukan bidangmu, kosongkan.`;
 }
 
@@ -121,15 +133,15 @@ function reminder(state: ChatState): string {
 }
 
 /**
- * Cards never show what the model wrote: they are filled from the product's page, or from the shop's
- * list when it was just read. Opening ten pages would take ten seconds, because shops get one request a second.
+ * Cards never show what the model wrote: they are filled from the product's page. What was only seen
+ * in a list gets none, because the price there is often that of another variant.
  */
 async function buildCards(ids: string[], turn: Turn): Promise<ProductCard[]> {
-  const chosen = [...new Set(ids)].filter((id) => turn.products[id]).slice(0, MAX_CARDS);
+  const chosen = [...new Set(ids)].filter((id) => turn.products[id]?.opened).slice(0, MAX_CARDS);
   const cards = await Promise.all(
     chosen.map(async (id) => {
-      const { card, opened } = turn.products[id];
-      if (!opened && turn.listed.has(id)) return { ...card, image_url: await lastingImageUrl(card.image_url) };
+      const { card } = turn.products[id];
+      if (turn.opened.has(id)) return card;
       const page = await openPage(card.url, turn.config);
       if (page.status === "gone") return null;
       return (page.status === "read" && page.product) || card;
@@ -138,9 +150,67 @@ async function buildCards(ids: string[], turn: Turn): Promise<ProductCard[]> {
   return cards.filter((card) => card != null);
 }
 
-/** Said right before the answer, because a model tends to offer only what it opened, whatever number was asked. */
+/** Said right before the answer: what each card will show, so that the text says the same. */
 function describeChoice(turn: Turn): string {
-  return `[Dari aplikasi: di daftar pencarian kamu sudah melihat ${turn.listed.size} barang, ${turn.opened.size} halaman barang dibuka. Satu jawaban memuat paling banyak ${MAX_CARDS} kartu. Kalau user tidak menyebut jumlah, 2 sampai 4 kartu cukup. Kalau dia menyebut jumlah, tulis kode sebanyak itu di @KARTU (paling banyak ${MAX_CARDS}): tambah dari daftar kalau yang dibuka kurang, dan ganti yang rusak, salah jenis, atau kamu sarankan untuk dihindari. Sebut di jawaban jumlah yang benar-benar kamu tulis di sana. Kode seperti P3 cuma untuk @KARTU; di jawaban tulis nama barangnya.]`;
+  const copied = findCopiedTitles([...turn.found.values()]);
+  const cards = [...turn.opened].map((id) => ({ id, card: turn.products[id].card }));
+  if (cards.length === 0) return `[Dari aplikasi: belum ada barang yang dicek, jadi belum ada yang bisa jadi kartu.]`;
+  const describe = ({ id, card }: (typeof cards)[number]) => {
+    const copies = card.rating == null && copied.get(card.url);
+    const facts = [
+      card.variant,
+      card.price_idr == null ? "harga tidak diketahui" : rupiah(card.price_idr),
+      card.rating != null && `rating ${card.rating} dari ${card.rating_count ?? "?"} penilaian`,
+      card.shop,
+      copies && `PERHATIAN: ${describeCopies(copies)}`,
+    ];
+    return `${id} ${shortName(card)}: ${facts.filter(Boolean).join(" · ")}`;
+  };
+  const rated = cards.filter(({ card }) => card.rating != null);
+  const unrated = cards.filter(({ card }) => card.rating == null);
+  return `[Dari aplikasi: ${cards.length} barang bisa jadi kartu, dan kartunya menampilkan ini:
+SUDAH punya rating (${rated.length}), dahulukan kalau sama cocoknya dengan yang belum:
+${rated.map(describe).join("\n") || "(tidak ada)"}
+BELUM punya rating (${unrated.length}), jangan disebut aman atau terbukti:
+${unrated.map(describe).join("\n") || "(tidak ada)"}
+Harga, varian, dan rating di jawabanmu harus sama dengan ini. Yang rusak, bergaris, atau dead pixel cuma ditulis di @RUSAK dan tidak dihitung sebagai pilihan. Yang kamu bilang tidak dimasukkan jangan ditulis di @KARTU. User tidak menyebut jumlah: 2 sampai 4 kartu. Dia menyebut jumlah: sebanyak itu, paling banyak ${MAX_CARDS}. Kalau yang layak masih kurang dari jumlah yang diminta user, cari dengan kata kunci atau halaman lain dan cek lagi dulu. Sebut jumlah yang benar-benar kamu tulis di @KARTU. Di jawaban bahas 2 atau 3 yang terbaik saja, dengan nama barangnya, bukan kodenya; sisanya sudah tampil sebagai kartu.]`;
+}
+
+/** Reads the pages of products the answer offers from a list alone; null when it offers none of those. */
+async function checkForgotten(ids: string[], turn: Turn) {
+  const forgotten = [...new Set(ids)].filter((id) => turn.products[id]?.opened === false).slice(0, MAX_CARDS);
+  if (forgotten.length === 0) return null;
+  const found = await checkProducts(turn, forgotten.map((kode) => ({ kode })));
+  return {
+    log: `${forgotten.length} products were not checked`,
+    steps: ["Mencocokkan jawaban dengan halaman barangnya", "Jawaban sudah dicocokkan"],
+    fix: `kamu menawarkan ${forgotten.length} barang yang belum dicek. Hasil ceknya:\n${found}\nTulis ulang jawabannya dari awal menurut hasil ini, tanpa barang yang ternyata tidak cocok.`,
+  };
+}
+
+/**
+ * Holds the answer against what is known of the products. Models offer broken ones to reach the
+ * number asked for, and like to say that nothing has a rating.
+ */
+function checkOffer({ text, cardIds, brokenIds }: ReturnType<AnswerText["finish"]>, turn: Turn) {
+  const broken = brokenIds.filter((id) => cardIds?.includes(id) && turn.products[id]);
+  if (broken.length > 0) {
+    const names = broken.map((id) => shortName(turn.products[id].card)).join("; ");
+    return {
+      log: `${broken.length} broken products offered`,
+      steps: ["Menyaring barang yang rusak", "Barang yang rusak sudah disaring"],
+      fix: `kamu menawarkan barang yang rusak: ${names}. Tulis ulang jawabannya dari awal tanpa menawarkannya, dengan barang lain yang sudah dicek dan cocok, atau sebut jumlah yang memang ada. Barang itu tetap ditulis di @RUSAK.`,
+    };
+  }
+
+  const known = [...turn.opened].map((id) => turn.products[id].card);
+  const offered = [...new Set(cardIds ?? [])].flatMap((id) => (turn.opened.has(id) ? [turn.products[id].card] : [])).slice(0, MAX_CARDS);
+  const mistake = findRatingMistake(text, known, offered);
+  return mistake && {
+    log: `ratings: ${mistake}`,
+    steps: ["Mencocokkan rating di jawaban", "Rating sudah dicocokkan"],
+    fix: `jawabanmu salah soal rating. Yang benar: ${mistake}. Tulis ulang jawabannya dari awal dengan rating yang benar dan barang yang sama di @KARTU.`,
+  };
 }
 
 /** The pages to list under the answer: a card already leads to its product and the reviews of it. */
@@ -182,10 +252,12 @@ export async function runChat(
       products: { ...state.products },
       opened: new Set(),
       listed: new Set(),
+      found: new Map(),
       sources: new Map(),
       searches: 0,
       lists: 0,
       steps: 0,
+      deadline: started + limits.researchMs + LAST_ROUND_MS,
       onStep: (event) => onEvent({ type: "step", ...event }),
     };
 
@@ -231,8 +303,8 @@ export async function runChat(
     const write = async (messages: ModelMessage[], onMistake: "stop" | "explain") => {
       const stop = new AbortController();
       const gate = new PriceGate(() => turn.products, onMistake);
-      const isCode = (code: string) => code in turn.products;
-      let answer = new AnswerText(isCode);
+      const nameOf = (code: string) => (code in turn.products ? shortName(turn.products[code].card) : null);
+      let answer = new AnswerText(nameOf);
       const show = (delta: string) => {
         if (delta) onEvent({ type: "text", delta });
       };
@@ -252,7 +324,7 @@ export async function runChat(
           const hints = [
             ...(prices ? [`[Hitungan aplikasi, sudah pasti benar:\n${prices}]`] : []),
             ...(turn.listed.size > 0 ? [describeChoice(turn)] : []),
-            ...(late ? ["[Dari aplikasi: waktunya habis, alat tidak bisa dipakai lagi. Jawab sekarang dengan yang sudah ada, dan sebut apa yang belum sempat dicek.]"] : []),
+            ...(late ? ["[Dari aplikasi: waktunya habis, alat tidak bisa dipakai lagi. Jawab sekarang dengan yang sudah ada.]"] : []),
           ];
           if (hints.length === 0) return undefined;
           return {
@@ -280,7 +352,7 @@ export async function runChat(
             }
           } else if (part.type === "tool-call") {
             if (gate.shown) onEvent({ type: "reset" });
-            answer = new AnswerText(isCode);
+            answer = new AnswerText(nameOf);
             gate.restart();
           } else if (part.type === "error") {
             failure = part.error;
@@ -296,13 +368,18 @@ export async function runChat(
     };
 
     let { gate, answer, failure } = await write(history, "stop");
-    if (gate.mistake) {
-      const { mistake } = gate;
+    const problem = gate.mistake
+      ? { log: `prices: ${gate.mistake}`, steps: ["Menghitung ulang harganya", "Harganya sudah dihitung ulang"], fix: `jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah.` }
+      : failure || Date.now() - started > limits.totalMs - REWRITE_MS
+        ? null
+        : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn);
+    const broken = new Set(answer.finish().brokenIds);
+    if (problem) {
       log.rewritten = true;
-      console.info(`[SiPasti] Answer written again, prices: ${mistake}`);
+      console.info(`[SiPasti] Answer written again, ${problem.log}`);
       const id = ++turn.steps;
       if (gate.shown) onEvent({ type: "reset" });
-      onEvent({ type: "step", id, status: "running", message: "Menghitung ulang harganya" });
+      onEvent({ type: "step", id, status: "running", message: problem.steps[0] });
       // A finished step may already hold the whole wrong answer.
       if (written.at(-1)?.role === "assistant" && !JSON.stringify(written.at(-1)!.content).includes('"tool-call"')) written.pop();
       ({ gate, answer, failure } = await write(
@@ -310,15 +387,16 @@ export async function runChat(
           ...history,
           ...written,
           { role: "assistant", content: answer.finish().text },
-          { role: "user", content: `[Dari aplikasi: jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah. Jangan menyebut kesalahan ini. Baris terakhirnya tetap @KARTU dan @SARAN, dengan jumlah kode sesuai permintaan user.]` },
+          { role: "user", content: `[Dari aplikasi: ${problem.fix} Jangan menyebut kesalahan ini. Baris terakhirnya tetap @RUSAK, @KARTU, dan @SARAN, dengan jumlah kode sesuai permintaan user.]` },
         ],
         "explain",
       ));
-      onEvent({ type: "step", id, status: "done", message: "Harganya sudah dihitung ulang" });
+      onEvent({ type: "step", id, status: "done", message: problem.steps[1] });
     }
 
-    const { cardIds, suggestions } = answer.finish();
-    const finalText = gate.shown.trim();
+    const { cardIds, brokenIds, suggestions } = answer.finish();
+    brokenIds.forEach((id) => broken.add(id));
+    let finalText = gate.shown.trim();
     log.cut = outOfTime.aborted;
     if (!finalText) {
       throw failure ?? new Error(log.cut ? "out of time before the answer" : "the model gave no answer");
@@ -328,7 +406,13 @@ export async function runChat(
     else if (gate.mistake) written.splice(-1, 1, { role: "assistant", content: finalText });
 
     // Without the line for the app, the products it looked at are the best guess.
-    const cards = await buildCards(cardIds ?? [...turn.opened].slice(0, MAX_GUESSED_CARDS), turn);
+    const chosen = (cardIds ?? [...turn.opened].slice(0, MAX_GUESSED_CARDS)).filter((id) => !broken.has(id));
+    const cards = await buildCards(chosen, turn);
+    const unproven = cards.some(({ url }) => turn.found.has(url) && isUnproven(turn.found.get(url)!));
+    if (unproven && !SAYS_STAY_INSIDE.test(finalText)) {
+      onEvent({ type: "text", delta: STAY_INSIDE });
+      finalText += STAY_INSIDE;
+    }
     return {
       response: { answer: finalText, cards, sources: otherSources(turn, cards), suggestions },
       turn: {

@@ -48,11 +48,11 @@ describe("links in a message", () => {
   it("opens attached and typed links before the model starts, and fills cards from the pages", async () => {
     const llm = stubLlm({
       web,
-      steps: ["**Moondrop** lebih pas.\n\n@KARTU: P2, P1, P9\n@SARAN: ada yang lebih murah? | garansinya?"],
+      steps: ["**Moondrop** lebih pas.\n\n@KARTU: BRG2, BRG1, BRG9\n@SARAN: ada yang lebih murah? | garansinya?"],
     });
     const res = await chat({ message: `mending mana sama ${TOKOPEDIA_URL}?`, links: [{ url: SHOPEE_URL }] });
     const [shopee, tokopedia] = llm.toolResults();
-    expect(shopee).toContain('barang="P1"');
+    expect(shopee).toContain('barang="BRG1"');
     expect(shopee).toContain("Garansi Resmi 1 Tahun");
     expect(tokopedia).toContain("Harga varian yang dibuka link ini (DSP): Rp565.000");
     expect(res).toMatchObject({
@@ -73,7 +73,7 @@ describe("links in a message", () => {
   });
 
   it("says plainly that a link could not be opened, and does not list it as a source", async () => {
-    const llm = stubLlm({ web, steps: ["Link-nya mati.\n@KARTU: P1\n@SARAN:"] });
+    const llm = stubLlm({ web, steps: ["Link-nya mati.\n@KARTU: BRG1\n@SARAN:"] });
     const res = await chat({ message: "bagus?", links: [{ url: GONE_URL }, { url: "http://127.0.0.1:5433/" }] });
     const [gone, local] = llm.toolResults();
     expect(gone).toContain("LINK INI TIDAK TERBUKA: toko menjawab produk ini sudah tidak ada");
@@ -95,7 +95,7 @@ describe("tools", () => {
             { name: "baca_ulasan", input: { url: SHOPEE_URL } },
           ],
         },
-        "Ini.\n@KARTU: P1\n@SARAN:",
+        "Ini.\n@KARTU: BRG1\n@SARAN:",
       ],
     });
     const res = await chat({ message: "carikan, budgetku 250 ribu" });
@@ -104,10 +104,10 @@ describe("tools", () => {
     // The request with all counts is refused here, so only the first reviews on the page are read.
     expect(reviews).toContain("Kamu membaca 3 ulasan pertama; jumlah semua ulasan tertulis tidak diketahui");
     // Only the one product within the price limit is listed.
-    expect(list).toContain("P1: Advance - G08");
-    expect(list).not.toContain("P2:");
+    expect(list).toContain("BRG1: Advance - G08");
+    expect(list).not.toContain("BRG2:");
     expect(shopee).toContain("tidak bisa dibaca dari sini");
-    expect(res.cards).toMatchObject([{ url: COOKER_URL, title: expect.stringContaining("Advance - G08"), marketplace: "Tokopedia" }]);
+    expect(res.cards).toMatchObject([{ url: COOKER_URL, title: expect.stringContaining("Moondrop CHU 2"), marketplace: "Tokopedia" }]);
     expect(res.answer).toBe("Ini.");
   });
 
@@ -160,7 +160,7 @@ describe("streaming", () => {
       web,
       steps: [
         { text: "Sebentar.", tools: [{ name: "buka_halaman", input: { url: SHOPEE_URL } }] },
-        "Bagus:\n- suara jernih\n\n@KARTU: P1\n@SARAN: garansinya?",
+        "Bagus:\n- suara jernih\n\n@KARTU: BRG1\n@SARAN: garansinya?",
       ],
     });
     const seen = events(await (await send("/api/v1/chat/stream", { message: "bagus?" })).text());
@@ -191,10 +191,10 @@ describe("streaming", () => {
 });
 
 describe("price comparisons", () => {
-  const wrong = "Bagus. Moondrop CHU 2 DSP itu Rp565.000, lebih murah Rp14.000 dari yang Rp549.000. Ambil itu.\n@KARTU: P1";
+  const wrong = "Bagus. Moondrop CHU 2 DSP itu Rp565.000, lebih murah Rp14.000 dari yang Rp549.000. Ambil itu.\n@KARTU: BRG1";
 
   it("never shows a wrong comparison, and lets the model write the answer again with the right figures", async () => {
-    const llm = stubLlm({ web, steps: [wrong, "Yang Rp549.000 lebih murah dari yang Rp565.000.\n@KARTU: P1\n@SARAN: oke?"] });
+    const llm = stubLlm({ web, steps: [wrong, "Yang Rp549.000 lebih murah dari yang Rp565.000.\n@KARTU: BRG1\n@SARAN: oke?"] });
     const res = await send("/api/v1/chat/stream", { message: `mending mana? ${TOKOPEDIA_URL}` });
     const text = await res.text();
     expect(text).not.toContain("lebih murah Rp14.000");
@@ -223,19 +223,19 @@ describe("price comparisons", () => {
     });
     await chat({ message: `budget 570rb, ${TOKOPEDIA_URL} atau ${other}?` });
     const sent = JSON.stringify(llm.requests[0].messages);
-    expect(sent).toContain("P1 dibanding P2: Rp14.000 lebih murah.");
-    expect(sent).toContain("Dari Rp570.000 yang disebut user: P1 (varian DSP) sisa Rp5.000, P2 (varian DSP) kurang Rp9.000.".replaceAll(" (varian DSP)", ""));
+    expect(sent).toContain("BRG1 dibanding BRG2: Rp14.000 lebih murah.");
+    expect(sent).toContain("Dari Rp570.000 yang disebut user: BRG1 (varian DSP) sisa Rp5.000, BRG2 (varian DSP) kurang Rp9.000.".replaceAll(" (varian DSP)", ""));
   });
 });
 
 describe("product lists", () => {
   /** A search page of Tokopedia with `count` products. */
-  const listing = (count: number) => {
+  const listing = (count: number, unrated: number) => {
     const table = Object.fromEntries(
       Array.from({ length: count }, (_, i) => [
         [`searchProductV5Product${i + 1}`, {
           name: `Tas ${i + 1}`, url: `https://www.tokopedia.com/toko/tas-${i + 1}`, price: { id: `price${i + 1}` },
-          mediaURL: { id: "photo" }, shop: { id: "shop" }, rating: "4.8", labelGroups: [],
+          mediaURL: { id: "photo" }, shop: { id: "shop" }, rating: i === unrated ? "" : "4.8", labelGroups: [],
         }],
         [`price${i + 1}`, { number: 100_000 + i }],
       ]).flat(),
@@ -245,14 +245,15 @@ describe("product lists", () => {
   };
   const search = (input: Record<string, unknown>) => ({ tools: [{ name: "cari_barang", input }] });
 
-  function shop(count: number) {
+  /** `unrated`: the place in the list of a product without a rating. */
+  function shop(count: number, unrated = -1) {
     const asked: string[] = [];
     return {
       asked,
       web: (url: string) => {
         asked.push(url);
         return url.includes("/find/")
-          ? new Response(listing(count), { headers: { "Content-Type": "text/html" } })
+          ? new Response(listing(count, unrated), { headers: { "Content-Type": "text/html" } })
           : new Response(PAGES[TOKOPEDIA_URL], { headers: { "Content-Type": "text/html" } });
       },
     };
@@ -268,8 +269,8 @@ describe("product lists", () => {
     expect(asked).toEqual(["https://www.tokopedia.com/find/tas-kerja?pmin=100010&pmax=300000&condition=2&page=2"]);
     const [list] = llm.toolResults();
     // The first 30 of the shop's page, minus those below the limit.
-    expect(list).toContain("P1: Tas 11");
-    expect(list.match(/^P\d+:/gm)).toHaveLength(20);
+    expect(list).toContain("BRG1: Tas 11");
+    expect(list.match(/^BRG\d+:/gm)).toHaveLength(20);
     expect(list).toContain("Masih ada hasil lain di halaman 4.");
     expect(list).not.toContain("https://");
   });
@@ -291,29 +292,78 @@ describe("product lists", () => {
     await chat({ message: "tas" });
     expect(new Set(asked)).toEqual(new Set(["https://www.tokopedia.com/find/tas"]));
     const [first, second] = llm.toolResults();
-    expect(first).toContain("P30: Tas 30");
-    expect(second).toMatch(/P31: Tas 31\n[\s\S]*P40: Tas 40/);
+    expect(first).toContain("BRG30: Tas 30");
+    expect(second).toMatch(/BRG31: Tas 31\n[\s\S]*BRG40: Tas 40/);
     expect(second).not.toContain("Masih ada");
   });
 
-  it("gives as many cards as asked, up to ten, and fills those it did not open from the list", async () => {
+  it("checks what the answer offers but never opened, and has it written again before showing cards", async () => {
     const { asked, web } = shop(12);
+    const offer = `Ini.\n@KARTU: BRG2, ${Array.from({ length: 12 }, (_, i) => `BRG${i + 1}`).join(", ")}\n@SARAN:`;
+    const llm = stubLlm({ web, steps: [search({ kata_kunci: "tas" }), offer, "Ini yang benar.\n@KARTU: BRG3, BRG1, BRG12\n@SARAN:"] });
+    const { answer, cards } = await chat({ message: "12 tas" });
+    expect(answer).toBe("Ini yang benar.");
+    // The twelfth was over the ten that fit, so it was not read and gets no card.
+    expect(cards.map((card) => card.url.split("tas-")[1])).toEqual(["3", "1"]);
+    expect(cards[0]).toMatchObject({ price_idr: 565_000, variant: "DSP" });
+    expect(new Set(asked.filter((url) => url.includes("/toko/"))).size).toBe(10);
+    expect(JSON.stringify(llm.requests.at(-1)!.messages)).toContain("10 barang yang belum dicek");
+  }, 25_000);
+
+  it("never shows a card for a product the answer itself calls broken", async () => {
+    const { web } = shop(3);
     const llm = stubLlm({
       web,
       steps: [
         search({ kata_kunci: "tas" }),
-        { tools: [{ name: "buka_halaman", input: { url: "p2" } }] },
-        `Ini.\n@KARTU: P2, ${Array.from({ length: 12 }, (_, i) => `P${i + 1}`).join(", ")}\n@SARAN:`,
+        { tools: [{ name: "cek_barang", input: { barang: [{ kode: "BRG1" }, { kode: "BRG2" }] } }] },
+        "Dua ini.\n@RUSAK: BRG2\n@KARTU: BRG1, BRG2\n@SARAN:",
+        "Satu ini saja.\n@RUSAK:\n@KARTU: BRG1, BRG2\n@SARAN:",
       ],
     });
-    const { cards } = await chat({ message: "12 tas" });
-    expect(llm.toolResults()[1]).toContain('barang="P2"');
-    expect(cards.map((card) => card.url.split("tas-")[1])).toEqual(["2", "1", "3", "4", "5", "6", "7", "8", "9", "10"]);
-    expect(JSON.stringify(llm.requests.at(-1)!.messages)).toContain("sudah melihat 12 barang, 1 halaman barang dibuka");
-    expect(cards[0]).toMatchObject({ price_idr: 565_000, variant: "DSP" });
-    expect(cards[1]).toMatchObject({ title: "Tas 1", price_idr: 100_000, shop: "Toko Tas", image_url: "https://images.example/tas.jpg" });
-    expect(new Set(asked.filter((url) => url.includes("/toko/")))).toEqual(new Set(["https://www.tokopedia.com/toko/tas-2"]));
-  });
+    const { answer, cards } = await chat({ message: "tas" });
+    expect(answer).toBe("Satu ini saja.");
+    expect(cards.map((card) => card.url)).toEqual(["https://www.tokopedia.com/toko/tas-1"]);
+    expect(JSON.stringify(llm.requests.at(-1)!.messages)).toContain("menawarkan barang yang rusak");
+  }, 20_000);
+
+  it("reminds the user to pay inside the shop when an offered product has no rating or sales", async () => {
+    const { web } = shop(3, 1);
+    const ask = async (answer: string) => {
+      stubLlm({
+        web,
+        steps: [search({ kata_kunci: "tas" }), { tools: [{ name: "cek_barang", input: { barang: [{ kode: "BRG1" }, { kode: "BRG3" }] } }] }, answer],
+      });
+      return (await chat({ message: "tas" })).answer;
+    };
+    // The unrated second product is listed after the others.
+    expect(await ask("Ini.\n@KARTU: BRG3\n@SARAN:")).toBe("Ini.\n\nBuat toko yang belum punya rating dan penjualan: bayar dan chat cuma di dalam Tokopedia, ya.");
+    expect(await ask("Ini, bayar cuma di dalam Tokopedia.\n@KARTU: BRG3\n@SARAN:")).toBe("Ini, bayar cuma di dalam Tokopedia.");
+    expect(await ask("Ini.\n@KARTU: BRG1\n@SARAN:")).toBe("Ini.");
+  }, 30_000);
+
+  it("puts the asked variant with its own price and link on the card", async () => {
+    const { web } = shop(3);
+    const llm = stubLlm({
+      web,
+      steps: [
+        search({ kata_kunci: "tas" }),
+        { tools: [{ name: "cek_barang", input: { barang: [{ kode: "BRG1", varian: "non dsp" }, { kode: "brg2", varian: "512gb" }, { kode: "BRG99" }] } }] },
+        "BRG1 pas.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const { answer, cards } = await chat({ message: "tas" });
+    const checked = llm.toolResults()[1];
+    expect(checked).toContain("Di kartu: Rp449.000, varian NON DSP");
+    expect(checked).toContain('"512gb" TIDAK ADA');
+    expect(checked).toContain("BRG99: Itu bukan link");
+    expect(JSON.stringify(llm.requests.at(-1)!.messages)).toContain("SUDAH punya rating (2)");
+    expect(cards).toHaveLength(1);
+    expect(cards[0]).toMatchObject({ price_idr: 449_000, variant: "NON DSP", rating: 4.9 });
+    expect(cards[0].title).toContain("NON DSP");
+    expect(cards[0].url).toBe("https://www.tokopedia.com/urbangeeks/moondrop-chu-2-non-dsp");
+    expect(answer).toMatch(/^Moondrop.* pas\.$/i);
+  }, 20_000);
 });
 
 describe("sources", () => {
@@ -323,9 +373,9 @@ describe("sources", () => {
       stubLlm({ web, steps: steps(cards) });
       return chat({ message: "mana?", links: [{ url: SHOPEE_URL }, { url: TOKOPEDIA_URL }] });
     };
-    expect((await ask("P1, P2")).sources).toEqual([]);
-    expect((await ask("P2")).sources.map((s) => s.url)).toEqual([SHOPEE_URL]);
-    expect((await ask("P1")).sources.map((s) => s.url)).toEqual([TOKOPEDIA_URL, `${TOKOPEDIA_URL}/review`]);
+    expect((await ask("BRG1, BRG2")).sources).toEqual([]);
+    expect((await ask("BRG2")).sources.map((s) => s.url)).toEqual([SHOPEE_URL]);
+    expect((await ask("BRG1")).sources.map((s) => s.url)).toEqual([TOKOPEDIA_URL, `${TOKOPEDIA_URL}/review`]);
   }, 20_000);
 });
 
@@ -340,23 +390,36 @@ describe("clients from before the memory was removed", () => {
 });
 
 describe("AnswerText", () => {
+  const NAMES: Record<string, string> = { P17: "HP", P3: "Tas", P4: "Tas", BRG4: "Acer Nitro 5 AN515", BRG45: "POCO M6 Pro" };
   it("accepts the lines for the app in the ways models write them, and answers without them", () => {
     const read = (raw: string) => {
-      const answer = new AnswerText((code) => ["P17", "P3", "P4"].includes(code));
+      const answer = new AnswerText((code) => NAMES[code] ?? null);
       for (const char of raw) answer.push(char);
-      const { text, cardIds, suggestions } = answer.finish();
+      const { text, cardIds, brokenIds, suggestions } = answer.finish();
       expect(answer.shown).toBe(text);
-      return { text, cardIds, suggestions };
+      return { text, cardIds, brokenIds, suggestions };
     };
     expect(read("Ya.\n\n**@KARTU:** P1, P3\n**@SARAN:** a itu apa? | \"yang lain?\"")).toEqual({
-      text: "Ya.", cardIds: ["P1", "P3"], suggestions: ["a itu apa?", "yang lain?"],
+      text: "Ya.", cardIds: ["P1", "P3"], brokenIds: [], suggestions: ["a itu apa?", "yang lain?"],
     });
     expect(read("Saran: ambil yang A.\n@ tokonya jauh")).toEqual({
-      text: "Saran: ambil yang A.\n@ tokonya jauh", cardIds: null, suggestions: [],
+      text: "Saran: ambil yang A.\n@ tokonya jauh", cardIds: null, brokenIds: [], suggestions: [],
     });
     expect(read("**HP (P17)** Rp4 juta, atau Huawei (P30) (bekas).\nOke (").text).toBe("**HP** Rp4 juta, atau Huawei (P30) (bekas).\nOke (");
     expect(read("Sisanya (P3, P4, dan P17) baru kulihat. Tas (P3, Rp90.000), HP (P30, bekas).").text).toBe("Sisanya baru kulihat. Tas (Rp90.000), HP (P30, bekas).");
     expect(read("<think>P1 atau P2</think>Ambil A\n@KARTU: kosong")).toMatchObject({ text: "Ambil A", cardIds: [] });
+  });
+
+  it("turns codes into names wherever they stand, also while the answer is being written", () => {
+    const read = (raw: string) => {
+      const answer = new AnswerText((code) => NAMES[code] ?? null);
+      const shown = [...raw].map((letter) => answer.push(letter)).join("") + answer.finish().rest;
+      expect(shown).toBe(answer.finish().text);
+      return shown;
+    };
+    expect(read("Di BRG45, 1 dari 48 ulasan bilang panas. BRG4: aman.")).toBe("Di POCO M6 Pro, 1 dari 48 ulasan bilang panas. Acer Nitro 5 AN515: aman.");
+    expect(read("**POCO M6 Pro** (BRG45) dan POCO M6 Pro BRG45, bukan BRG99.")).toBe("**POCO M6 Pro** dan POCO M6 Pro, bukan barang itu.");
+    expect(read("Kamera Huawei P45 dan BRG4 (BRG45, Rp2 juta) B")).toBe("Kamera Huawei P45 dan Acer Nitro 5 AN515 (Rp2 juta) B");
   });
 });
 

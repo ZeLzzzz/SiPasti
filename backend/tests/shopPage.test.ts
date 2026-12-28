@@ -9,6 +9,7 @@ import {
   parseTokopediaListing,
   parseTokopediaPage,
   parseTokopediaReviews,
+  readShopPage,
   shopProductUrl,
 } from "../src/services/shopPage.js";
 import { STUB_LLM_ENV, stubLlm } from "./stubLlm.js";
@@ -53,6 +54,21 @@ const preview = async (body: Record<string, unknown>) =>
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe("a shop that does not answer", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is asked once more, because the second request is usually answered at once", async () => {
+    let asked = 0;
+    vi.stubGlobal("fetch", async () => {
+      if (++asked === 1) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      return new Response(TOKOPEDIA);
+    });
+    const config = loadConfig({ DATABASE_URL: "", TAVILY_API_KEY: "" });
+    expect(await readShopPage("https://www.tokopedia.com/toko/menggantung-dulu", config)).toMatchObject({ status: "read" });
+    expect(asked).toBe(2);
+  }, 10_000);
 });
 
 describe("shop pages", () => {
@@ -127,6 +143,7 @@ describe("shop pages", () => {
       url: "https://www.tokopedia.com/advancetopstore-855/advance-g08-rice-cooker-mini-portable-cocok-untuk-anak-kos-bergaransi-1731808755730711774",
       shop: "advancetopstore",
       sold: "100+ terjual",
+      mall: expect.any(Boolean),
       rating: 4.8,
     });
     expect(parseTokopediaListing("<html></html>")).toEqual([]);

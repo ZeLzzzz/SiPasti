@@ -4,12 +4,12 @@ import type { AppConfig } from "../config.js";
 import type { ProductCard, PreviewRequest, PreviewResponse } from "../schemas.js";
 import { cleanTrackingParams, detectMarketplace, extractUrls, nameFromLink, unwrapUrl } from "./links.js";
 import { DESKTOP_USER_AGENT, NotPublicError, publicFetch, readLimited } from "./publicFetch.js";
-import { readShopPage, shopProductUrl, type ShopPage } from "./shopPage.js";
+import { readShopPage, shopProductUrl, type ShopPage, type ShopVariant } from "./shopPage.js";
 import { PRICE_TTL_S, isSearchPaused, lookup, tavilyReadPage } from "./tavily.js";
 
 const MAX_HOPS = 6;
 const HOP_TIMEOUT_MS = 8_000;
-const FALLBACK_WAIT_MS = 12_000;
+const FALLBACK_WAIT_MS = 6_000;
 const MAX_TEXT_CHARS = 120_000;
 
 export type OpenedPage =
@@ -222,26 +222,25 @@ async function openShopProduct(url: string, config: AppConfig): Promise<OpenedPa
     return fallback ?? { status: "unreadable", url, reason: "tokonya sedang menolak dibaca" };
   }
   const { page } = result;
+  return { status: "read", url, title: page.title, text: describeShopPage(page, url), product: await shopCard(page, url) };
+}
+
+/** The card of a product, with the variant the link opens or another one of the page. */
+export async function shopCard(page: ShopPage, url: string, variant: ShopVariant | null = null): Promise<ProductCard> {
   const prices = page.variants.flatMap((v) => v.price_idr ?? []);
   const dependsOnVariant = new Set(prices).size > 1;
   return {
-    status: "read",
-    url,
-    title: page.title,
-    text: describeShopPage(page, url),
-    product: {
-      title: page.title,
-      price_idr: page.price_idr,
-      price_min_idr: dependsOnVariant ? Math.min(...prices) : null,
-      price_max_idr: dependsOnVariant ? Math.max(...prices) : null,
-      variant: page.variant,
-      marketplace: detectMarketplace(url),
-      shop: page.shop,
-      rating: page.rating,
-      rating_count: page.rating_count,
-      url,
-      image_url: await lastingImageUrl(page.image_url),
-    },
+    title: variant?.title ?? page.title,
+    price_idr: variant ? variant.price_idr : page.price_idr,
+    price_min_idr: dependsOnVariant ? Math.min(...prices) : null,
+    price_max_idr: dependsOnVariant ? Math.max(...prices) : null,
+    variant: variant?.name ?? page.variant,
+    marketplace: detectMarketplace(url),
+    shop: page.shop,
+    rating: page.rating,
+    rating_count: page.rating_count,
+    url: variant?.url ?? url,
+    image_url: variant?.image_url ?? (await lastingImageUrl(page.image_url)),
   };
 }
 
@@ -259,6 +258,15 @@ function describeProduct(product: ProductCard): string {
   ].join("\n");
 }
 
+/** One line for each price. */
+export function describeVariants(page: ShopPage): string[] {
+  const byPrice = new Map<number | null, string[]>();
+  for (const { name, price_idr, in_stock } of page.variants) {
+    byPrice.set(price_idr, [...(byPrice.get(price_idr) ?? []), in_stock ? name : `${name} (stok habis)`]);
+  }
+  return [...byPrice].map(([price, names]) => `- ${price == null ? "" : `${rupiah(price)}: `}${names.join("; ")}`);
+}
+
 /** The page as text for the model: the facts first, because old tool output gets cut. */
 function describeShopPage(page: ShopPage, url: string): string {
   const lines = [`Nama: ${page.title}`];
@@ -274,16 +282,7 @@ function describeShopPage(page: ShopPage, url: string): string {
       ? "Rating: belum ada"
       : `Rating: ${number.format(page.rating)} dari ${number.format(page.rating_count ?? 0)} penilaian${page.stars ? ` (${describeStars(page.stars)})` : ""}`,
   );
-  if (page.variants.length > 1) {
-    const byPrice = new Map<number | null, string[]>();
-    for (const { name, price_idr } of page.variants) {
-      byPrice.set(price_idr, [...(byPrice.get(price_idr) ?? []), name]);
-    }
-    lines.push("Semua varian:");
-    for (const [price, names] of byPrice) {
-      lines.push(`- ${price == null ? "" : `${rupiah(price)}: `}${names.join("; ")}`);
-    }
-  }
+  if (page.variants.length > 1) lines.push("Semua varian:", ...describeVariants(page));
   const attributes = Object.entries(page.attributes);
   if (attributes.length > 0) lines.push(`Atribut: ${attributes.map(([k, v]) => `${k}: ${v}`).join("; ")}`);
   lines.push(`Deskripsi penjual:\n${page.description || "(kosong)"}`);

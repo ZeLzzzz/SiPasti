@@ -1,12 +1,14 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { tool } from "ai";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { ShelfItem } from "../db/sessionStore.js";
 import type { ChatResponse, ProductCard } from "../schemas.js";
 import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
-import { describeStars, openPage, rupiah, type OpenedPage } from "../services/pages.js";
-import { SHOP_PAGE_SIZE, findOnTokopedia, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ShopReviews } from "../services/shopPage.js";
+import { describeStars, describeVariants, openPage, rupiah, shopCard, type OpenedPage } from "../services/pages.js";
+import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
 import { isSearchPaused, tavilySearch } from "../services/tavily.js";
+import { describeCopies, findCopiedTitles, pickVariant } from "./candidates.js";
 import { comparePrices } from "./prices.js";
 
 /** One part of a long page; the model can ask for the next. */
@@ -25,6 +27,12 @@ const EXPENSIVE_IDR = 1_000_000;
 /** Pages of 50 reviews to go through for one variant. */
 const VARIANT_REVIEW_PAGES = 4;
 const REVIEW_CHARS = 400;
+/** A page takes a second, and an answer has at most ten cards. */
+const MAX_CHECKED = 15;
+const CHECKED_DESCRIPTION_CHARS = 450;
+const CHECKED_VARIANT_CHARS = 700;
+/** An unrated product below this share of the middle price of the others is worth a remark. */
+const VERY_CHEAP_SHARE = 0.6;
 
 export interface StepEvent {
   id: number;
@@ -40,12 +48,16 @@ export interface Turn {
   opened: Set<string>;
   /** Ids of the products that a search for this message returned, so what the list says is current. */
   listed: Set<string>;
+  /** Everything those searches returned, also what the model did not get to see. */
+  found: Map<string, ListedProduct>;
   sources: Map<string, ChatResponse["sources"][number]>;
   /** Paid searches so far. */
   searches: number;
   /** Free searches at a shop so far. */
   lists: number;
   steps: number;
+  /** Pages that have not answered by then are left out. */
+  deadline: number;
   onStep: (event: StepEvent) => void;
 }
 
@@ -70,7 +82,8 @@ function shelve(turn: Turn, card: ProductCard, opened: boolean): string {
     if (opened || !known[1].opened) turn.products[known[0]] = { card, opened };
     return known[0];
   }
-  const id = `P${Object.keys(turn.products).length + 1}`;
+  // Not a letter that model names use: "P30" is also a phone.
+  const id = `BRG${Object.keys(turn.products).length + 1}`;
   turn.products[id] = { card, opened };
   return id;
 }
@@ -91,9 +104,9 @@ function notOpened(page: Extract<OpenedPage, { status: "gone" | "unreadable" }>)
 function toLink(turn: Turn, raw: string): string | null {
   const listed = turn.products[raw.trim().toUpperCase()];
   if (listed) return listed.card.url;
-  return extractUrls(raw)[0] ?? extractUrls(`https://${raw.trim()}`)[0] ?? null;
+  return extractUrls(raw)[0] ?? (raw.includes(".") ? extractUrls(`https://${raw.trim()}`)[0] : null) ?? null;
 }
-const NOT_A_LINK = "Itu bukan link atau kode barang yang ada. Pakai alamat lengkap yang diawali https://, atau kode seperti P3.";
+const NOT_A_LINK = "Itu bukan link atau kode barang yang ada. Pakai alamat lengkap yang diawali https://, atau kode seperti BRG3.";
 
 export function openLink(turn: Turn, rawUrl: string, part = 1): Promise<string> {
   const url = toLink(turn, rawUrl);
@@ -121,6 +134,80 @@ export function openLink(turn: Turn, rawUrl: string, part = 1): Promise<string> 
       ) + (expensive ? "\nHarganya di atas Rp1 juta. Sebelum menilai layak atau tidak, baca minimal satu sumber di luar toko: uji pemakaian, forum, atau situs merek." : ""),
       `Membaca ${short(page.title)}`,
     ];
+  });
+}
+
+const KEEP_INSIDE = "Kalau ditawarkan, sebut ini dan ingatkan bayar dan chat cuma di Tokopedia.";
+
+interface Candidate {
+  kode: string;
+  varian?: string;
+}
+
+const middleOf = (numbers: number[]) => numbers.sort((a, b) => a - b)[Math.floor(numbers.length / 2)];
+const shorten = (text: string, chars: number) => (text.length > chars ? `${text.slice(0, chars)}…` : text);
+
+function describeCandidate(id: string, page: ShopPage, card: ProductCard, wanted: string | undefined, note: string | null): string {
+  const facts = [
+    page.shop,
+    page.condition,
+    page.rating == null ? "belum ada rating" : `rating ${page.rating} dari ${page.rating_count} penilaian`,
+  ];
+  // The other prices only matter while it is open which variant is meant.
+  const open = page.variants.length > 1 && card.price_min_idr != null && (!wanted || note != null);
+  return [
+    `${id}: ${card.title}`,
+    `   Di kartu: ${card.price_idr == null ? "harga tidak diketahui" : rupiah(card.price_idr)}${card.variant ? `, varian ${card.variant}` : ""}`,
+    `   ${facts.filter(Boolean).join(" · ")}`,
+    ...(note ? [`   ${note}`] : []),
+    ...(open ? [`   Harga tiap varian:\n${shorten(describeVariants(page).join("\n"), CHECKED_VARIANT_CHARS)}`] : []),
+    `   Deskripsi: ${shorten(page.description.replace(/\s+/g, " "), CHECKED_DESCRIPTION_CHARS) || "(kosong)"}`,
+  ].join("\n");
+}
+
+/** Reads the pages of several products at once and says only what decides between them. */
+export function checkProducts(turn: Turn, candidates: Candidate[]): Promise<string> {
+  return step(turn, `Mengecek ${candidates.length} barang`, async () => {
+    const taken = new Set<string>();
+    const outOfTime = delay(Math.max(0, turn.deadline - Date.now()), null, { ref: false });
+    const checked = await Promise.all(
+      candidates.map(async ({ kode, varian }) => {
+        const url = toLink(turn, kode);
+        if (!url) return { text: `${kode}: ${NOT_A_LINK}` };
+        const listed = turn.found.get(url);
+        // The free page only: a paid reader does not know the price of a variant.
+        const result = await Promise.race([readShopPage(url, turn.config), outOfTime]);
+        if (!result) return { text: `${kode}: TIDAK SEMPAT DICEK, jadi tidak bisa jadi kartu.` };
+        if (result.status !== "read") return { text: `${kode}: TIDAK BISA DIBUKA, jadi tidak bisa jadi kartu. Ganti dengan yang lain.` };
+        const { page } = result;
+        const choice = varian ? pickVariant(page, varian) : null;
+        const card = await shopCard(page, url, choice?.variant);
+        // The code now stands for the chosen variant; asked for twice, the second variant gets its own.
+        const code = kode.trim().toUpperCase();
+        const known = code in turn.products && !taken.has(code);
+        const id = known ? code : shelve(turn, card, true);
+        if (known) turn.products[code] = { card, opened: true };
+        taken.add(id);
+        turn.opened.add(id);
+        if (listed) turn.found.set(card.url, listed);
+        return { card, text: describeCandidate(id, page, card, varian, choice?.note ?? null) };
+      }),
+    );
+    const prices = checked.flatMap(({ card }) => card?.price_idr ?? []);
+    const middle = prices.length >= 4 ? middleOf(prices) : null;
+    const copied = findCopiedTitles([...turn.found.values()]);
+    const lines = checked.map(({ card, text }) => {
+      if (!card || card.rating != null) return text;
+      const copies = copied.get(card.url);
+      const share = middle && card.price_idr ? card.price_idr / middle : 1;
+      return [
+        text,
+        ...(copies ? [`   PERHATIAN: ${describeCopies(copies)}. ${KEEP_INSIDE}`] : []),
+        ...(share < VERY_CHEAP_SHARE ? [`   PERHATIAN: belum ada rating dan harganya cuma ${Math.round(share * 100)}% dari harga tengah barang yang dicek bersamanya. ${KEEP_INSIDE}`] : []),
+      ].join("\n");
+    });
+    const read = checked.filter(({ card }) => card).length;
+    return [asData("hasil_cek", {}, lines.join("\n")), `Mengecek ${read} barang`];
   });
 }
 
@@ -223,8 +310,15 @@ function findProducts(turn: Turn, { query, shop, page = 1, ...limits }: ProductS
       const found = await findOnTokopedia(query, { ...limits, page: Math.ceil(page / 2) }, turn.config);
       if (!found) return [SEARCH_FAILED];
       const { minPrice, maxPrice } = limits;
+      for (const product of found) turn.found.set(product.url, product);
+      const copied = findCopiedTitles([...turn.found.values()]);
+      const isFirst = (p: ListedProduct) => (copied.get(p.url) ?? [p]).find((other) => found.includes(other)) === p;
+      const isProven = (p: ListedProduct) => Boolean(p.rating || p.sold);
+      // One of the products with a copied title is enough, and what others bought before comes first.
+      const distinct = found.filter(isFirst);
+      const sorted = [...distinct.filter(isProven), ...distinct.filter((p) => !isProven(p))];
       const from = page % 2 === 1 ? 0 : LISTED_PRODUCTS;
-      const fitting = found
+      const fitting = sorted
         .slice(from, from + LISTED_PRODUCTS)
         .filter((p) => (!maxPrice || p.price_idr <= maxPrice) && (!minPrice || p.price_idr >= minPrice));
       if (fitting.length === 0) return [`Tidak ada hasil. ${FEWER_WORDS}`];
@@ -238,15 +332,17 @@ function findProducts(turn: Turn, { query, shop, page = 1, ...limits }: ProductS
           false,
         );
         turn.listed.add(id);
-        const facts = [rupiah(p.price_idr), p.rating ? `rating ${p.rating}` : "belum ada rating", p.sold ?? "belum ada yang terjual", p.shop, p.city];
+        const facts = [rupiah(p.price_idr), p.rating ? `rating ${p.rating}` : "belum ada rating", p.sold ?? "belum ada yang terjual", p.mall ? `${p.shop} (Mall)` : p.shop, p.city, copied.has(p.url) && describeCopies(copied.get(p.url)!)];
         return `${id}: ${p.title}\n   ${facts.filter(Boolean).join(" · ")}`;
       });
+      const proven = fitting.filter(isProven).length;
+      if (proven > 0 && proven < lines.length) lines.splice(proven, 0, "-- Di bawah ini belum punya rating maupun penjualan. Cek yang di atas dulu --");
       const few = page === 1 && fitting.length < FEW_PRODUCTS ? `\nHasilnya sedikit. ${FEWER_WORDS}` : "";
       const middle = fitting.map((p) => p.price_idr).sort((a, b) => a - b)[Math.floor(fitting.length / 2)];
       const hint = !minPrice && maxPrice && middle < maxPrice * CHEAP_SHARE
         ? "\nLebih dari separuhnya jauh di bawah harga maksimal. Kalau itu aksesori, suku cadang, atau kelas yang terlalu rendah, cari lagi dengan harga_minimal."
         : "";
-      const more = found.length > from + LISTED_PRODUCTS || found.length === SHOP_PAGE_SIZE ? `\nMasih ada hasil lain di halaman ${page + 1}.` : "";
+      const more = sorted.length > from + LISTED_PRODUCTS || found.length === SHOP_PAGE_SIZE ? `\nMasih ada hasil lain di halaman ${page + 1}.` : "";
       return [asData("daftar_barang", { toko: where, halaman: String(page) }, lines.join("\n")) + more + few + hint];
     }
     const refused = searchRefused(turn);
@@ -266,7 +362,7 @@ function findProducts(turn: Turn, { query, shop, page = 1, ...limits }: ProductS
 }
 
 export function createTools(turn: Turn) {
-  const url = z.string().describe("Alamat lengkap, atau kode barang dari daftar, misalnya P3");
+  const url = z.string().describe("Alamat lengkap, atau kode barang dari daftar, misalnya BRG3");
   return {
     buka_halaman: tool({
       description:
@@ -274,11 +370,23 @@ export function createTools(turn: Turn) {
       inputSchema: z.object({ url, bagian: z.number().int().min(1).optional() }),
       execute: (input) => openLink(turn, input.url, input.bagian),
     }),
+    cek_barang: tool({
+      description:
+        `Periksa sekaligus sampai ${MAX_CHECKED} calon dari daftar: harga varian yang dibutuhkan, stok, kondisi, rating, dan awal deskripsinya. Kartu memakai varian yang dipilih di sini. Cuma barang yang sudah dicek yang bisa jadi kartu.`,
+      inputSchema: z.object({
+        barang: z.array(z.object({
+          kode: z.string().describe("Misalnya BRG3"),
+          varian: z.string().trim().min(1).optional()
+            .describe('Ukuran, kapasitas, atau tipe yang dibutuhkan, sependek mungkin, misalnya "43 inch", "8/256", atau "160x200"'),
+        })).min(1).max(MAX_CHECKED),
+      }),
+      execute: (input) => checkProducts(turn, input.barang),
+    }),
     baca_ulasan: tool({
       description:
         "Baca ulasan tertulis pembeli suatu barang di Tokopedia: 50 teratas ditambah yang berbintang 1 dan 2, dengan jumlah yang sudah dihitung. Ulasan Shopee tidak bisa dibaca.",
       inputSchema: z.object({
-        url: url.describe("Link halaman barangnya, atau kodenya, misalnya P3"),
+        url: url.describe("Link halaman barangnya, atau kodenya, misalnya BRG3"),
         varian: z.string().trim().min(1).optional().describe("Kalau cuma satu varian yang ditanyakan; dicari di 200 ulasan"),
         kata: z.array(z.string().trim().min(2)).max(6).optional()
           .describe('Kata yang mau dihitung di berapa ulasan muncul, misalnya ["rusak", "awet"]'),
@@ -293,7 +401,7 @@ export function createTools(turn: Turn) {
     }),
     cari_barang: tool({
       description:
-        "Cari barang yang dijual, dengan harga, rating, dan jumlah terjual sekarang. Yang dicocokkan cuma judul, jadi satu model atau spek per pencarian. Judul di daftar belum tentu benar: buka halaman barang yang mau disarankan. Tokopedia gratis dan bisa disaring; Shopee tanpa harga dan hasilnya sedikit, jadi cuma kalau user memintanya.",
+        "Cari barang yang dijual, dengan harga, rating, dan jumlah terjual sekarang. Yang dicocokkan cuma judul, jadi satu model atau spek per pencarian. Harga di daftar sering milik varian lain, jadi yang mau ditawarkan harus lewat cek_barang. Tokopedia gratis dan bisa disaring; Shopee tanpa harga dan hasilnya sedikit, jadi cuma kalau user memintanya.",
       inputSchema: z.object({
         kata_kunci: z.string().trim().min(2)
           .describe('Jenis barang ditambah satu model atau spek, misalnya "laptop gtx 1050". Semua katanya harus ada di judul, jadi jangan menulis "bekas", "murah", atau harga di sini: ada isiannya sendiri'),

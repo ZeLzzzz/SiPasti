@@ -11,6 +11,8 @@ import { PRICE_TTL_S, lookup } from "./tavily.js";
 
 /** They normally answer within a second. */
 const REQUEST_TIMEOUT_MS = 5_000;
+/** Tokopedia lets about one request in six hang; the same one asked again is answered in half a second. */
+const FIRST_TIMEOUT_MS = 3_000;
 /** Requests to one shop start at least this far apart. */
 const REQUEST_GAP_MS = 1_000;
 /** After a refusal, leave the shop alone and use the fallback for this long. */
@@ -20,6 +22,11 @@ export interface ShopVariant {
   name: string;
   /** Null when the shop hides prices from the page, as Shopee does. */
   price_idr: number | null;
+  /** The full name of the product with this variant, and the page that opens with it chosen. */
+  title: string | null;
+  url: string | null;
+  image_url: string | null;
+  in_stock: boolean;
 }
 
 /** What a shop's own product page says about one product. */
@@ -104,7 +111,7 @@ export async function readShopPage(url: string, config: AppConfig): Promise<Shop
   const shop = shopFor(url);
   if (!shop) return { status: "unreadable" };
   const gone = { status: "gone" } as const;
-  const read = () => readShop(["shop-page-2", shop.url], shop.url, MOBILE_USER_AGENT, config, (html) => {
+  const read = () => readShop(["shop-page-3", shop.url], shop.url, MOBILE_USER_AGENT, config, (html) => {
     const result: ShopPageResult = html == null ? gone : shop.parse(html);
     return { value: result, keep: result.status === "read" };
   });
@@ -136,6 +143,15 @@ async function readShop<T>(
 }
 
 async function requestShop(url: string, userAgent: string, json?: unknown): Promise<string | null> {
+  try {
+    return await requestOnce(url, userAgent, FIRST_TIMEOUT_MS, json);
+  } catch (error) {
+    if (!(error instanceof Error) || error.name !== "TimeoutError") throw error;
+    return requestOnce(url, userAgent, REQUEST_TIMEOUT_MS, json);
+  }
+}
+
+async function requestOnce(url: string, userAgent: string, timeoutMs: number, json?: unknown): Promise<string | null> {
   const host = new URL(url).host.replace(/^(?:www|gql)\./, "");
   if (Date.now() < (refusedUntil.get(host) ?? 0)) throw new Error(`${host} refused recently`);
 
@@ -143,7 +159,7 @@ async function requestShop(url: string, userAgent: string, json?: unknown): Prom
   nextRequestAt.set(host, startAt + REQUEST_GAP_MS);
   await delay(startAt - Date.now());
 
-  const response = await publicFetch(url, { userAgent, timeoutMs: REQUEST_TIMEOUT_MS, json });
+  const response = await publicFetch(url, { userAgent, timeoutMs, json });
   if (response.ok) return readLimited(response);
   await response.body?.cancel();
   if (response.status === 404 || response.status === 410) return null;
@@ -220,6 +236,8 @@ export interface ListedProduct {
   image_url: string | null;
   shop: string | null;
   city: string | null;
+  /** A shop that Tokopedia verified as a brand or its reseller. */
+  mall: boolean;
   rating: number | null;
   sold: string | null;
 }
@@ -249,7 +267,7 @@ export async function findOnTokopedia(
   }).toString();
   const url = `https://www.tokopedia.com/find/${slug}${filter && `?${filter}`}`;
   // Only desktop browsers get the list inside the page.
-  return readShop(["shop-find", url], url, DESKTOP_USER_AGENT, config, (html) => {
+  return readShop(["shop-find-2", url], url, DESKTOP_USER_AGENT, config, (html) => {
     const value = html == null ? [] : parseTokopediaListing(html);
     return { value, keep: value.length > 0 };
   });
@@ -311,7 +329,10 @@ export function parseShopeePage(html: string, itemId: string): ShopPageResult {
       variants: item.tier_variations.flatMap((tier) =>
         tier.options
           .filter((option) => option.trim())
-          .map((option) => ({ name: tier.name ? `${tier.name}: ${option}` : option, price_idr: null })),
+          .map((option) => ({
+            name: tier.name ? `${tier.name}: ${option}` : option,
+            price_idr: null, title: null, url: null, image_url: null, in_stock: true,
+          })),
       ),
       description: item.description.trim().slice(0, MAX_DESCRIPTION_CHARS),
       attributes: Object.fromEntries(
@@ -342,7 +363,15 @@ const TokopediaContentSchema = z.object({
 const CONDITIONS: Record<string, ShopPage["condition"]> = { NEW: "baru", USED: "bekas" };
 const TokopediaVariantSchema = z.object({
   children: z.array(
-    z.object({ productID: z.string(), optionName: z.array(z.string()), price: count }),
+    z.object({
+      productID: z.string(),
+      optionName: z.array(z.string()),
+      price: count,
+      productName: text,
+      productURL: text,
+      picture: z.object({ url: text }).nullable().catch(null),
+      stock: z.object({ stock: text }).nullable().catch(null),
+    }),
   ),
 });
 
@@ -459,6 +488,7 @@ export function parseTokopediaListing(html: string): ListedProduct[] {
       image_url: at(item.mediaURL).image300 ?? null,
       shop: at(item.shop).name ?? null,
       city: at(item.shop).city ?? null,
+      mall: at(item.shop).tier === 2,
       rating: Number(item.rating) || null,
       sold: sold?.title ?? null,
     }];
@@ -490,7 +520,14 @@ export function parseTokopediaPage(html: string): ShopPageResult {
       shop: info.data.shopName,
       price_idr: opened?.price ?? content.data.price?.value ?? null,
       variant: opened ? nameOf(opened.optionName) : null,
-      variants: children.map((child) => ({ name: nameOf(child.optionName), price_idr: child.price })),
+      variants: children.map((child) => ({
+        name: nameOf(child.optionName),
+        price_idr: child.price,
+        title: child.productName,
+        url: child.productURL && shopProductUrl(child.productURL),
+        image_url: child.picture?.url ?? null,
+        in_stock: child.stock?.stock !== "0",
+      })),
       description: String(component("product_detail")?.productDetailDescription?.content ?? "")
         .trim()
         .slice(0, MAX_DESCRIPTION_CHARS),
