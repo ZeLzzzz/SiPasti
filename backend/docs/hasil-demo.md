@@ -9,7 +9,7 @@ Jawaban asli dari <https://sipasti-api.zelzz.dev/demo/>. Contoh 1 sampai 5 dijal
 | [Sparepart yang pas](#3-sparepart-yang-pas) | 8 detik | Kalau halamannya memang membuktikan, jawabannya tegas |
 | [Harga per lembar](#4-harga-per-lembar) | 5 detik | Dihitung kode, bukan dikira-kira |
 | [Ulasan](#5-ulasan) | 5 detik | Jumlahnya disebut, bintang rendah ikut dibaca |
-| [Sepuluh listing](#6-sepuluh-listing) | 23 detik | Mencari kelas yang pantas untuk budgetnya, 10 kartu dengan link |
+| [Sepuluh listing](#6-sepuluh-listing) | 32 detik | Tiap barang dicek dulu halamannya; yang rusak dibuang walaupun jumlahnya jadi 9 |
 | [Di luar belanja](#7-di-luar-belanja) | 3 detik | Ditolak dengan santai, tanpa dikerjakan |
 
 ## 1. Dua barang dari Share
@@ -82,13 +82,13 @@ Barangnya: [earphone Rp21.999](https://www.tokopedia.com/liger-official-store/ha
 
 <img src="img/3-sepuluh-listing.png" width="260" alt="Jawaban yang membahas tiga laptop terbaik beserta minusnya"> <img src="img/4-kartu.png" width="260" alt="Kartu laptop dengan foto, harga, toko, dan link ke Tokopedia">
 
-> Aku kasih 10 listing, tapi jujur dulu: di budget 5 juta ini semuanya laptop bekas, dan yang benar-benar "laptop gaming" (kartu grafis GTX) cuma segelintir. Aku sudah buka 5 halaman teratas, sisanya cuma aku lihat judul dan harga.
+> Aku cuma bisa kasih **9 listing** yang lolos cek, bukan 10 — dan jujur, di budget 5 juta ini kamu belum dapat laptop gaming "beneran", kebanyakan masih kelas GTX 950M/1050 bekas atau laptop bisnis dengan grafis bawaan.
 >
-> - **HP Pavilion Gaming 15 (i5-8300H, GTX 1050 Ti, 12GB, SSD 512GB)** – Rp4.500.000. Spek paling seimbang di sini, tapi penjual bilang layarnya ada garis di sisi kiri. Belum ada rating. …
+> - **HP Pavilion Gaming 15 (i5-8300H, GTX 1050 Ti, RAM 12GB, SSD 512GB + HDD 1TB) — Rp4.500.000.** Ini yang paling "gaming" di daftar … Penjualnya belum punya rating dan belum ada yang terjual, jadi minta video/foto kondisi asli sebelum bayar. …
 
-**Yang terlihat:** SiPasti memikirkan dulu kelas yang realistis (GTX 1050 bekas), baru mencarinya. Teksnya membahas yang terbaik saja; link-nya ada di 10 kartu.
+**Yang terlihat:** SiPasti memikirkan dulu kelas yang realistis (GTX 1050 bekas), baru mencarinya. Teksnya membahas yang terbaik saja; link-nya ada di kartu. Harga di teks dan di kartu dari halaman yang sama.
 
-**Yang lemah:** beberapa kartu terakhir kelasnya jauh di bawah yang dibahas, dan laptop yang disarankan untuk dihindari kadang tetap dapat kartu.
+**Yang lemah:** diminta 10, dapatnya 9. Barang yang tidak lolos cek tidak lagi dipakai untuk menggenapi.
 
 ## 7. Di luar belanja
 
@@ -106,8 +106,9 @@ Dari 14 pertanyaan uji tanggal 27 Desember, 164 klaim dicek satu per satu ke hal
 
 - **Harga Shopee tidak terbaca**, begitu juga isi ulasannya. Untuk demo soal harga atau ulasan, pakai link Tokopedia.
 - **"Banyak yang bilang" kadang masih muncul** untuk satu atau dua ulasan.
-- **Diminta 10, sesekali yang keluar kurang.** Di versi akhir 9 dari 10 percobaan memberi 10 kartu; sekali cuma 6 padahal teksnya bilang 10.
-- **Mencari barang butuh 15 sampai 35 detik**, dan bisa di atas 40 kalau Tokopedia sedang lambat.
+- **Diminta 10, sering keluar kurang.** Di 8 percobaan laptop dan TV: 10, 10, 10, 10, 8, 6, 5, dan 4 kartu. Tiap barang sekarang harus lolos cek ukuran, stok, budget, dan kondisi. Jumlah yang disebut di teks sesekali beda satu atau dua dari kartunya.
+- **Toko tanpa rating masih bisa jadi pilihan pertama**, terutama untuk HP 2 jutaan, kalau speknya yang paling cocok. Jawabannya menyebut itu.
+- **Mencari barang butuh 20 sampai 40 detik**, kadang lebih kalau Tokopedia sedang lambat.
 - **SiPasti tidak mengingat apa pun antar chat.** Di chat yang sama, yang sudah diceritakan user tetap dipakai.
 - **Halaman toko bisa berubah atau menolak dibaca sewaktu-waktu.** Coba link yang mau dipakai sesaat sebelum demo.
 - **Kecocokan yang menyangkut keselamatan** (rem, listrik, ban) tetap harus dikonfirmasi ke penjual atau bengkel.

@@ -8,6 +8,7 @@ Panduan ini untuk project Android di branch `main` (package `com.satriabajaringa
 > - `about_user` hilang dari permintaan dan jawaban. SiPasti tidak lagi mengingat user antar chat. Hapus `ProfileStore`, halaman "Yang SiPasti ingat", dan file `catatan-user.json` di HP. Aplikasi yang masih mengirimnya tidak ditolak, tapi isinya diabaikan. Kalau modelmu mewajibkan `about_user` di jawaban, parsing-nya gagal.
 > - `cards` bisa sampai 10, dan link barang cuma ada di kartu, tidak di teks jawaban.
 > - `sources` tidak lagi memuat barang yang sudah punya kartu, jadi sering kosong.
+> - Bentuk API tidak berubah lagi setelah itu. `reset` sekarang lebih sering datang di pencarian barang, karena jawaban yang salah ditulis ulang. Jumlah kartu bisa kurang dari yang diminta user.
 
 Mau lihat dulu jawabannya seperti apa? Buka [hasil-demo.md](hasil-demo.md), atau coba [demonya](https://sipasti-api.zelzz.dev/demo/).
 
@@ -432,7 +433,8 @@ Isi kartu:
 - `price_min_idr` dan `price_max_idr` hanya terisi kalau harganya tergantung varian.
 - `rating_count` itu jumlah yang memberi bintang, bukan jumlah ulasan. Jangan tulis "583 ulasan".
 - `image_url` bisa `null`, dan sebagian link foto cuma hidup satu sampai dua jam. Siapkan gambar pengganti, juga untuk Riwayat. Untuk menampilkan foto, library Coil bisa dipakai.
-- Data kartu dibaca dari toko, jadi lebih bisa dipercaya daripada angka di dalam `answer`. Barang yang halamannya belum dibuka SiPasti diisi dari daftar pencarian toko: `variant`, `price_min_idr`, `price_max_idr`, dan `rating_count` di situ `null` walaupun ada `rating`.
+- Data kartu dibaca dari toko, jadi lebih bisa dipercaya daripada angka di dalam `answer`. Barang yang cuma terlihat di daftar pencarian tidak pernah jadi kartu.
+- **`url` membuka varian yang tertulis di `variant`**, misalnya TV 43 inci dan bukan 32. Pakai `url` apa adanya; jangan dipotong atau disusun ulang.
 - **`answer` tidak memuat link barang.** User yang minta "10 barang dengan link" mendapatkannya lewat kartu, jadi semua kartu harus tampil dan bisa diketuk, bukan cuma beberapa yang pertama.
 
 Jangan membuat logika dari isi `answer`: kata-katanya beda tiap kali.
@@ -515,7 +517,7 @@ data: {"session_id":"ses_9GuZg2Nn…","answer":"Bisa, asal kamu pilih varian **D
 |---|---|---|
 | `step` | `{"id", "status", "message"}` | Tampilkan `message`. `id` yang sama datang lagi dengan `status: "done"`, kadang dengan `message` yang lebih jelas; ganti barisnya |
 | `text` | `{"delta"}` | Tambahkan ke teks yang sedang ditulis |
-| `reset` | `{}` | **Hapus teks yang sudah tampil.** Itu cuma catatan sebelum memakai alat, atau jawabannya sedang dibetulkan karena salah membandingkan harga |
+| `reset` | `{}` | **Hapus teks yang sudah tampil.** Itu cuma catatan sebelum memakai alat, atau jawabannya sedang dibetulkan karena ada harga, rating, atau barang yang salah |
 | `done` | Sama dengan jawaban `/chat` | Selesai. Ganti teks yang mengalir dengan `answer` |
 | `error` | `{"error", "code"}` | Gagal di tengah jalan |
 
