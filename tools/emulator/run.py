@@ -381,7 +381,7 @@ def share_panel():
     tap("Kirim")
     tap("Tutup")
     closed("tombol Tutup saat menjawab")
-    wait_answer(before + 1)  # sekitar 20 detik; Android 15 memutus internet sesudah 5 detik
+    wait_answer(before + 1)  # sekitar 20 detik; tanpa AnswerService, Android 15 memutusnya lebih cepat
     assert in_front() == "com.android.settings"
     share(SHARE_1)
     wait("Hapus")
