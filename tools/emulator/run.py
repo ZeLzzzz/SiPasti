@@ -141,11 +141,12 @@ def keyboard_shown():
 def kill():
     """Seperti Android mematikan aplikasi di latar belakang."""
     shell("input keyevent KEYCODE_HOME")
-    time.sleep(2)
-    shell(f"am kill {PACKAGE}")
-    time.sleep(1)
-    pid = shell(f"pidof {PACKAGE}", check=False).strip()
-    assert not pid, f"Prosesnya masih hidup: {pid}"
+    # `am kill` hanya mematikan aplikasi yang sudah dianggap di latar belakang, dan itu bisa makan beberapa detik.
+    end = time.time() + 60
+    while shell(f"pidof {PACKAGE}", check=False).strip():
+        assert time.time() < end, "Prosesnya masih hidup"
+        time.sleep(2)
+        shell(f"am kill {PACKAGE}")
 
 
 def wait_answer(count):
@@ -341,10 +342,10 @@ def share_panel():
     shot("35-jawaban-panjang")
 
     # Menggulung cepat dari tengah sampai paling atas tidak menutup panel.
-    shell("input swipe 540 1500 540 900 500")
+    shell("input swipe 540 1300 540 900 500")
     time.sleep(1)
     shot("36-digulung")
-    shell("input swipe 540 700 540 1700 70")
+    shell("input swipe 540 700 540 1800 70")
     time.sleep(2)
     assert wait("Tutup panel") == handle, "Panel ikut bergeser saat obrolan digulung"
     wait("jawaban panjang ya")

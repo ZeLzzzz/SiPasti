@@ -55,7 +55,8 @@ Semua ada di `app/src/main/java/com/satriabajaringan/sipasti/`.
 | Layar penjelasan Share | `ui/onboarding/OnboardingScreen.kt` |
 | Beranda dan riwayat | `ui/home/HomeScreen.kt` |
 | Pengaturan | `ui/settings/SettingsScreen.kt` |
-| Susunan layar chat | `ui/chat/ChatScreen.kt` |
+| Panel di atas toko: tinggi, sudut, pegangan, gelapnya toko | `ui/share/SharePanel.kt` |
+| Susunan layar chat, di panel dan di aplikasi | `ui/chat/ChatScreen.kt` |
 | Gelembung pertanyaan | `ui/chat/QuestionView.kt` |
 | Jawaban, daftar sumber | `ui/chat/AnswerView.kt` |
 | Tampilan waktu SiPasti sedang bekerja | `ui/chat/WorkingView.kt` |
@@ -90,6 +91,16 @@ server  <->  data/repository  ->  ViewModel  ->  UiState  ->  Screen (yang dides
 - **Screen** cuma menggambar isi `UiState`, dan memanggil fungsi seperti `onSend` saat diketuk.
 - **ViewModel** mengubah data jadi `UiState`.
 - **Repository** menyimpan chat dan kartu untuk seluruh aplikasi. Satu saja, karena panel Share dan aplikasi adalah dua Activity yang harus melihat chat yang sama.
+
+### Share memakai panel, bukan layar penuh
+
+Barang yang di-Share membuka panel dari bawah, dengan toko tetap terlihat di belakangnya. Dari ikon aplikasi, semuanya layar penuh. Isinya satu file yang sama, `ChatScreen.kt`.
+
+Kalau panelnya bermasalah di HP merek tertentu, ubah **satu baris** di `ShareActivity.kt`, lalu Run lagi:
+
+```kotlin
+private const val SHOW_AS_PANEL = false
+```
 
 ## 6. Contoh dari awal sampai PR
 
@@ -139,6 +150,6 @@ Tulis sendiri nama file di `git add`, supaya file lain tidak ikut terkirim.
 
 ## 8. Tes
 
-- **Otomatis di tiap push** ([Actions](https://github.com/ZeLzzzz/SiPasti/actions)): build, tes unit, dan lint. APK-nya bisa diunduh dari sana, tapi sengaja tanpa kunci API, jadi tidak bisa bertanya.
-- **Di laptop**: `./gradlew testDebugUnitTest` (Windows: `gradlew testDebugUnitTest`). Tes memakai server tiruan, bukan server asli.
-- **Seluruh alur di emulator**: Actions > Emulator > Run workflow, sekitar 10 sampai 15 menit, hasilnya screenshot tiap layar dan tiap Preview.
+- **Otomatis** ([Actions](https://github.com/ZeLzzzz/SiPasti/actions)) kalau push atau PR-nya mengubah file Android (`app/`, `gradle/`, `*.gradle.kts`): build, tes unit, dan lint. Yang hanya mengubah README tidak memicunya. APK-nya bisa diunduh dari sana, tapi sengaja tanpa kunci API, jadi tidak bisa bertanya.
+- **Di laptop**: `./gradlew assembleDebug testDebugUnitTest lintDebug` (Windows: `gradlew ...`). Sudah dicoba di laptop Arch Linux Hazel dengan JDK 17; yang pertama makan waktu 4 menit 24 detik. Tes memakai server tiruan, bukan server asli.
+- **Seluruh alur di emulator** Android 10 dan 15: Actions > Emulator > Run workflow, sekitar 20 menit, hasilnya screenshot tiap layar dan tiap Preview. Juga jalan sendiri kalau file di `tools/emulator/` atau `.github/workflows/emulator.yml` berubah.
