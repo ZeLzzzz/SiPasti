@@ -279,6 +279,8 @@ if __name__ == "__main__":
     server = fake_server.start()
     for name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {name} 0")
+    # Emulator yang baru menyala kadang menampilkan "Pixel Launcher isn't responding" di atas aplikasi.
+    shell("settings put global hide_error_dialogs 1")
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
     shell("logcat -b crash -c", check=False)
     try:
