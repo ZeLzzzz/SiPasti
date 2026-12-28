@@ -1,5 +1,7 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -14,11 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -26,7 +30,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -46,23 +53,15 @@ internal val SiPastiBubbleShape = RoundedCornerShape(
     bottomEnd = 18.dp,
 )
 
-/** Satu jawaban yang sudah selesai: gelembung teks, kartu barang (sampai 10), lalu sumber. */
+/** Satu jawaban yang sudah selesai (gaya bersih ala Gemini mobile: tanpa bubble, aksi ikon, disclaimer). */
 @Composable
 fun AnswerView(answer: ChatMessage.FromSiPasti, onOpenLink: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(
-            modifier = Modifier.padding(end = 24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            shape = SiPastiBubbleShape,
-            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
-        ) {
-            MarkdownText(
-                text = answer.answer,
-                onOpenLink = onOpenLink,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            )
-        }
+        MarkdownText(
+            text = answer.answer,
+            onOpenLink = onOpenLink,
+            modifier = Modifier.fillMaxWidth(),
+        )
         answer.cards.forEach { product ->
             ProductCardView(product, onClick = { product.url?.let(onOpenLink) })
         }
@@ -74,12 +73,82 @@ fun AnswerView(answer: ChatMessage.FromSiPasti, onOpenLink: (String) -> Unit, mo
             }
             Sources(label = label, sources = answer.sources, onOpenLink = onOpenLink)
         }
+        AnswerActionRow(answerText = answer.answer)
         // Jawaban tidak boleh terlihat seperti kepastian, jadi kalimat ini jangan dihapus.
         Text(
             text = "Bisa salah. Cek lagi di halaman toko sebelum checkout.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.sipastiColors.onSurfaceMuted,
         )
+    }
+}
+
+/** Baris aksi ala Gemini mobile: Salin, Bagikan, Jempol atas, Jempol bawah. */
+@Composable
+private fun AnswerActionRow(answerText: String) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    // 0 = netral, 1 = suka, -1 = kurang membantu (state lokal; backend belum ada endpoint feedback).
+    var feedback by rememberSaveable(answerText) { mutableIntStateOf(0) }
+    val muted = MaterialTheme.sipastiColors.onSurfaceMuted
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = {
+                clipboard.setText(AnnotatedString(answerText))
+                Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
+            },
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_copy),
+                contentDescription = "Salin jawaban",
+                modifier = Modifier.size(20.dp),
+                tint = muted,
+            )
+        }
+        IconButton(
+            onClick = {
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, answerText)
+                }
+                context.startActivity(Intent.createChooser(intent, "Bagikan jawaban"))
+            },
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_share),
+                contentDescription = "Bagikan jawaban",
+                modifier = Modifier.size(20.dp),
+                tint = muted,
+            )
+        }
+        IconButton(
+            onClick = { feedback = if (feedback == 1) 0 else 1 },
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_thumb_up),
+                contentDescription = "Jawaban membantu",
+                modifier = Modifier.size(20.dp),
+                tint = if (feedback == 1) MaterialTheme.colorScheme.primary else muted,
+            )
+        }
+        IconButton(
+            onClick = { feedback = if (feedback == -1) 0 else -1 },
+            modifier = Modifier.size(48.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_thumb_down),
+                contentDescription = "Jawaban kurang membantu",
+                modifier = Modifier.size(20.dp),
+                tint = if (feedback == -1) MaterialTheme.colorScheme.error else muted,
+            )
+        }
     }
 }
 
@@ -166,7 +235,7 @@ private fun Sources(label: String, sources: List<Source>, onOpenLink: (String) -
 @Composable
 private fun AnswerViewPreview() {
     SiPastiTheme {
-        Surface { AnswerView(SampleData.answer, onOpenLink = {}, modifier = Modifier.padding(16.dp)) }
+        Surface { AnswerView(SampleData.answer, onOpenLink = {}, modifier = Modifier.padding(20.dp)) }
     }
 }
 
@@ -174,7 +243,7 @@ private fun AnswerViewPreview() {
 @Composable
 private fun AnswerViewLargeFontPreview() {
     SiPastiTheme {
-        Surface { AnswerView(SampleData.answerTextOnly, onOpenLink = {}, modifier = Modifier.padding(16.dp)) }
+        Surface { AnswerView(SampleData.answerTextOnly, onOpenLink = {}, modifier = Modifier.padding(20.dp)) }
     }
 }
 
@@ -182,6 +251,6 @@ private fun AnswerViewLargeFontPreview() {
 @Composable
 private fun AnswerViewTextOnlyPreview() {
     SiPastiTheme {
-        Surface { AnswerView(SampleData.answerTextOnly, onOpenLink = {}, modifier = Modifier.padding(16.dp)) }
+        Surface { AnswerView(SampleData.answerTextOnly, onOpenLink = {}, modifier = Modifier.padding(20.dp)) }
     }
 }

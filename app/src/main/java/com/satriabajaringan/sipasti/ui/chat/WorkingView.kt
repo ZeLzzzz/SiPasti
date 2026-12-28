@@ -34,19 +34,11 @@ fun WorkingView(
     modifier: Modifier = Modifier,
 ) {
     if (writing.isNotEmpty()) {
-        Surface(
-            modifier = modifier.padding(end = 24.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            shape = SiPastiBubbleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        ) {
-            MarkdownText(
-                text = writing,
-                onOpenLink = onOpenLink,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-            )
-        }
+        MarkdownText(
+            text = writing,
+            onOpenLink = onOpenLink,
+            modifier = modifier.fillMaxWidth(),
+        )
     } else {
         Surface(
             modifier = modifier
