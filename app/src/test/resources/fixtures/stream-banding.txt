@@ -1,0 +1,171 @@
+event: step
+data: {"id":1,"status":"running","message":"Membuka tokopedia.com"}
+
+event: step
+data: {"id":1,"status":"done","message":"Membaca Handsfree JB-12 Headset Gaming Earphone In-Ear Bass with Mi…"}
+
+event: step
+data: {"id":2,"status":"running","message":"Membaca ulasan pembeli"}
+
+event: step
+data: {"id":3,"status":"running","message":"Membaca ulasan pembeli"}
+
+event: step
+data: {"id":2,"status":"done","message":"Membaca 42 ulasan Handsfree JB-12 Headset Gaming Earphone In-Ear Bass with Mi…"}
+
+event: step
+data: {"id":3,"status":"done","message":"Membaca 57 ulasan Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-…"}
+
+event: text
+data: {"delta":"Mending **Moondrop "}
+
+event: text
+data: {"delta":"CHU "}
+
+event: text
+data: {"delta":"2 DSP** kalau kamu mau yang beneran nyambung ke HP tanpa jack — dan itu memang yang aku sarankan.\n\n"}
+
+event: text
+data: {"delta":"Alasannya: halaman "}
+
+event: text
+data: {"delta":"JB-"}
+
+event: text
+data: {"delta":"12 (LIGER) cuma menyebut spek speaker, frekuensi, sensitivitas, impedansi, dan panjang kabel 135 cm. "}
+
+event: text
+data: {"delta":"**Colokannya tidak disebut "}
+
+event: text
+data: {"delta":"sama sekali** di "}
+
+event: text
+data: {"delta":"deskripsi "}
+
+event: text
+data: {"delta":"maupun "}
+
+event: text
+data: {"delta":"judulnya, jadi "}
+
+event: text
+data: {"delta":"belum "}
+
+event: text
+data: {"delta":"tentu "}
+
+event: text
+data: {"delta":"cocok — "}
+
+event: text
+data: {"delta":"kemungkinan besar "}
+
+event: text
+data: {"delta":"itu "}
+
+event: text
+data: {"delta":"jack "}
+
+event: text
+data: {"delta":"3.5mm biasa, tapi halaman yang kubaca tidak menyebut model maupun kodenya, jadi tanyakan dulu ke penjual sebelum beli. "}
+
+event: text
+data: {"delta":"Moondrop "}
+
+event: text
+data: {"delta":"DSP "}
+
+event: text
+data: {"delta":"sudah jelas "}
+
+event: text
+data: {"delta":"tertulis "}
+
+event: text
+data: {"delta":"\"Plug: USB-C\".\n\n"}
+
+event: text
+data: {"delta":"Soal "}
+
+event: text
+data: {"delta":"kualitas, "}
+
+event: text
+data: {"delta":"bedanya "}
+
+event: text
+data: {"delta":"jauh:\n- **Moondrop "}
+
+event: text
+data: {"delta":"CHU "}
+
+event: text
+data: {"delta":"2 DSP** — 4,9 dari 584 penilaian, cuma 8 bintang 1–2. "}
+
+event: text
+data: {"delta":"Dari "}
+
+event: text
+data: {"delta":"57 ulasan yang kubaca, keluhannya ringan: 1 orang bilang bagian bergaris di gondolan gampang lepas, 1 orang di laptop port Thunderbolt malah panas dan kadang tidak connect, 1 orang di laptop Type-C bermasalah saat mic dipakai di game. "}
+
+event: text
+data: {"delta":"Suaranya "}
+
+event: text
+data: {"delta":"dipuji "}
+
+event: text
+data: {"delta":"jernih dan "}
+
+event: text
+data: {"delta":"bisa "}
+
+event: text
+data: {"delta":"diatur "}
+
+event: text
+data: {"delta":"lewat aplikasi "}
+
+event: text
+data: {"delta":"Moondrop "}
+
+event: text
+data: {"delta":"Link.\n- **JB-"}
+
+event: text
+data: {"delta":"12** — 4,1 dari 96 penilaian, 16 di antaranya bintang 1–2. Dari "}
+
+event: text
+data: {"delta":"42 ulasan yang kubaca, 15 bintang 1–2 dan keluhannya serius: 4 ulasan bilang rusak, 1 bilang kabel putus saat baru datang, beberapa bilang suara cuma sebelah atau mendem, dan ada yang salah warna. "}
+
+event: text
+data: {"delta":"Harganya "}
+
+event: text
+data: {"delta":"Rp21.999, selisih Rp543.001 dari Moondrop.\n\nJadi "}
+
+event: text
+data: {"delta":"kalau "}
+
+event: text
+data: {"delta":"budget-nya "}
+
+event: text
+data: {"delta":"ada, "}
+
+event: text
+data: {"delta":"ambil "}
+
+event: text
+data: {"delta":"Moondrop. "}
+
+event: text
+data: {"delta":"JB-"}
+
+event: text
+data: {"delta":"12 cuma masuk akal kalau kamu memang cari yang paling murah dan sudah dapat kepastian dari penjual soal colokannya."}
+
+event: done
+data: {"session_id":"ses_contoh","answer":"Mending **Moondrop CHU 2 DSP** kalau kamu mau yang beneran nyambung ke HP tanpa jack — dan itu memang yang aku sarankan.\n\nAlasannya: halaman JB-12 (LIGER) cuma menyebut spek speaker, frekuensi, sensitivitas, impedansi, dan panjang kabel 135 cm. **Colokannya tidak disebut sama sekali** di deskripsi maupun judulnya, jadi belum tentu cocok — kemungkinan besar itu jack 3.5mm biasa, tapi halaman yang kubaca tidak menyebut model maupun kodenya, jadi tanyakan dulu ke penjual sebelum beli. Moondrop DSP sudah jelas tertulis \"Plug: USB-C\".\n\nSoal kualitas, bedanya jauh:\n- **Moondrop CHU 2 DSP** — 4,9 dari 584 penilaian, cuma 8 bintang 1–2. Dari 57 ulasan yang kubaca, keluhannya ringan: 1 orang bilang bagian bergaris di gondolan gampang lepas, 1 orang di laptop port Thunderbolt malah panas dan kadang tidak connect, 1 orang di laptop Type-C bermasalah saat mic dipakai di game. Suaranya dipuji jernih dan bisa diatur lewat aplikasi Moondrop Link.\n- **JB-12** — 4,1 dari 96 penilaian, 16 di antaranya bintang 1–2. Dari 42 ulasan yang kubaca, 15 bintang 1–2 dan keluhannya serius: 4 ulasan bilang rusak, 1 bilang kabel putus saat baru datang, beberapa bilang suara cuma sebelah atau mendem, dan ada yang salah warna. Harganya Rp21.999, selisih Rp543.001 dari Moondrop.\n\nJadi kalau budget-nya ada, ambil Moondrop. JB-12 cuma masuk akal kalau kamu memang cari yang paling murah dan sudah dapat kepastian dari penjual soal colokannya.","cards":[{"title":"Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP","price_idr":565000,"price_min_idr":449000,"price_max_idr":565000,"variant":"DSP","marketplace":"Tokopedia","shop":"URBAN GEEKS","rating":4.9,"rating_count":584,"url":"https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518","image_url":"https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/f7f2dbdbf7174207bdc18972d3718abf~.jpeg"}],"sources":[{"title":"Handsfree JB-12 Headset Gaming Earphone In-Ear Bass with Mic headset gaming headphone liger jb 12 headphone murah jb11 earphone kualitas bagus headset full bass Earphones Headphones kabel non Wire - Putih","url":"https://www.tokopedia.com/liger-official-store/handsfree-jb-12-headset-gaming-earphone-in-ear-bass-with-mic-headset-gaming-headphone-liger-jb-12-headphone-murah-jb11-earphone-kualitas-bagus-headset-full-bass-earphones-headphones-kabel-non-wire-1729382396112307411"},{"title":"Ulasan: Handsfree JB-12 Headset Gaming Earphone In-Ear Bass with Mic headset gaming headphone liger jb 12 headphone murah jb11 earphone kualitas bagus headset full bass Earphones Headphones kabel non Wire - Putih","url":"https://www.tokopedia.com/liger-official-store/handsfree-jb-12-headset-gaming-earphone-in-ear-bass-with-mic-headset-gaming-headphone-liger-jb-12-headphone-murah-jb11-earphone-kualitas-bagus-headset-full-bass-earphones-headphones-kabel-non-wire-1729382396112307411/review"}],"suggestions":["ada earphone USB-C lain yang lebih murah?","cek ulasannya","ada yang lebih murah?"]}
+

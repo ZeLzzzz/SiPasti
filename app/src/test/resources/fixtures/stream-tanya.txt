@@ -1,0 +1,159 @@
+event: step
+data: {"id":1,"status":"running","message":"Membuka tk.tokopedia.com"}
+
+event: step
+data: {"id":1,"status":"done","message":"Membaca Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-…"}
+
+event: text
+data: {"delta":"Bisa "}
+
+event: text
+data: {"delta":"— varian "}
+
+event: text
+data: {"delta":"**DSP** yang kamu "}
+
+event: text
+data: {"delta":"buka "}
+
+event: text
+data: {"delta":"linknya "}
+
+event: text
+data: {"delta":"itu "}
+
+event: text
+data: {"delta":"colokannya **USB-C**, jadi "}
+
+event: text
+data: {"delta":"langsung "}
+
+event: text
+data: {"delta":"masuk ke HP yang "}
+
+event: text
+data: {"delta":"cuma punya "}
+
+event: text
+data: {"delta":"port USB-C "}
+
+event: text
+data: {"delta":"tanpa "}
+
+event: text
+data: {"delta":"perlu adapter "}
+
+event: text
+data: {"delta":"jack. "}
+
+event: text
+data: {"delta":"Spesifikasi "}
+
+event: text
+data: {"delta":"di halaman "}
+
+event: text
+data: {"delta":"penjual "}
+
+event: text
+data: {"delta":"menyebut \"Plug: "}
+
+event: text
+data: {"delta":"USB-C\" untuk "}
+
+event: text
+data: {"delta":"versi DSP, "}
+
+event: text
+data: {"delta":"dan "}
+
+event: text
+data: {"delta":"harganya "}
+
+event: text
+data: {"delta":"Rp565.000.\n\n"}
+
+event: text
+data: {"delta":"Yang perlu kamu "}
+
+event: text
+data: {"delta":"pastikan: "}
+
+event: text
+data: {"delta":"HP-mu "}
+
+event: text
+data: {"delta":"memang pakai "}
+
+event: text
+data: {"delta":"**USB-C**, bukan "}
+
+event: text
+data: {"delta":"Lightning (iPhone "}
+
+event: text
+data: {"delta":"lama). Kalau "}
+
+event: text
+data: {"delta":"Lightning, "}
+
+event: text
+data: {"delta":"versi ini "}
+
+event: text
+data: {"delta":"belum "}
+
+event: text
+data: {"delta":"tentu cocok "}
+
+event: text
+data: {"delta":"dan "}
+
+event: text
+data: {"delta":"kamu perlu "}
+
+event: text
+data: {"delta":"adapter atau "}
+
+event: text
+data: {"delta":"ea"}
+
+event: text
+data: {"delta":"rphone colokan Lightning. "}
+
+event: text
+data: {"delta":"Selain itu, "}
+
+event: text
+data: {"delta":"versi DSP "}
+
+event: text
+data: {"delta":"ini "}
+
+event: text
+data: {"delta":"juga punya "}
+
+event: text
+data: {"delta":"DAC "}
+
+event: text
+data: {"delta":"di dalamnya, jadi "}
+
+event: text
+data: {"delta":"suara "}
+
+event: text
+data: {"delta":"dan "}
+
+event: text
+data: {"delta":"volume "}
+
+event: text
+data: {"delta":"diatur lewat "}
+
+event: text
+data: {"delta":"HP."}
+
+event: done
+data: {"session_id":"ses_contoh","answer":"Bisa — varian **DSP** yang kamu buka linknya itu colokannya **USB-C**, jadi langsung masuk ke HP yang cuma punya port USB-C tanpa perlu adapter jack. Spesifikasi di halaman penjual menyebut \"Plug: USB-C\" untuk versi DSP, dan harganya Rp565.000.\n\nYang perlu kamu pastikan: HP-mu memang pakai **USB-C**, bukan Lightning (iPhone lama). Kalau Lightning, versi ini belum tentu cocok dan kamu perlu adapter atau earphone colokan Lightning. Selain itu, versi DSP ini juga punya DAC di dalamnya, jadi suara dan volume diatur lewat HP.","cards":[{"title":"Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP","price_idr":565000,"price_min_idr":449000,"price_max_idr":565000,"variant":"DSP","marketplace":"Tokopedia","shop":"URBAN GEEKS","rating":4.9,"rating_count":584,"url":"https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518","image_url":"https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/f7f2dbdbf7174207bdc18972d3718abf~.jpeg"}],"sources":[],"suggestions":["ada versi yang lebih murah?","cek ulasannya","ada earphone USB-C lain?"]}
+

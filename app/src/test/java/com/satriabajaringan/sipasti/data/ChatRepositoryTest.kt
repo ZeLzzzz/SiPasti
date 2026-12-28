@@ -1,0 +1,313 @@
+package com.satriabajaringan.sipasti.data
+
+import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.ChatRequest
+import com.satriabajaringan.sipasti.data.remote.SiPastiException
+import com.satriabajaringan.sipasti.data.remote.SiPastiJson
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+private const val SHARED_TEXT = "🤩 Ada diskon 40% jadi Rp565.000, nih. Cek di Tokopedia sebelum diskonnya " +
+    "kehabisan! https://tk.tokopedia.com/ZStLt9VgT/"
+private const val SECOND_LINK = "https://www.tokopedia.com/liger-official-store/handsfree-jb-12"
+
+class ChatRepositoryTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val server = MockWebServer()
+    private lateinit var app: TestApp
+
+    @Before
+    fun start() {
+        server.start()
+        app = newApp()
+    }
+
+    @After
+    fun stop() {
+        server.shutdown()
+    }
+
+    private fun newApp(apiKey: String = "kunci-tes") =
+        TestApp(server.url("/").toString().removeSuffix("/"), folder.root, apiKey)
+
+    private fun nextRequest(): ChatRequest {
+        val request = server.takeRequest()
+        assertEquals("/api/v1/chat/stream", request.path)
+        return SiPastiJson.decodeFromString(ChatRequest.serializer(), request.body.readUtf8())
+    }
+
+    private fun share(text: String, preview: String) {
+        server.enqueue(json(preview))
+        app.onMain { app.basket.add(text) }
+        app.waitForBasket { items -> items.isNotEmpty() && items.all { it.isReady } }
+        assertEquals("/api/v1/preview", server.takeRequest().path)
+    }
+
+    private fun answerOf(message: ChatMessage) = message as ChatMessage.FromSiPasti
+
+    @Test
+    fun `jawaban normal membawa kartu, dan pertanyaan lanjutan memakai session yang sama`() {
+        share(SHARED_TEXT, "preview-tokopedia-1.json")
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+
+        val first = app.ask("bisa dicolok ke hp tanpa jack?")
+
+        assertNull(first.error)
+        val answer = answerOf(first.messages.last())
+        assertTrue(answer.answer.startsWith("Bisa"))
+        assertEquals(565_000L, answer.cards.single().priceIdr)
+        assertEquals("", first.writing)
+        assertTrue(app.basket.items.value.isEmpty())
+        val firstRequest = nextRequest()
+        assertNull(firstRequest.sessionId)
+        assertEquals(1, firstRequest.links.size)
+        assertTrue(firstRequest.links.single().url.startsWith("https://www.tokopedia.com/urbangeeks/"))
+
+        server.enqueue(stream(fixture("stream-cari.txt")))
+        val second = app.ask("ada yang lain?")
+
+        assertEquals(3, answerOf(second.messages.last()).cards.size)
+        assertEquals(listOf("ada yang lebih murah?", "cek ulasannya", "yang 1 liter ada?"), second.suggestions)
+        val secondRequest = nextRequest()
+        assertEquals("ses_contoh", secondRequest.sessionId)
+        assertTrue(secondRequest.links.isEmpty())
+    }
+
+    @Test
+    fun `reset menghapus teks yang sudah tampil`() {
+        // Content-Length lebih besar dari isinya: stream-nya terbuka terus, seperti jawaban yang belum selesai.
+        val events = "event: text\ndata: {\"delta\":\"Harganya Rp1\"}\n\n" +
+            "event: reset\ndata: {}\n\n" +
+            "event: text\ndata: {\"delta\":\"Harganya Rp2\"}\n\n"
+        server.enqueue(stream(events).setSocketPolicy(SocketPolicy.KEEP_OPEN).setHeader("Content-Length", 9999))
+
+        app.onMain { app.chat.send("berapa?") }
+
+        assertEquals("Harganya Rp2", app.waitForChat { it.writing.endsWith("Rp2") }.writing)
+    }
+
+    @Test
+    fun `reset di tengah jawaban asli tidak mengubah jawaban akhir`() {
+        val recorded = fixture("stream-banding.txt")
+        val done = recorded.indexOf("event: done")
+        val body = recorded.substring(0, done) + "event: reset\ndata: {}\n\n" + recorded.substring(done)
+        server.enqueue(stream(body))
+
+        val state = app.ask("mending mana?")
+
+        assertEquals(2, state.messages.size)
+        assertTrue(answerOf(state.messages.last()).answer.startsWith("Mending **Moondrop CHU 2 DSP**"))
+        assertEquals("", state.writing)
+    }
+
+    @Test
+    fun `stream yang putus jadi gagal, dan coba lagi mengirim pertanyaan yang sama`() {
+        val recorded = fixture("stream-tanya.txt")
+        share(SHARED_TEXT, "preview-tokopedia-1.json")
+        server.enqueue(stream(recorded.substringBefore("event: done")))
+
+        val failed = app.ask("cocok gak?")
+
+        assertTrue(failed.error is SiPastiException.NoConnection)
+        assertEquals("", failed.writing)
+        assertEquals(1, failed.messages.size)
+        val firstRequest = nextRequest()
+
+        server.enqueue(stream(recorded))
+        app.onMain { app.chat.retry() }
+        val done = app.waitForChat { !it.isWorking && it.messages.size == 2 }
+
+        assertNull(done.error)
+        assertEquals(firstRequest, nextRequest())
+    }
+
+    @Test
+    fun `sambungan yang mati di tengah body juga gagal`() {
+        server.enqueue(
+            stream(fixture("stream-tanya.txt")).setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY),
+        )
+        assertTrue(app.ask("halo").error is SiPastiException.NoConnection)
+    }
+
+    @Test
+    fun `401, 429, dan 5xx punya error masing-masing dan tidak dicoba ulang sendiri`() {
+        server.enqueue(json("error-401.json", 401))
+        assertTrue(app.ask("satu").error is SiPastiException.WrongKey)
+
+        server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "42"))
+        assertEquals(42, (app.ask("dua").error as SiPastiException.TooManyRequests).retryAfterSeconds)
+
+        server.enqueue(MockResponse().setResponseCode(502).setBody("<html>Bad gateway</html>"))
+        assertTrue(app.ask("tiga").error is SiPastiException.ServerError)
+
+        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"error":"x","code":"DATABASE_UNAVAILABLE"}"""))
+        assertTrue(app.ask("empat").error is SiPastiException.StorageDown)
+
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun `event error di tengah stream jadi gagal`() {
+        server.enqueue(stream("event: error\ndata: {\"error\":\"gagal\",\"code\":\"CHAT_FAILED\"}\n\n"))
+        assertTrue(app.ask("halo").error is SiPastiException.ServerError)
+    }
+
+    @Test
+    fun `tanpa internet`() {
+        server.shutdown()
+        assertTrue(app.ask("halo").error is SiPastiException.NoConnection)
+    }
+
+    @Test
+    fun `tanpa kunci tidak mengirim apa pun ke server`() {
+        app = newApp(apiKey = "")
+        assertTrue(app.ask("halo").error is SiPastiException.MissingKey)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `chat kedaluwarsa dimulai ulang dengan barang yang sama`() {
+        share(SHARED_TEXT, "preview-tokopedia-1.json")
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        app.ask("cocok gak?")
+        nextRequest()
+
+        server.enqueue(json("error-404.json", 404))
+        assertTrue(app.ask("yakin?").error is SiPastiException.SessionExpired)
+        assertEquals("ses_contoh", nextRequest().sessionId)
+
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        app.onMain { app.chat.retry() }
+        app.waitForChat { !it.isWorking && it.messages.size == 4 }
+
+        val restarted = nextRequest()
+        assertNull(restarted.sessionId)
+        assertEquals("yakin?", restarted.message)
+        assertEquals(1, restarted.links.size)
+    }
+
+    @Test
+    fun `link dari teks Share Tokopedia terkirim ke preview`() {
+        server.enqueue(json("preview-tokopedia-1.json"))
+        app.onMain { app.basket.add(SHARED_TEXT) }
+        val item = app.waitForBasket { items -> items.any { it.isReady } }.single()
+
+        assertEquals("""{"url":"https://tk.tokopedia.com/ZStLt9VgT/"}""", server.takeRequest().body.readUtf8())
+        assertEquals("URBAN GEEKS", item.preview?.shop)
+    }
+
+    @Test
+    fun `dua kartu masih ada sesudah aplikasi dimatikan, tanpa dibuka ulang`() {
+        share(SHARED_TEXT, "preview-tokopedia-1.json")
+        share(SECOND_LINK, "preview-tokopedia-2.json")
+        val before = app.basket.items.value
+        app.kill()
+
+        app = newApp()
+
+        assertEquals(2, before.size)
+        assertEquals(before, app.basket.items.value)
+        assertEquals(2, server.requestCount)
+        server.enqueue(stream(fixture("stream-banding.txt")))
+        app.ask("mending mana?")
+        assertEquals(2, nextRequest().links.size)
+    }
+
+    @Test
+    fun `chat yang sama berlanjut sesudah aplikasi dimatikan lalu barang kedua di-Share`() {
+        share(SHARED_TEXT, "preview-tokopedia-1.json")
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        val before = app.ask("cocok gak?")
+        nextRequest()
+        app.kill()
+
+        app = newApp()
+
+        assertEquals(before.messages, app.chat.state.value.messages)
+        share(SECOND_LINK, "preview-tokopedia-2.json")
+        server.enqueue(stream(fixture("stream-banding.txt")))
+        app.ask("mending mana?")
+        val request = nextRequest()
+        assertEquals("ses_contoh", request.sessionId)
+        assertEquals(1, request.links.size)
+    }
+
+    @Test
+    fun `barang keempat ditolak dan teks tanpa link tidak jadi kartu`() {
+        share("https://a.id/1", "preview-tokopedia-1.json")
+        share("https://a.id/2", "preview-tokopedia-1.json")
+        share("https://a.id/3", "preview-tokopedia-1.json")
+
+        assertEquals("FULL", app.onMain { app.basket.add("https://a.id/4") }.name)
+        assertEquals("NO_LINK", app.onMain { app.basket.add("halo") }.name)
+        assertEquals(3, app.basket.items.value.size)
+    }
+
+    @Test
+    fun `belum bisa bertanya selama kartunya gagal dibuka`() {
+        server.enqueue(MockResponse().setResponseCode(500))
+        app.onMain { app.basket.add(SHARED_TEXT) }
+        app.waitForBasket { items -> items.any { it.errorMessage != null } }
+
+        assertFalse(app.onMain { app.chat.send("cocok gak?") })
+    }
+
+    @Test
+    fun `riwayat bisa dibuka lagi sesudah aplikasi dimatikan, yang terbaru di atas`() {
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        val first = app.ask("chat pertama")
+        app.onMain { app.chat.newChat() }
+        assertTrue(app.chat.state.value.messages.isEmpty())
+        server.enqueue(stream(fixture("stream-cari.txt")))
+        app.ask("chat kedua")
+        app.kill()
+
+        app = newApp()
+
+        assertEquals(listOf("chat kedua", "chat pertama"), app.chat.history.value.chats.map { it.title })
+        app.onMain { app.chat.open(first.id) }
+        assertEquals(first.messages, app.chat.state.value.messages)
+        assertEquals("ses_contoh", app.chat.state.value.sessionId)
+    }
+
+    @Test
+    fun `pertanyaan yang belum terjawab waktu aplikasi mati bisa dikirim lagi`() {
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        app.onMain { app.chat.send("halo") }
+        server.takeRequest()
+        // Prosesnya mati tanpa sempat selesai, jadi tidak lewat kill().
+        val file = folder.root.resolve("riwayat.json")
+        val limit = System.currentTimeMillis() + 10_000
+        while (!file.exists() && System.currentTimeMillis() < limit) Thread.sleep(20)
+
+        val restarted = newApp()
+
+        assertTrue(restarted.chat.state.value.error is SiPastiException.Interrupted)
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        restarted.onMain { restarted.chat.retry() }
+        assertEquals(2, restarted.waitForChat { it.messages.size == 2 }.messages.size)
+    }
+
+    @Test
+    fun `file yang rusak dianggap kosong`() {
+        folder.root.resolve("riwayat.json").writeText("{rusak")
+        folder.root.resolve("keranjang.json").writeText("bukan json")
+
+        app = newApp()
+
+        assertTrue(app.chat.history.value.chats.isEmpty())
+        assertTrue(app.basket.items.value.isEmpty())
+    }
+}
