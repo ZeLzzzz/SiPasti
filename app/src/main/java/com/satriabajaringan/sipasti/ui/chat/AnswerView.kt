@@ -76,7 +76,7 @@ fun AnswerView(answer: ChatMessage.FromSiPasti, onOpenLink: (String) -> Unit, mo
         AnswerActionRow(answerText = answer.answer)
         // Jawaban tidak boleh terlihat seperti kepastian, jadi kalimat ini jangan dihapus.
         Text(
-            text = "Bisa salah. Cek lagi di halaman toko sebelum checkout.",
+            text = "Jawaban SiPasti bisa salah. Cek lagi di halaman toko sebelum checkout.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.sipastiColors.onSurfaceMuted,
         )
