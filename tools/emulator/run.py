@@ -60,6 +60,17 @@ def wait(text, seconds=40, exact=False):
     sys.exit(f"Tidak menemukan {text!r}. Yang ada: {[n[0] for n in seen if n[0]]}")
 
 
+def scroll_to(text):
+    """Menggulung obrolan ke bawah sampai teksnya terlihat."""
+    for _ in range(8):
+        if any(text in n[0] for n in nodes()):
+            return
+        shell("input swipe 540 1300 540 700 400")
+        time.sleep(1)
+    shot("GAGAL")
+    sys.exit(f"Tidak menemukan {text!r} sesudah digulung")
+
+
 def gone(text):
     assert not any(text in n[0] for n in nodes()), f"{text!r} seharusnya tidak ada"
 
@@ -169,8 +180,9 @@ def flow():
     time.sleep(4)
     shot("10-jawaban-mengalir")
     wait_answer(1)
-    wait("Bisa salah")
-    shot("11-jawaban-dengan-kartu")
+    shot("11-jawaban")
+    scroll_to("Bisa salah")
+    shot("11-kartu-di-jawaban")
     assert len(chats()[-1]["links"]) == 1
     tap("Tutup")
 
@@ -183,8 +195,7 @@ def flow():
     wait_answer(2)
     shot("13-perbandingan")
     assert chats()[-1]["session_id"] == "ses_contoh" and len(chats()[-1]["links"]) == 1
-    shell("input swipe 540 1500 540 500 300")
-    time.sleep(1)
+    scroll_to("Bisa salah")
     shot("14-kartu-perbandingan")
 
     # Diputar.
@@ -210,7 +221,7 @@ def flow():
     wait("Share barang dari")
     tap("Kembali")
     tap("Moondrop", exact=False)
-    wait("Bisa salah")
+    wait("Chat baru")
     shot("17-dibuka-dari-riwayat")
 
 
