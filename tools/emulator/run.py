@@ -134,6 +134,24 @@ def closed(name):
     print("tertutup lewat", name, flush=True)
 
 
+def settled(handle):
+    """Panelnya terbuka penuh. uiautomator bisa membaca layar sebelum gerakannya selesai, jadi ditunggu."""
+    end = time.time() + 10
+    while (now := wait("Tutup panel")) != handle:
+        if time.time() > end:
+            shot("GAGAL")
+            sys.exit(f"Pegangan panel di {now}, seharusnya di {handle}")
+
+
+def set_dark(is_dark):
+    if SDK == 29:  # `cmd uimode` belum berpengaruh di Android 10, jadi lewat Pengaturan
+        shop()
+        tap("Dark theme")
+    else:
+        shell(f"cmd uimode night {'yes' if is_dark else 'no'}")
+    time.sleep(3)
+
+
 def keyboard_shown():
     return "mInputShown=true" in shell("dumpsys input_method")
 
@@ -293,7 +311,7 @@ def share_panel():
     # Naik dan turun, diperlambat supaya setengah jalannya terlihat.
     shell("settings put global animator_duration_scale 10")
     share(SHARE_2)
-    for part in "abc":
+    for part in "abcde":
         shot(f"31-naik-{part}")
     time.sleep(4)
     handle = wait("Tutup panel")
@@ -305,7 +323,7 @@ def share_panel():
 
     def reopen():
         share(SHARE_2)
-        assert wait("Tutup panel") == handle
+        settled(handle)
 
     reopen()
     shell("input keyevent KEYCODE_BACK")
@@ -319,7 +337,7 @@ def share_panel():
     reopen()
     shell(f"input swipe 540 {handle[1]} 540 {handle[1] + 200} 600")
     time.sleep(1)
-    assert wait("Tutup panel") == handle, "Geseran pendek seharusnya kembali terbuka"
+    settled(handle)  # geseran pendek kembali terbuka
     shell(f"input swipe 540 {handle[1]} 540 2000 600")
     closed("geser pegangan")
     if shell("settings get secure navigation_mode").strip() == "2":
@@ -331,11 +349,12 @@ def share_panel():
     reopen()
     write("jawaban panjang ya")
     assert keyboard_shown()
-    assert wait("Tutup panel") == handle, "Panel tidak boleh bergeser saat keyboard terbuka"
+    settled(handle)  # panel tidak ikut naik
     shot("34-keyboard-satu-kartu")
     shell("input keyevent KEYCODE_BACK")
     time.sleep(1)
-    assert not keyboard_shown() and wait("Tutup panel") == handle
+    assert not keyboard_shown()
+    settled(handle)
     before = fake_server.Handler.answered
     tap("Kirim")
     wait_answer(before + 1)
@@ -347,7 +366,7 @@ def share_panel():
     shot("36-digulung")
     shell("input swipe 540 700 540 1800 70")
     time.sleep(2)
-    assert wait("Tutup panel") == handle, "Panel ikut bergeser saat obrolan digulung"
+    settled(handle)
     wait("jawaban panjang ya")
     shot("37-kembali-ke-atas")
     shell("input swipe 540 700 540 1800 600")
@@ -390,16 +409,18 @@ def share_panel():
     wait("Kirim", exact=True)
     shell("input keyevent KEYCODE_BACK")
     shell("settings put system user_rotation 0")
-    time.sleep(3)
-    assert wait("Tutup panel") == handle
+    settled(handle)
 
     # Tema gelap, lalu proses mati saat panelnya terbuka.
-    shell("cmd uimode night yes")
-    time.sleep(3)
-    wait("Tutup panel")
+    tap("Tutup")
+    closed("tombol Tutup sesudah diputar")
+    set_dark(True)
+    reopen()
     shot("43-tema-gelap")
-    shell("cmd uimode night no")
-    time.sleep(2)
+    tap("Tutup")
+    closed("tombol Tutup di tema gelap")
+    set_dark(False)
+    reopen()
     kill()
     shop()
     share(SHARE_1)
@@ -452,6 +473,7 @@ def previews():
 
 
 if __name__ == "__main__":
+    SDK = int(shell("getprop ro.build.version.sdk"))
     server = fake_server.start()
     for name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {name} 0")
@@ -464,7 +486,7 @@ if __name__ == "__main__":
         share_panel()
         full_screen()
         # Preview tidak bergantung pada versi Android, jadi cukup sekali.
-        if shell("getprop ro.build.version.sdk").strip() == "35":
+        if SDK == 35:
             previews()
         missing_key()
     except Exception:
