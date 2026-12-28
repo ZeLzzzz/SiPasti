@@ -1,23 +1,32 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.ui.components.MessageBox
@@ -34,7 +43,9 @@ fun ChatScreen(
     actions: ChatActions,
     closeText: String = "Tutup",
 ) {
-    Scaffold { innerPadding ->
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -62,7 +73,7 @@ fun ChatScreen(
                 if (state.notice != null) {
                     MessageBox(
                         message = state.notice,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                         buttonText = "Oke",
                         onClick = actions.onDismissNotice,
                     )
@@ -91,7 +102,7 @@ private fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Modi
     LazyColumn(
         modifier = modifier,
         state = listState,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         items(state.messages) { message ->
@@ -101,12 +112,7 @@ private fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Modi
             }
         }
         if (state.messages.isEmpty()) {
-            item {
-                Text(
-                    "Share barang dari Tokopedia atau Shopee, terus tanya apa aja. " +
-                        "Bisa sampai tiga barang sekaligus kalau mau dibandingin.",
-                )
-            }
+            item { EmptyChatGreeting() }
         }
         if (state.isWorking) {
             item { WorkingView(state.steps, state.writing, actions.onOpenLink) }
@@ -127,9 +133,44 @@ private fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Modi
     }
 }
 
+@Composable
+private fun EmptyChatGreeting() {
+    Row(
+        modifier = Modifier.padding(end = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Image(
+            painter = painterResource(R.drawable.ic_sipasti_logo),
+            contentDescription = null,
+            modifier = Modifier.size(32.dp),
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = SiPastiBubbleShape,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Text(
+                text = "Share barang dari Shopee atau Tokopedia, terus tanya apa aja. " +
+                    "Bisa sampai tiga barang sekaligus kalau mau dibandingin.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            )
+        }
+    }
+}
+
 @Preview
 @Composable
 private fun ChatScreenEmptyPreview() {
+    SiPastiTheme { ChatScreen(ChatUiState(), input = "", actions = ChatActions()) }
+}
+
+@Preview(fontScale = 2f)
+@Composable
+private fun ChatScreenEmptyLargeFontPreview() {
     SiPastiTheme { ChatScreen(ChatUiState(), input = "", actions = ChatActions()) }
 }
 
