@@ -342,6 +342,36 @@ describe("product lists", () => {
     expect(await ask("Ini.\n@KARTU: BRG1\n@SARAN:")).toBe("Ini.");
   }, 30_000);
 
+  it("stops reading pages when enough candidates fit, and shows no card for what the answer drops", async () => {
+    const { asked, web } = shop(12);
+    const barang = Array.from({ length: 9 }, (_, i) => ({ kode: `BRG${i + 1}`, ...(i === 1 ? { varian: "non dsp" } : {}) }));
+    const llm = stubLlm({
+      web,
+      steps: [
+        search({ kata_kunci: "tas" }),
+        { tools: [{ name: "cek_barang", input: { barang, jumlah: 2 } }] },
+        "Ini. Yang gugur: B (Rp449.000).\n@KARTU: BRG1, BRG2, BRG3\n@SARAN:",
+      ],
+    });
+    const { cards } = await chat({ message: "2 tas" });
+    expect(asked.filter((url) => url.includes("/toko/"))).toHaveLength(3);
+    expect(llm.toolResults()[1]).toContain("BRG4, BRG5, BRG6, BRG7, BRG8, BRG9 tidak dibuka, karena yang cocok sudah cukup.");
+    expect(cards.map((card) => card.url.split("tas-")[1])).toEqual(["1", "3"]);
+  }, 20_000);
+
+  it("shows what the text names when the line with the codes is missing", async () => {
+    const { web } = shop(3);
+    stubLlm({
+      web,
+      steps: [
+        search({ kata_kunci: "tas" }),
+        { tools: [{ name: "cek_barang", input: { barang: [{ kode: "BRG1" }, { kode: "BRG2", varian: "non dsp" }] } }] },
+        "Ambil yang Rp449.000.",
+      ],
+    });
+    expect((await chat({ message: "tas" })).cards.map((card) => card.price_idr)).toEqual([449_000]);
+  }, 20_000);
+
   it("puts the asked variant with its own price and link on the card", async () => {
     const { web } = shop(3);
     const llm = stubLlm({

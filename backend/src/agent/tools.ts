@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { tool } from "ai";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
@@ -7,6 +6,7 @@ import type { ChatResponse, ProductCard } from "../schemas.js";
 import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
 import { describeStars, describeVariants, openPage, rupiah, shopCard, type OpenedPage } from "../services/pages.js";
 import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
+import { untilAborted } from "../services/shopQueue.js";
 import { isSearchPaused, tavilySearch } from "../services/tavily.js";
 import { describeCopies, findCopiedTitles, pickVariant } from "./candidates.js";
 import { comparePrices } from "./prices.js";
@@ -27,8 +27,12 @@ const EXPENSIVE_IDR = 1_000_000;
 /** Pages of 50 reviews to go through for one variant. */
 const VARIANT_REVIEW_PAGES = 4;
 const REVIEW_CHARS = 400;
-/** A page takes a second, and an answer has at most ten cards. */
+/** An answer has at most ten cards, and part of the candidates never fits. */
 const MAX_CHECKED = 15;
+/** Some that fit still turn out broken or dubious, so a few more are read than the cards needed. */
+const SPARE_SHARE = 1.5;
+/** What the first check of a message gets, however late it starts: an answer without cards is worth little. */
+const FIRST_CHECK_MS = 10_000;
 const CHECKED_DESCRIPTION_CHARS = 450;
 const CHECKED_VARIANT_CHARS = 700;
 /** An unrated product below this share of the middle price of the others is worth a remark. */
@@ -51,6 +55,8 @@ export interface Turn {
   /** Everything those searches returned, also what the model did not get to see. */
   found: Map<string, ListedProduct>;
   sources: Map<string, ChatResponse["sources"][number]>;
+  /** The highest price asked for in a list. */
+  maxPrice: number;
   /** Paid searches so far. */
   searches: number;
   /** Free searches at a shop so far. */
@@ -165,19 +171,31 @@ function describeCandidate(id: string, page: ShopPage, card: ProductCard, wanted
   ].join("\n");
 }
 
-/** Reads the pages of several products at once and says only what decides between them. */
-export function checkProducts(turn: Turn, candidates: Candidate[]): Promise<string> {
-  return step(turn, `Mengecek ${candidates.length} barang`, async () => {
+/**
+ * Reads the pages of several products and says only what decides between them. The best ones come first,
+ * and it stops when enough of them fit: the shop answers everybody through one slow queue.
+ */
+export function checkProducts(turn: Turn, candidates: Candidate[], needed: number): Promise<string> {
+  return step(turn, `Mengecek barang satu per satu`, async () => {
     const taken = new Set<string>();
-    const outOfTime = delay(Math.max(0, turn.deadline - Date.now()), null, { ref: false });
-    const checked = await Promise.all(
+    const stop = new AbortController();
+    const until = turn.opened.size === 0 ? Math.max(turn.deadline, Date.now() + FIRST_CHECK_MS) : turn.deadline;
+    const timer = setTimeout(() => stop.abort(), Math.max(0, until - Date.now()));
+    const stopped = new Promise<null>((resolve) => stop.signal.addEventListener("abort", () => resolve(null), { once: true }));
+    const enough = Math.ceil(needed * SPARE_SHARE);
+    let fitting = 0;
+    const unread: string[] = [];
+    const results = await untilAborted(stop.signal, () => Promise.all(
       candidates.map(async ({ kode, varian }) => {
         const url = toLink(turn, kode);
         if (!url) return { text: `${kode}: ${NOT_A_LINK}` };
         const listed = turn.found.get(url);
         // The free page only: a paid reader does not know the price of a variant.
-        const result = await Promise.race([readShopPage(url, turn.config), outOfTime]);
-        if (!result) return { text: `${kode}: TIDAK SEMPAT DICEK, jadi tidak bisa jadi kartu.` };
+        const result = await Promise.race([readShopPage(url, turn.config), stopped]);
+        if (!result || (result.status === "unreadable" && stop.signal.aborted)) {
+          unread.push(kode);
+          return null;
+        }
         if (result.status !== "read") return { text: `${kode}: TIDAK BISA DIBUKA, jadi tidak bisa jadi kartu. Ganti dengan yang lain.` };
         const { page } = result;
         const choice = varian ? pickVariant(page, varian) : null;
@@ -190,9 +208,13 @@ export function checkProducts(turn: Turn, candidates: Candidate[]): Promise<stri
         taken.add(id);
         turn.opened.add(id);
         if (listed) turn.found.set(card.url, listed);
+        const isAffordable = !turn.maxPrice || (card.price_idr ?? 0) <= turn.maxPrice;
+        if (isAffordable && (choice?.fits ?? true) && ++fitting >= enough) stop.abort();
         return { card, text: describeCandidate(id, page, card, varian, choice?.note ?? null) };
       }),
-    );
+    ));
+    clearTimeout(timer);
+    const checked = results.filter((result) => result != null);
     const prices = checked.flatMap(({ card }) => card?.price_idr ?? []);
     const middle = prices.length >= 4 ? middleOf(prices) : null;
     const copied = findCopiedTitles([...turn.found.values()]);
@@ -207,7 +229,10 @@ export function checkProducts(turn: Turn, candidates: Candidate[]): Promise<stri
       ].join("\n");
     });
     const read = checked.filter(({ card }) => card).length;
-    return [asData("hasil_cek", {}, lines.join("\n")), `Mengecek ${read} barang`];
+    const rest = unread.length === 0 ? "" : fitting >= enough
+      ? `\n${unread.join(", ")} tidak dibuka, karena yang cocok sudah cukup.`
+      : `\n${unread.join(", ")} BELUM SEMPAT DICEK, jadi tidak bisa jadi kartu.`;
+    return [asData("hasil_cek", {}, lines.join("\n")) + rest, `Mengecek ${read} barang`];
   });
 }
 
@@ -310,6 +335,7 @@ function findProducts(turn: Turn, { query, shop, page = 1, ...limits }: ProductS
       const found = await findOnTokopedia(query, { ...limits, page: Math.ceil(page / 2) }, turn.config);
       if (!found) return [SEARCH_FAILED];
       const { minPrice, maxPrice } = limits;
+      turn.maxPrice = Math.max(turn.maxPrice, maxPrice ?? 0);
       for (const product of found) turn.found.set(product.url, product);
       const copied = findCopiedTitles([...turn.found.values()]);
       const isFirst = (p: ListedProduct) => (copied.get(p.url) ?? [p]).find((other) => found.includes(other)) === p;
@@ -372,15 +398,16 @@ export function createTools(turn: Turn) {
     }),
     cek_barang: tool({
       description:
-        `Periksa sekaligus sampai ${MAX_CHECKED} calon dari daftar: harga varian yang dibutuhkan, stok, kondisi, rating, dan awal deskripsinya. Kartu memakai varian yang dipilih di sini. Cuma barang yang sudah dicek yang bisa jadi kartu.`,
+        `Periksa sekaligus sampai ${MAX_CHECKED} calon dari daftar, yang terbaik dulu; berhenti sendiri kalau yang cocok sudah cukup. Hasilnya: harga varian yang dibutuhkan, stok, kondisi, rating, dan awal deskripsinya. Kartu memakai varian yang dipilih di sini. Cuma barang yang sudah dicek yang bisa jadi kartu.`,
       inputSchema: z.object({
         barang: z.array(z.object({
           kode: z.string().describe("Misalnya BRG3"),
           varian: z.string().trim().min(1).optional()
             .describe('Ukuran, kapasitas, atau tipe yang dibutuhkan, sependek mungkin, misalnya "43 inch", "8/256", atau "160x200"'),
         })).min(1).max(MAX_CHECKED),
+        jumlah: z.number().int().min(1).max(10).default(4).describe("Banyak kartu yang diminta user; 4 kalau dia tidak menyebutnya"),
       }),
-      execute: (input) => checkProducts(turn, input.barang),
+      execute: (input) => checkProducts(turn, input.barang, input.jumlah),
     }),
     baca_ulasan: tool({
       description:

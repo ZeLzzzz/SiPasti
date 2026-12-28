@@ -5,11 +5,13 @@ import type { ChatRequest, ChatResponse, ProductCard } from "../schemas.js";
 import { extractUrls } from "../services/links.js";
 import { openPage, rupiah } from "../services/pages.js";
 import { reviewPageUrl } from "../services/shopPage.js";
+import { asOneCaller } from "../services/shopQueue.js";
 import { withCreditLog } from "../services/tavily.js";
 import { AnswerText } from "./answerText.js";
 import { describeCopies, findCopiedTitles, isUnproven, shortName } from "./candidates.js";
 import { PriceGate, describePrices, findAmounts } from "./prices.js";
 import { findRatingMistake } from "./ratings.js";
+import { findRejected } from "./rejected.js";
 import { checkProducts, createTools, openLink, type StepEvent, type Turn } from "./tools.js";
 import { describePhoto } from "./vision.js";
 
@@ -132,6 +134,20 @@ function reminder(state: ChatState): string {
   return `Barang yang sudah dibuka: ${opened.map(([id, { card }]) => `${id} = ${card.title.slice(0, 90)} (${card.url})`).join("; ")}`;
 }
 
+/** The products to show: those of the line for the app, held against the text, or those the text names. */
+function chooseCards(text: string, ids: string[] | null, draftIds: string[] | null, turn: Turn): string[] {
+  const cardOf = (id: string) => turn.products[id]?.card;
+  const isNamed = (id: string) => cardOf(id)?.price_idr != null && text.includes(rupiah(cardOf(id).price_idr!));
+  // A model that writes its answer again now and then forgets the line.
+  const named = [...turn.opened].filter(isNamed);
+  const line = ids ?? (named.length > 0 ? named : draftIds) ?? [...turn.opened].slice(0, MAX_GUESSED_CARDS);
+  const rejected = new Set(findRejected(text, line.flatMap((id) => cardOf(id) ?? [])));
+  const kept = line.filter((id) => cardOf(id) && !rejected.has(cardOf(id)));
+  // Over the limit it searched with, and the text does not even name the price: not meant, unless it is all there is.
+  const affordable = kept.filter((id) => !turn.maxPrice || (cardOf(id).price_idr ?? 0) <= turn.maxPrice || isNamed(id));
+  return affordable.length > 0 ? affordable : kept;
+}
+
 /**
  * Cards never show what the model wrote: they are filled from the product's page. What was only seen
  * in a list gets none, because the price there is often that of another variant.
@@ -173,14 +189,17 @@ SUDAH punya rating (${rated.length}), dahulukan kalau sama cocoknya dengan yang 
 ${rated.map(describe).join("\n") || "(tidak ada)"}
 BELUM punya rating (${unrated.length}), jangan disebut aman atau terbukti:
 ${unrated.map(describe).join("\n") || "(tidak ada)"}
-Harga, varian, dan rating di jawabanmu harus sama dengan ini. Yang rusak, bergaris, atau dead pixel cuma ditulis di @RUSAK dan tidak dihitung sebagai pilihan. Yang kamu bilang tidak dimasukkan jangan ditulis di @KARTU. User tidak menyebut jumlah: 2 sampai 4 kartu. Dia menyebut jumlah: sebanyak itu, paling banyak ${MAX_CARDS}. Kalau yang layak masih kurang dari jumlah yang diminta user, cari dengan kata kunci atau halaman lain dan cek lagi dulu. Sebut jumlah yang benar-benar kamu tulis di @KARTU. Di jawaban bahas 2 atau 3 yang terbaik saja, dengan nama barangnya, bukan kodenya; sisanya sudah tampil sebagai kartu.]`;
+Harga, varian, dan rating di jawabanmu harus sama dengan ini. Yang rusak, bergaris, atau dead pixel ditulis di @RUSAK, bukan di @KARTU, dan tidak dihitung sebagai pilihan. Yang kamu bilang tidak masuk juga jangan ditulis di @KARTU. User tidak menyebut jumlah: 2 sampai 4 kartu. Dia menyebut jumlah: sebanyak itu, paling banyak ${MAX_CARDS}. Kalau yang layak masih kurang dari jumlah yang diminta user, cari dengan kata kunci atau halaman lain dan cek lagi dulu. Sebut jumlah yang benar-benar kamu tulis di @KARTU. Di jawaban bahas 2 atau 3 yang terbaik saja, dengan nama barangnya, bukan kodenya; sisanya sudah tampil sebagai kartu.]`;
 }
+
+/** Lists were read, but no product yet: worth a little more time than an answer without cards. */
+const isUnchecked = (turn: Turn) => turn.listed.size > 0 && turn.opened.size === 0;
 
 /** Reads the pages of products the answer offers from a list alone; null when it offers none of those. */
 async function checkForgotten(ids: string[], turn: Turn) {
   const forgotten = [...new Set(ids)].filter((id) => turn.products[id]?.opened === false).slice(0, MAX_CARDS);
   if (forgotten.length === 0) return null;
-  const found = await checkProducts(turn, forgotten.map((kode) => ({ kode })));
+  const found = await checkProducts(turn, forgotten.map((kode) => ({ kode })), forgotten.length);
   return {
     log: `${forgotten.length} products were not checked`,
     steps: ["Mencocokkan jawaban dengan halaman barangnya", "Jawaban sudah dicocokkan"],
@@ -233,16 +252,21 @@ export async function runChat(
     model: LanguageModel;
     config: AppConfig;
     limits?: typeof CHAT_LIMITS;
+    /** Aborted when nobody waits for the answer any more. */
+    signal?: AbortSignal;
   },
   onEvent: (event: ChatEvent) => void = () => {},
 ): Promise<ChatTurnResult> {
-  const { request, state, model, config, limits = CHAT_LIMITS } = input;
+  const { request, state, model, config, limits = CHAT_LIMITS, signal } = input;
   const started = Date.now();
   const log = { steps: 0, input: 0, cached: 0, output: 0, cut: false, rewritten: false };
   const describe = () =>
     `steps=${log.steps} tokens_in=${log.input} tokens_cached=${log.cached} tokens_out=${log.output} ms=${Date.now() - started} cut_off=${log.cut} rewritten=${log.rewritten}`;
 
-  return withCreditLog(describe, async () => {
+  const outOfTime = AbortSignal.timeout(limits.totalMs);
+  const ended = new AbortController();
+  const over = AbortSignal.any([outOfTime, ended.signal, ...(signal ? [signal] : [])]);
+  const answerIt = (): Promise<ChatTurnResult> => withCreditLog(describe, async () => {
     const userWords = [
       ...state.messages.flatMap((m) => (m.role === "user" && typeof m.content === "string" ? typed(m.content) : [])),
       typed(request.message),
@@ -254,6 +278,7 @@ export async function runChat(
       listed: new Set(),
       found: new Map(),
       sources: new Map(),
+      maxPrice: 0,
       searches: 0,
       lists: 0,
       steps: 0,
@@ -297,7 +322,6 @@ export async function runChat(
       ...opened,
     ]);
     const written: ModelMessage[] = [];
-    const outOfTime = AbortSignal.timeout(limits.totalMs);
 
     /** Lets the model work until it has answered, or until it wrote a wrong comparison of prices. */
     const write = async (messages: ModelMessage[], onMistake: "stop" | "explain") => {
@@ -315,16 +339,16 @@ export async function runChat(
         tools: createTools(turn),
         temperature: 0.3,
         maxRetries: 1,
-        abortSignal: AbortSignal.any([outOfTime, stop.signal]),
+        abortSignal: AbortSignal.any([over, stop.signal]),
         stopWhen: stepCountIs(limits.steps),
         ...(onMistake === "explain" ? { toolChoice: "none" as const } : {}),
         prepareStep: ({ stepNumber, messages: soFar }) => {
-          const late = stepNumber > 0 && (stepNumber >= limits.steps - 1 || Date.now() - started > limits.researchMs);
+          const late = stepNumber > 0 && (stepNumber >= limits.steps - 1 || Date.now() - started > (isUnchecked(turn) ? limits.researchMs + LAST_ROUND_MS : limits.researchMs));
           const prices = describePrices(turn.products, userAmounts);
           const hints = [
             ...(prices ? [`[Hitungan aplikasi, sudah pasti benar:\n${prices}]`] : []),
             ...(turn.listed.size > 0 ? [describeChoice(turn)] : []),
-            ...(late ? ["[Dari aplikasi: waktunya habis, alat tidak bisa dipakai lagi. Jawab sekarang dengan yang sudah ada.]"] : []),
+            ...(late ? ["[Dari aplikasi: waktunya habis, alat tidak bisa dipakai lagi. Jawab sekarang dan tawarkan yang sudah dicek dan cocok, walaupun kurang dari yang diminta; bilang kalau belum semua calon sempat dicek.]"] : []),
           ];
           if (hints.length === 0) return undefined;
           return {
@@ -373,7 +397,8 @@ export async function runChat(
       : failure || Date.now() - started > limits.totalMs - REWRITE_MS
         ? null
         : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn);
-    const broken = new Set(answer.finish().brokenIds);
+    const draft = answer.finish();
+    const broken = new Set(draft.brokenIds);
     if (problem) {
       log.rewritten = true;
       console.info(`[SiPasti] Answer written again, ${problem.log}`);
@@ -394,6 +419,7 @@ export async function runChat(
       onEvent({ type: "step", id, status: "done", message: problem.steps[1] });
     }
 
+    signal?.throwIfAborted();
     const { cardIds, brokenIds, suggestions } = answer.finish();
     brokenIds.forEach((id) => broken.add(id));
     let finalText = gate.shown.trim();
@@ -405,8 +431,7 @@ export async function runChat(
     if (failure || log.cut) written.push({ role: "assistant", content: finalText });
     else if (gate.mistake) written.splice(-1, 1, { role: "assistant", content: finalText });
 
-    // Without the line for the app, the products it looked at are the best guess.
-    const chosen = (cardIds ?? [...turn.opened].slice(0, MAX_GUESSED_CARDS)).filter((id) => !broken.has(id));
+    const chosen = chooseCards(finalText, cardIds, draft.cardIds, turn).filter((id) => !broken.has(id));
     const cards = await buildCards(chosen, turn);
     const unproven = cards.some(({ url }) => turn.found.has(url) && isUnproven(turn.found.get(url)!));
     if (unproven && !SAYS_STAY_INSIDE.test(finalText)) {
@@ -421,4 +446,10 @@ export async function runChat(
       },
     };
   });
+  try {
+    return await asOneCaller(over, answerIt);
+  } finally {
+    // Requests that nobody waits for any more leave the queue.
+    ended.abort();
+  }
 }

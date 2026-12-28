@@ -23,6 +23,8 @@ const isNumber = (token: string) => /^\d/.test(token);
 export interface VariantChoice {
   /** Null when no variant is clearly the wanted one. */
   variant: ShopVariant | null;
+  /** Whether the product can be offered for what was wanted. */
+  fits: boolean;
   /** What the model has to know about the match; null when it is simply right. */
   note: string | null;
 }
@@ -42,15 +44,15 @@ export function pickVariant(page: ShopPage, wanted: string): VariantChoice {
   const unsaid = missing.filter((word) => !elsewhere.has(word));
 
   if (unsaid.length > 0) {
-    return { variant: null, note: `"${wanted}" TIDAK ADA: ${unsaid.join(", ")} tidak disebut di varian, judul, maupun deskripsinya.` };
+    return { variant: null, fits: false, note: `"${wanted}" TIDAK ADA: ${unsaid.join(", ")} tidak disebut di varian, judul, maupun deskripsinya.` };
   }
   if (inVariants.length === 0) {
-    return { variant: null, note: `"${wanted}" cuma disebut di judul atau deskripsi, tidak ada pilihan variannya.` };
+    return { variant: null, fits: true, note: `"${wanted}" cuma disebut di judul atau deskripsi, tidak ada pilihan variannya.` };
   }
   const fitting = named.filter(({ has }) => inVariants.every((word) => has.has(word)));
-  if (fitting.length === 0) return { variant: null, note: `"${wanted}" TIDAK ADA di antara variannya.` };
+  if (fitting.length === 0) return { variant: null, fits: false, note: `"${wanted}" TIDAK ADA di antara variannya.` };
   const inStock = fitting.filter(({ variant }) => variant.in_stock);
-  if (inStock.length === 0) return { variant: null, note: `Varian "${wanted}" STOKNYA HABIS.` };
+  if (inStock.length === 0) return { variant: null, fits: false, note: `Varian "${wanted}" STOKNYA HABIS.` };
   const shared = ({ has }: { has: Set<string> }) => words.filter((word) => has.has(word)).length;
   const best = Math.max(...inStock.map(shared));
   const [{ variant }] = inStock
@@ -58,6 +60,7 @@ export function pickVariant(page: ShopPage, wanted: string): VariantChoice {
     .sort((a, b) => (a.variant.price_idr ?? Infinity) - (b.variant.price_idr ?? Infinity));
   return {
     variant,
+    fits: true,
     note: missing.length > 0 ? `${missing.join(", ")} cuma disebut di judul atau deskripsi, bukan di nama variannya.` : null,
   };
 }

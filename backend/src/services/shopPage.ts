@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import {
@@ -7,14 +6,18 @@ import {
   publicFetch,
   readLimited,
 } from "./publicFetch.js";
+import { LeftQueueError, ShopQueue, currentCaller } from "./shopQueue.js";
 import { PRICE_TTL_S, lookup } from "./tavily.js";
 
 /** They normally answer within a second. */
 const REQUEST_TIMEOUT_MS = 5_000;
 /** Tokopedia lets about one request in six hang; the same one asked again is answered in half a second. */
 const FIRST_TIMEOUT_MS = 3_000;
-/** Requests to one shop start at least this far apart. */
-const REQUEST_GAP_MS = 1_000;
+/**
+ * Requests to one shop start at least this far apart, for all messages together. Measured on 2026-12-28:
+ * 220 product pages at 800 down to 400 ms apart, half a minute each, brought no refusal.
+ */
+const REQUEST_GAP_MS = 500;
 /** After a refusal, leave the shop alone and use the fallback for this long. */
 const REFUSED_PAUSE_MS = 10 * 60 * 1000;
 const MAX_DESCRIPTION_CHARS = 5_000;
@@ -67,7 +70,7 @@ const TOKOPEDIA_SECTIONS = new Set([
 ]);
 const SHOP_TABS = new Set(["product", "review", "info", "etalase", "home", "page"]);
 
-const nextRequestAt = new Map<string, number>();
+const queues = new Map<string, ShopQueue>();
 const refusedUntil = new Map<string, number>();
 
 function shopFor(url: string): Shop | null {
@@ -136,6 +139,10 @@ async function readShop<T>(
       paid: false,
     }));
   } catch (error) {
+    if (error instanceof LeftQueueError) {
+      // It may have been the request of another caller, who left while this one still waits.
+      return currentCaller().signal.aborted ? null : readShop(cacheKey, url, userAgent, config, parse, json);
+    }
     const msg = error instanceof Error ? error.message : String(error);
     console.warn(`[SiPasti] Shop page not read (${msg.slice(0, 160)}).`);
     return null;
@@ -147,17 +154,17 @@ async function requestShop(url: string, userAgent: string, json?: unknown): Prom
     return await requestOnce(url, userAgent, FIRST_TIMEOUT_MS, json);
   } catch (error) {
     if (!(error instanceof Error) || error.name !== "TimeoutError") throw error;
-    return requestOnce(url, userAgent, REQUEST_TIMEOUT_MS, json);
+    return requestOnce(url, userAgent, REQUEST_TIMEOUT_MS, json, true);
   }
 }
 
-async function requestOnce(url: string, userAgent: string, timeoutMs: number, json?: unknown): Promise<string | null> {
+async function requestOnce(url: string, userAgent: string, timeoutMs: number, json?: unknown, again = false): Promise<string | null> {
   const host = new URL(url).host.replace(/^(?:www|gql)\./, "");
   if (Date.now() < (refusedUntil.get(host) ?? 0)) throw new Error(`${host} refused recently`);
 
-  const startAt = Math.max(Date.now(), nextRequestAt.get(host) ?? 0);
-  nextRequestAt.set(host, startAt + REQUEST_GAP_MS);
-  await delay(startAt - Date.now());
+  const queue = queues.get(host) ?? new ShopQueue(REQUEST_GAP_MS);
+  queues.set(host, queue);
+  await queue.enter(currentCaller(), again);
 
   const response = await publicFetch(url, { userAgent, timeoutMs, json });
   if (response.ok) return readLimited(response);
@@ -165,6 +172,7 @@ async function requestOnce(url: string, userAgent: string, timeoutMs: number, js
   if (response.status === 404 || response.status === 410) return null;
   if (response.status === 403 || response.status === 429) {
     refusedUntil.set(host, Date.now() + REFUSED_PAUSE_MS);
+    queue.refuseAll(new Error(`${host} refused recently`));
   }
   throw new Error(`${host} HTTP ${response.status}`);
 }

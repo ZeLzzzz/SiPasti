@@ -156,11 +156,12 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     };
     await load();
 
-    const run = async (onEvent?: (event: ChatEvent) => void): Promise<ChatResponse> => {
+    const run = async (signal: AbortSignal, onEvent?: (event: ChatEvent) => void): Promise<ChatResponse> => {
+      signal.throwIfAborted();
       // Loaded again under the lock: another message may have been answered meanwhile.
       const state = await load();
       const { response, turn } = await runChat(
-        { request, state, model: resolveLanguageModel(config), config },
+        { request, state, model: resolveLanguageModel(config), config, signal },
         onEvent,
       );
       try {
@@ -172,8 +173,8 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
         return { session_id: null, ...response };
       }
     };
-    return (onEvent?: (event: ChatEvent) => void) =>
-      store ? store.withSessionLock(sessionId, () => run(onEvent)) : run(onEvent);
+    return (signal: AbortSignal, onEvent?: (event: ChatEvent) => void) =>
+      store ? store.withSessionLock(sessionId, () => run(signal, onEvent)) : run(signal, onEvent);
   }
 
   app.post("/api/v1/chat", async (c) => {
@@ -181,8 +182,9 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     if (request instanceof Response) return request;
     try {
       const chat = await openChat(request);
-      return c.json(await chat());
+      return c.json(await chat(c.req.raw.signal));
     } catch (error) {
+      if (c.req.raw.signal.aborted) return c.body(null);
       const { status, code, message } = toChatError(error);
       return c.json({ error: message, code }, status);
     }
@@ -200,11 +202,14 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     }
     return streamSSE(c, async (stream) => {
       const send = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
+      const gone = new AbortController();
+      stream.onAbort(() => gone.abort());
       try {
         // Writes are queued by the stream, so events keep their order without waiting here.
-        const response = await chat(({ type, ...data }) => void send(type, data));
+        const response = await chat(gone.signal, ({ type, ...data }) => void send(type, data));
         await send("done", response);
       } catch (error) {
+        if (gone.signal.aborted) return;
         const { code, message } = toChatError(error);
         await send("error", { error: message, code });
       }
