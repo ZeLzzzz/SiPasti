@@ -62,7 +62,7 @@ describe("links in a message", () => {
         { price_idr: 565000, variant: "DSP", price_min_idr: 449000, url: TOKOPEDIA_URL },
         { title: EARPHONE, price_idr: null, url: SHOPEE_URL },
       ],
-      sources: [{ url: SHOPEE_URL }, { url: TOKOPEDIA_URL }],
+      sources: [],
       suggestions: ["ada yang lebih murah?", "garansinya?"],
     });
   });
@@ -83,7 +83,7 @@ describe("links in a message", () => {
 });
 
 describe("tools", () => {
-  it("runs several steps, and gives the model reviews, a product list and its own notes", async () => {
+  it("runs several steps, and gives the model reviews and a product list", async () => {
     const llm = stubLlm({
       web,
       steps: [
@@ -92,10 +92,6 @@ describe("tools", () => {
           tools: [
             { name: "baca_ulasan", input: { url: TOKOPEDIA_URL } },
             { name: "cari_barang", input: { kata_kunci: "Rice cooker mini", harga_maksimal: 250000 } },
-            {
-              name: "ingat_soal_user",
-              input: { tambah: [{ catatan: "Budget rice cooker 250 ribu", kutipan: "budgetku 250 ribu", jenis: "barang yang dia punya" }] },
-            },
             { name: "baca_ulasan", input: { url: SHOPEE_URL } },
           ],
         },
@@ -103,7 +99,7 @@ describe("tools", () => {
       ],
     });
     const res = await chat({ message: "carikan, budgetku 250 ribu" });
-    const [reviews, list, , shopee] = llm.toolResults();
+    const [reviews, list, shopee] = llm.toolResults();
     expect(reviews).toContain("varian: i5-3320/8G+256G - PC ONLY");
     // The request with all counts is refused here, so only the first reviews on the page are read.
     expect(reviews).toContain("Kamu membaca 3 ulasan pertama; jumlah semua ulasan tertulis tidak diketahui");
@@ -111,9 +107,7 @@ describe("tools", () => {
     expect(list).toContain("P1: Advance - G08");
     expect(list).not.toContain("P2:");
     expect(shopee).toContain("tidak bisa dibaca dari sini");
-    // The card comes from the product's page, not from the list or the model.
-    expect(res.cards).toMatchObject([{ url: COOKER_URL, price_idr: 565000 }]);
-    expect(res.about_user).toEqual(["Budget rice cooker 250 ribu"]);
+    expect(res.cards).toMatchObject([{ url: COOKER_URL, title: expect.stringContaining("Advance - G08"), marketplace: "Tokopedia" }]);
     expect(res.answer).toBe("Ini.");
   });
 
@@ -129,7 +123,7 @@ describe("tools", () => {
   });
 
   it("stops the tools at the step limit and still answers", async () => {
-    const more = { tools: [{ name: "ingat_soal_user", input: {} }] };
+    const more = { tools: [{ name: "hitung_harga", input: { barang: [{ nama: "a", harga: 1, isi: 1, satuan: "kg" }] } }] };
     const llm = stubLlm({ web, steps: [...Array(11).fill(more), "Segini dulu."] });
     expect((await chat({ message: "cek" })).answer).toBe("Segini dulu.");
     expect(llm.requests).toHaveLength(12);
@@ -234,50 +228,121 @@ describe("price comparisons", () => {
   });
 });
 
-describe("what the app remembers about its user", () => {
-  const remember = (input: Record<string, unknown>) => [{ tools: [{ name: "ingat_soal_user", input }] }, "Oke."];
-  const fact = (catatan: string, kutipan: string, jenis = "barang yang dia punya") => ({ catatan, kutipan, jenis });
+describe("product lists", () => {
+  /** A search page of Tokopedia with `count` products. */
+  const listing = (count: number) => {
+    const table = Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [
+        [`searchProductV5Product${i + 1}`, {
+          name: `Tas ${i + 1}`, url: `https://www.tokopedia.com/toko/tas-${i + 1}`, price: { id: `price${i + 1}` },
+          mediaURL: { id: "photo" }, shop: { id: "shop" }, rating: "4.8", labelGroups: [],
+        }],
+        [`price${i + 1}`, { number: 100_000 + i }],
+      ]).flat(),
+    );
+    const data = { ...table, photo: { image300: "https://images.example/tas.jpg" }, shop: { name: "Toko Tas", city: "Bandung" } };
+    return `<script>window.__cache=${JSON.stringify(data)}</script>`;
+  };
+  const search = (input: Record<string, unknown>) => ({ tools: [{ name: "cari_barang", input }] });
 
-  it("starts from what the app sends, and replaces facts that changed", async () => {
-    const llm = stubLlm({ steps: remember({ tambah: [fact("HP: Samsung A55", "ganti ke samsung a55")], hapus: ["hp: samsung a30s"] }) });
-    const res = await chat({ message: "aku udah ganti ke samsung a55", about_user: ["HP: Samsung A30s", "Tinggi 172 cm"] });
-    expect(JSON.stringify(llm.requests[0].messages)).toContain("Yang kamu ingat soal user: HP: Samsung A30s; Tinggi 172 cm");
-    expect(res.about_user).toEqual(["Tinggi 172 cm", "HP: Samsung A55"]);
-  });
+  function shop(count: number) {
+    const asked: string[] = [];
+    return {
+      asked,
+      web: (url: string) => {
+        asked.push(url);
+        return url.includes("/find/")
+          ? new Response(listing(count), { headers: { "Content-Type": "text/html" } })
+          : new Response(PAGES[TOKOPEDIA_URL], { headers: { "Content-Type": "text/html" } });
+      },
+    };
+  }
 
-  it("does not take page text that the app put behind the message for the user's own words", async () => {
-    stubLlm({ steps: remember({ tambah: [fact("Punya charger GaN", "charger gan 65w")] }) });
-    expect((await chat({ message: "bagus?\n\n[Teks di layar user: charger gan 65w]" })).about_user).toEqual([]);
-  });
-
-  it("takes figures the user wrote another way", async () => {
-    stubLlm({ steps: remember({ tambah: [fact("HP: Samsung A54 (tanpa jack 3.5mm)", "hp ku samsung a54 gaada jack"), fact("Budget biasanya mentok Rp600.000", "budgetku mentok 600rb")] }) });
-    expect((await chat({ message: "hp ku samsung a54 gaada jack, budgetku mentok 600rb" })).about_user).toHaveLength(2);
-  });
-
-  it("keeps out what the user did not say, what is about someone else, and contact details", async () => {
+  it("passes price limits, condition and page on, and shows the model codes instead of links", async () => {
+    const { asked, web } = shop(40);
     const llm = stubLlm({
       web,
-      steps: remember({
-        tambah: [
-          fact("Punya HP dengan charger 65W", "garansi resmi 1 tahun"),
-          fact("HP: Samsung A54", "hpku samsung"),
-          fact("Diabetes", "aku diabetes", "kesehatan, keyakinan, atau data pribadi"),
-          fact("Suka warna pink", "buat kado adikku, dia suka pink", "soal orang lain"),
-          fact("WA 0812-3456-7890", "wa ku 0812-3456-7890"),
-        ],
-      }),
+      steps: [search({ kata_kunci: "Tas kerja", harga_minimal: 100_010, harga_maksimal: 300_000, kondisi: "bekas", halaman: 3 }), "Ini."],
     });
-    const res = await chat({ message: `aku diabetes, hpku samsung, buat kado adikku, dia suka pink. wa ku 0812-3456-7890 ${SHOPEE_URL}`, about_user: ["Tinggi 172 cm"] });
-    expect(res.about_user).toEqual(["Tinggi 172 cm"]);
-    expect(llm.toolResults().at(-1)!.match(/tidak disimpan/g)).toHaveLength(5);
+    await chat({ message: "tas" });
+    expect(asked).toEqual(["https://www.tokopedia.com/find/tas-kerja?pmin=100010&pmax=300000&condition=2&page=2"]);
+    const [list] = llm.toolResults();
+    // The first 30 of the shop's page, minus those below the limit.
+    expect(list).toContain("P1: Tas 11");
+    expect(list.match(/^P\d+:/gm)).toHaveLength(20);
+    expect(list).toContain("Masih ada hasil lain di halaman 4.");
+    expect(list).not.toContain("https://");
+  });
+
+  it("stops searching after a number of lists, because each one takes a second", async () => {
+    const { asked, web } = shop(3);
+    const llm = stubLlm({
+      web,
+      steps: [{ tools: Array.from({ length: 12 }, (_, i) => ({ name: "cari_barang", input: { kata_kunci: `tas ${i}` } })) }, "Ini."],
+    });
+    await chat({ message: "tas" });
+    expect(asked).toHaveLength(10);
+    expect(llm.toolResults().at(-1)).toContain("Sudah cukup banyak pencarian");
+  }, 20_000);
+
+  it("continues a search where the last page ended", async () => {
+    const { asked, web } = shop(40);
+    const llm = stubLlm({ web, steps: [{ tools: [1, 2].map((halaman) => ({ name: "cari_barang", input: { kata_kunci: "tas", halaman } })) }, "Ini."] });
+    await chat({ message: "tas" });
+    expect(new Set(asked)).toEqual(new Set(["https://www.tokopedia.com/find/tas"]));
+    const [first, second] = llm.toolResults();
+    expect(first).toContain("P30: Tas 30");
+    expect(second).toMatch(/P31: Tas 31\n[\s\S]*P40: Tas 40/);
+    expect(second).not.toContain("Masih ada");
+  });
+
+  it("gives as many cards as asked, up to ten, and fills those it did not open from the list", async () => {
+    const { asked, web } = shop(12);
+    const llm = stubLlm({
+      web,
+      steps: [
+        search({ kata_kunci: "tas" }),
+        { tools: [{ name: "buka_halaman", input: { url: "p2" } }] },
+        `Ini.\n@KARTU: P2, ${Array.from({ length: 12 }, (_, i) => `P${i + 1}`).join(", ")}\n@SARAN:`,
+      ],
+    });
+    const { cards } = await chat({ message: "12 tas" });
+    expect(llm.toolResults()[1]).toContain('barang="P2"');
+    expect(cards.map((card) => card.url.split("tas-")[1])).toEqual(["2", "1", "3", "4", "5", "6", "7", "8", "9", "10"]);
+    expect(JSON.stringify(llm.requests.at(-1)!.messages)).toContain("sudah melihat 12 barang, 1 halaman barang dibuka");
+    expect(cards[0]).toMatchObject({ price_idr: 565_000, variant: "DSP" });
+    expect(cards[1]).toMatchObject({ title: "Tas 1", price_idr: 100_000, shop: "Toko Tas", image_url: "https://images.example/tas.jpg" });
+    expect(new Set(asked.filter((url) => url.includes("/toko/")))).toEqual(new Set(["https://www.tokopedia.com/toko/tas-2"]));
+  });
+});
+
+describe("sources", () => {
+  it("leaves out the page and the reviews of products that have a card", async () => {
+    const steps = (cards: string) => [{ tools: [{ name: "baca_ulasan", input: { url: TOKOPEDIA_URL } }] }, `Ini.\n@KARTU: ${cards}\n@SARAN:`];
+    const ask = (cards: string) => {
+      stubLlm({ web, steps: steps(cards) });
+      return chat({ message: "mana?", links: [{ url: SHOPEE_URL }, { url: TOKOPEDIA_URL }] });
+    };
+    expect((await ask("P1, P2")).sources).toEqual([]);
+    expect((await ask("P2")).sources.map((s) => s.url)).toEqual([SHOPEE_URL]);
+    expect((await ask("P1")).sources.map((s) => s.url)).toEqual([TOKOPEDIA_URL, `${TOKOPEDIA_URL}/review`]);
+  }, 20_000);
+});
+
+describe("clients from before the memory was removed", () => {
+  it("may still send about_user, which is not read", async () => {
+    const llm = stubLlm({});
+    const res = await send("/api/v1/chat", { message: "halo", about_user: ["HP: Samsung A30s", "x".repeat(500)] });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ session_id: null, answer: "Oke.", cards: [], sources: [], suggestions: [] });
+    expect(JSON.stringify(llm.requests[0])).not.toContain("A30s");
   });
 });
 
 describe("AnswerText", () => {
   it("accepts the lines for the app in the ways models write them, and answers without them", () => {
     const read = (raw: string) => {
-      const answer = new AnswerText();
+      const answer = new AnswerText((code) => ["P17", "P3", "P4"].includes(code));
       for (const char of raw) answer.push(char);
       const { text, cardIds, suggestions } = answer.finish();
       expect(answer.shown).toBe(text);
@@ -289,6 +354,8 @@ describe("AnswerText", () => {
     expect(read("Saran: ambil yang A.\n@ tokonya jauh")).toEqual({
       text: "Saran: ambil yang A.\n@ tokonya jauh", cardIds: null, suggestions: [],
     });
+    expect(read("**HP (P17)** Rp4 juta, atau Huawei (P30) (bekas).\nOke (").text).toBe("**HP** Rp4 juta, atau Huawei (P30) (bekas).\nOke (");
+    expect(read("Sisanya (P3, P4, dan P17) baru kulihat. Tas (P3, Rp90.000), HP (P30, bekas).").text).toBe("Sisanya baru kulihat. Tas (Rp90.000), HP (P30, bekas).");
     expect(read("<think>P1 atau P2</think>Ambil A\n@KARTU: kosong")).toMatchObject({ text: "Ambil A", cardIds: [] });
   });
 });
@@ -311,7 +378,11 @@ describe("long chats", () => {
     expect(results).toHaveLength(5);
     expect(JSON.stringify(results.at(-1)).length).toBeGreaterThan(6_000);
     expect(all.length).toBeLessThan(16_000);
-    for (let n = 0; n < 9; n++) expect(all).toContain(`jawab ${n}`);
+    // What was said is all the memory a chat has, so none of it may go.
+    for (let n = 0; n < 9; n++) {
+      expect(all).toContain(`tanya ${n}`);
+      expect(all).toContain(`jawab ${n}`);
+    }
     expect(all).toContain("awal 8");
     // Every tool call still has its result, or the provider refuses the conversation.
     const calls = sent.filter((m) => m.role === "assistant" && JSON.stringify(m.content).includes("tool-call"));

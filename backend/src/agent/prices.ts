@@ -139,7 +139,8 @@ export function findPriceMistake(
   if (sentence.trimEnd().endsWith("?")) return null;
   const offer = sentence.match(CHEAPER_ONE);
   if (offer && !THAN.test(offer[0])) {
-    const known = new Set(Object.values(products).map((item) => item.card.price_idr));
+    // Lists hold so many prices that "sisa budget Rp500.000" would equal one of them.
+    const known = new Set(Object.values(products).filter((item) => item.opened).map((item) => item.card.price_idr));
     const named = findAmounts(before).filter((a) => a.per === null && known.has(a.value)).map((a) => a.value);
     const offered = findAmounts(sentence.slice(offer.index! + offer[0].length)).find((a) => known.has(a.value))?.value;
     const limit = offer[1] ? Math.min(...named) : Math.max(...named);

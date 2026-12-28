@@ -16,7 +16,6 @@ backend/
 │   │   ├── chat.ts                  # The loop: prompt, limits, history, cards
 │   │   ├── tools.ts                 # The tools, and the live steps the user sees
 │   │   ├── prices.ts                # Differences for the model, and the check of the answer
-│   │   ├── profile.ts               # What may be remembered about the user
 │   │   ├── answerText.ts            # Splits the streamed text into the answer and the lines for the app
 │   │   ├── models.ts                # Text and vision model per provider
 │   │   ├── vision.ts                # Photos in the chat, and /identify-device
@@ -110,16 +109,18 @@ Never commit `.env`; it is in `.gitignore`.
 
 - **Limits:** 12 model steps. After 42 s no new tool calls start and the model answers with what it has, saying what it did not get to; the whole message ends after 75 s. An answer that breaks off halfway is kept.
 - **Links:** every link in a message, attached or typed, is opened before the model starts (the first 5), so the model never has to guess what is behind one. A link that fails is reported to the model as not opened, with the name in the address marked as only that.
-- **Tools:** `buka_halaman` (any public page, in parts of 12,000 characters), `baca_ulasan` (Tokopedia reviews with counts worked out in code), `cari_web` (Tavily), `cari_barang` (Tokopedia's own search list, free; Shopee through Tavily, without prices), `hitung_harga` (price per unit, order, differences, budget), `ingat_soal_user`.
+- **Tools:** `buka_halaman` (any public page, in parts of 12,000 characters), `baca_ulasan` (Tokopedia reviews with counts worked out in code), `cari_web` (Tavily), `cari_barang` (Tokopedia's own search list, free, 30 products a page, with price limits and condition, at most 10 lists per message; Shopee through Tavily, without prices), `hitung_harga` (price per unit, order, differences, budget).
 - **Reviews:** one POST to the endpoint that Tokopedia's own review page uses, without a login: the first 50 written reviews (200 when one variant is asked about), all of up to 30 with one or two stars, and the totals. It is not a documented API; when it fails, the review page still gives the first ten. The model gets numbers next to the texts: how many were read, of how many, per star, per variant, and how many mention a word.
 - **Prices:** before every step the model gets the order and the differences of the opened products, and what is left of the amounts the user named. The answer is checked while it streams: a sentence that compares two prices is held back until it is complete, and when it contradicts the figures the client gets `reset` and the answer is written again (`rewritten=true` in the log). If that is wrong too, the right figures are put behind the sentence. Not caught: comparisons across sentences, "the cheapest", names that fit several products, prices the assistant never read, and anything that is not a price.
-- **What it remembers about the user:** the app keeps the list and sends it as `about_user`; the response has the new list. There is no account and no list on the server besides the chat itself. A fact is only accepted with the words of the user it rests on; health, contact details, gifts and one-off wishes are refused. The kind of fact is the model's own judgement, so a wrong one can still slip through, which is why the user sees and can delete everything.
+- **Finding products:** the prompt asks the model to first think of models or specs that fit the need and the budget, and to search for those names, because Tokopedia matches titles and a broad word returns accessories. Lists show product codes instead of links; the tools take a code or a link.
+- **Scope:** shopping and products, including using, caring for and repairing them. Code, homework, politics and the like get one or two sentences back, without tools. This is the model's judgement, not a filter.
+- **Memory:** nothing is kept between chats. Within a chat everything the user and the assistant said stays in the conversation, however long it gets.
 - **What shops give:** Tokopedia products, reviews and search lists are read with ordinary requests, at least a second apart, cached 6 hours; after a refusal the shop is left alone for 10 minutes. Shopee gives name, photo, variants, description and star counts, but no price and no review texts.
-- **Cards:** the model only names product codes. Title, price, variant, photo and link are read from the product's page again when the answer is done.
+- **Cards:** the model only names product codes. At most 10. Title, price, variant, photo and link of products it opened come from the product's page; the others are filled from the shop's list, because opening ten pages takes ten seconds. `sources` leaves out the pages and reviews of products that have a card. Right before each answer the model is told how many products it saw and opened, because otherwise it offers only the ones it opened, whatever number was asked.
 - **Safety:** only `http(s)` on the default ports and public addresses, checked when the socket connects and again at every redirect, with limits on time and size (3 MB). Page text is wrapped and marked as data. These measures lower the risk of instructions hidden in pages; they do not remove it.
-- **Long chats:** the whole conversation with its tool results is stored for 7 days. What is sent to the model gets shorter with age: pages from the previous message are cut to 6,000 characters, older ones to 1,500, and after 6 messages only the text remains. Opened products and remembered facts are repeated in every message.
+- **Long chats:** the whole conversation with its tool results is stored for 7 days. What is sent to the model gets shorter with age: pages from the previous message are cut to 6,000 characters, older ones to 1,500, and after 6 messages only the text remains. Opened products are repeated in every message.
 - **Log:** one line per message with steps, tokens (total, cached, written), time, credits, searches, pages and cache hits.
-- **Known weak spots** (27 December 2026, 14 questions, every claim checked against the saved pages): 7 of about 164 claims were wrong or not supported. Typical: "many say" for two reviews, a percentage in the wrong direction although the tool had given both, and which variant a link opens. Not calling a tool also happens: now and then a fact about the user is not remembered.
+- **Known weak spots** (28 December 2026, some 60 real chats): when asked for ten products, one that the answer itself warns about, such as a laptop with a dead graphics card, often still gets a card. Now and then the best class of product is missed, because Tokopedia only finds titles that hold every word. A question outside shopping is sometimes answered in one sentence before the refusal. Most answers with a search take 15 to 30 seconds, and over 40 when Tokopedia is slow. "Many say" for two reviews still happens.
 
 ## Example `curl` Requests
 
@@ -144,7 +145,7 @@ curl -s -X POST http://localhost:8000/api/v1/chat \
   }'
 ```
 
-The answer has `session_id`, `answer` (light Markdown), `cards`, `sources`, `suggestions` and `about_user`. Continue with `{ "session_id": "ses_...", "message": "garansinya gimana?" }`. A session ends 7 days after its last use: `404` (`SESSION_NOT_FOUND`). `503` (`DATABASE_UNAVAILABLE`) means chats cannot be continued right now; new ones still work, with `session_id: null`.
+The answer has `session_id`, `answer` (light Markdown), `cards`, `sources` and `suggestions`. Continue with `{ "session_id": "ses_...", "message": "garansinya gimana?" }`. A session ends 7 days after its last use: `404` (`SESSION_NOT_FOUND`). `503` (`DATABASE_UNAVAILABLE`) means chats cannot be continued right now; new ones still work, with `session_id: null`.
 
 ### 3. The same, while it is being written (SSE)
 

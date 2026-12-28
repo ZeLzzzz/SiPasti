@@ -50,8 +50,6 @@ export const ChatRequestSchema = z
       .max(MAX_LINKS)
       .default([]),
     image_base64: z.string().min(1).nullish(),
-    /** What the app remembers about its user. Replaces what this chat knew; without it that stays. */
-    about_user: z.array(z.string().trim().max(200)).max(30).nullish(),
   })
   .refine((data) => data.message || data.links.length > 0 || data.image_base64, {
     message: "At least one of 'message', 'links', or 'image_base64' must be provided.",
@@ -64,11 +62,9 @@ export const ChatResponseSchema = z.object({
   /** Light Markdown. */
   answer: z.string(),
   cards: z.array(ProductCardSchema),
-  /** Pages that were really opened for this answer. */
+  /** Pages that were really opened for this answer, without those of the products in `cards`. */
   sources: z.array(z.object({ title: z.string(), url: z.string() })),
   suggestions: z.array(z.string()),
-  /** Everything now known about the user, for the app to keep and send with later chats. */
-  about_user: z.array(z.string()),
 });
 
 export const IdentifyDeviceResponseSchema = z.object({

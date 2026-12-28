@@ -17,7 +17,6 @@ export interface ChatState {
   messages: ModelMessage[];
   /** Every product seen in this chat, by the short id the model uses for it. */
   products: Record<string, ShelfItem>;
-  about_user: string[];
 }
 
 export class DatabaseUnavailableError extends Error {
@@ -125,7 +124,7 @@ export class PostgresSessionStore implements SessionStore {
 
   async get(sessionId: string): Promise<ChatState | null> {
     const { rows } = await this.query<ChatState & pg.QueryResultRow>(
-      "SELECT messages, products, about_user FROM chat_sessions WHERE session_id = $1 AND expires_at > NOW()",
+      "SELECT messages, products FROM chat_sessions WHERE session_id = $1 AND expires_at > NOW()",
       [sessionId],
     );
     return rows[0] ?? null;
@@ -133,14 +132,13 @@ export class PostgresSessionStore implements SessionStore {
 
   async save(sessionId: string, turn: ChatState): Promise<void> {
     await this.query(
-      `INSERT INTO chat_sessions (session_id, messages, products, about_user, expires_at)
-       VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb, NOW() + make_interval(days => $5))
+      `INSERT INTO chat_sessions (session_id, messages, products, expires_at)
+       VALUES ($1, $2::jsonb, $3::jsonb, NOW() + make_interval(days => $4))
        ON CONFLICT (session_id) DO UPDATE SET
          messages = chat_sessions.messages || EXCLUDED.messages,
          products = EXCLUDED.products,
-         about_user = EXCLUDED.about_user,
          expires_at = EXCLUDED.expires_at`,
-      [sessionId, toJson(turn.messages), toJson(turn.products), toJson(turn.about_user), SESSION_TTL_DAYS],
+      [sessionId, toJson(turn.messages), toJson(turn.products), SESSION_TTL_DAYS],
     );
   }
 

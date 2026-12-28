@@ -43,11 +43,11 @@ describe.skipIf(!testDbUrl)("stored chats (sipasti_test)", () => {
     await pool.end();
   });
 
-  it("remembers pages, products and facts for the next message, also after a restart", async () => {
+  it("remembers pages, products and what the user said for the next message, also after a restart", async () => {
     stubLlm({
       web: () => new Response(page),
       steps: [
-        { tools: [{ name: "ingat_soal_user", input: { tambah: [{ catatan: "HP Samsung A54", kutipan: "hpku samsung a54", jenis: "barang yang dia punya" }] } }] },
+        { tools: [{ name: "buka_halaman", input: { url: "P1" } }] },
         "Bagus.\n@KARTU: P1\n@SARAN:",
       ],
     });
@@ -58,11 +58,11 @@ describe.skipIf(!testDbUrl)("stored chats (sipasti_test)", () => {
     try {
       const llm = stubLlm({ web: () => new Response(page), steps: ["Setahun.\n@KARTU: P1\n@SARAN:"] });
       const second = await read(await appWith(restarted)({ session_id: first.session_id, message: "garansinya?" }));
-      expect(second).toMatchObject({ session_id: first.session_id, answer: "Setahun.", sources: [], about_user: ["HP Samsung A54"] });
+      expect(second).toMatchObject({ session_id: first.session_id, answer: "Setahun.", sources: [] });
       expect(second.cards[0].url).toBe(PRODUCT_URL);
       const sent = JSON.stringify(llm.requests[0].messages);
       expect(sent).toContain("Garansi Resmi 1 Tahun");
-      expect(sent).toContain("Yang kamu ingat soal user: HP Samsung A54");
+      expect(sent).toContain("hpku samsung a54, bagus?");
       expect(sent).toContain("P1 = SIMGOT EW300");
       // Everything the model did in the first message is still there, in order.
       expect(llm.requests[0].messages.map((m) => m.role)).toEqual([

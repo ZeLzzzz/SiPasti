@@ -109,20 +109,11 @@ export function buildOpenApiSpec() {
               },
             },
             image_base64: { type: "string", nullable: true, description: "Foto (data URL atau base64)" },
-            about_user: {
-              type: "array",
-              nullable: true,
-              maxItems: 30,
-              items: { type: "string", maxLength: 200 },
-              description:
-                "Catatan soal user yang disimpan aplikasi, dari `about_user` di respons sebelumnya. Kalau dikirim, menggantikan yang diingat chat ini, jadi yang sudah dihapus user ikut hilang.",
-              example: ["HP: Samsung A54"],
-            },
           },
         },
         ChatResponse: {
           type: "object",
-          required: ["session_id", "answer", "cards", "sources", "suggestions", "about_user"],
+          required: ["session_id", "answer", "cards", "sources", "suggestions"],
           properties: {
             session_id: {
               type: "string",
@@ -136,13 +127,15 @@ export function buildOpenApiSpec() {
             },
             cards: {
               type: "array",
-              maxItems: 4,
+              maxItems: 10,
               items: { $ref: "#/components/schemas/ProductCard" },
-              description: "Barang yang disarankan atau dibandingkan di jawaban ini. Boleh kosong.",
+              description:
+                "Barang yang disarankan atau dibandingkan di jawaban ini, yang terbaik dulu. Jumlahnya mengikuti permintaan user, paling banyak 10. Jawabannya tidak mengulang link-nya. Boleh kosong.",
             },
             sources: {
               type: "array",
-              description: "Halaman yang benar-benar dibuka untuk jawaban ini. Boleh kosong.",
+              description:
+                "Halaman lain yang benar-benar dibuka untuk jawaban ini. Halaman dan ulasan barang yang sudah ada di `cards` tidak ikut. Boleh kosong: jangan tampilkan daftarnya.",
               items: {
                 type: "object",
                 required: ["title", "url"],
@@ -155,14 +148,6 @@ export function buildOpenApiSpec() {
               items: { type: "string" },
               description: "Pesan lanjutan yang bisa langsung dikirim user. Boleh kosong.",
               example: ["ada yang lebih murah?"],
-            },
-            about_user: {
-              type: "array",
-              items: { type: "string" },
-              maxItems: 30,
-              description:
-                "Semua catatan soal user sekarang. Simpan di perangkat dan kirim lagi di pesan berikutnya, juga di chat baru. Server tidak menyimpannya di luar chat ini.",
-              example: ["HP: Samsung A54", "Budget biasanya mentok Rp600.000"],
             },
           },
         },
@@ -352,7 +337,7 @@ export function buildOpenApiSpec() {
                 "text/event-stream": {
                   schema: { type: "string" },
                   example:
-                    'event: step\ndata: {"id":1,"status":"running","message":"Membuka tokopedia.com"}\n\nevent: step\ndata: {"id":1,"status":"done","message":"Membaca Lenovo ThinkCentre M710q"}\n\nevent: text\ndata: {"delta":"Ambil yang "}\n\nevent: done\ndata: {"session_id":"ses_...","answer":"Ambil yang ...","cards":[],"sources":[],"suggestions":[],"about_user":[]}\n\n',
+                    'event: step\ndata: {"id":1,"status":"running","message":"Membuka tokopedia.com"}\n\nevent: step\ndata: {"id":1,"status":"done","message":"Membaca Lenovo ThinkCentre M710q"}\n\nevent: text\ndata: {"delta":"Ambil yang "}\n\nevent: done\ndata: {"session_id":"ses_...","answer":"Ambil yang ...","cards":[],"sources":[],"suggestions":[]}\n\n',
                 },
               },
             },

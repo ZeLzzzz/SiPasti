@@ -9,6 +9,10 @@ const MAX_SUGGESTIONS = 3;
 /** Splits what the model writes, while it is being written, into the answer and the lines for the app. */
 export class AnswerText {
   private raw = "";
+
+  /** `isCode` says whether "P3" is a code of a product here, and not a model name. */
+  constructor(private readonly isCode: (code: string) => boolean = () => false) {}
+
   /** What has been given out so far. */
   shown = "";
 
@@ -46,11 +50,19 @@ export class AnswerText {
       .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "")
       .trimStart()
       .replace(TRAILER, "");
-    if (!writing) return text.trimEnd();
+    if (!writing) return this.withoutCodes(text.trimEnd());
     if ("<think>".startsWith(text.toLowerCase())) return "";
     // Hold back a last line that may still turn into a line for the app.
     const lineStart = text.lastIndexOf("\n") + 1;
     const line = text.slice(lineStart).replace(DECORATION, "");
-    return MARKERS.some((marker) => marker.startsWith(line)) ? text.slice(0, lineStart).trimEnd() : text;
+    if (MARKERS.some((marker) => marker.startsWith(line))) return this.withoutCodes(text.slice(0, lineStart).trimEnd());
+    // The same for a last word that may turn out to be a code.
+    return this.withoutCodes(text.replace(/ ?(?:\((?:P[\dPdan, ]*)?)?$/, ""));
+  }
+
+  /** The user does not know the codes, but models now and then put them behind a name. */
+  private withoutCodes(text: string): string {
+    return text.replace(/ ?\((P\d+(?:(?:,| dan|, dan) P\d+)*)(\)|, )/g, (whole, codes: string, end: string) =>
+      !codes.match(/P\d+/g)!.every(this.isCode) ? whole : end === ")" ? "" : " (");
   }
 }

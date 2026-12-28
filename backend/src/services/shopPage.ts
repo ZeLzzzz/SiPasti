@@ -9,7 +9,8 @@ import {
 } from "./publicFetch.js";
 import { PRICE_TTL_S, lookup } from "./tavily.js";
 
-const REQUEST_TIMEOUT_MS = 8_000;
+/** They normally answer within a second. */
+const REQUEST_TIMEOUT_MS = 5_000;
 /** Requests to one shop start at least this far apart. */
 const REQUEST_GAP_MS = 1_000;
 /** After a refusal, leave the shop alone and use the fallback for this long. */
@@ -95,6 +96,8 @@ function shopFor(url: string): Shop | null {
 export function shopProductUrl(url: string): string | null {
   return shopFor(url)?.url ?? null;
 }
+
+export const reviewPageUrl = (productUrl: string) => `${productUrl}/review`;
 
 /** Reads a Shopee or Tokopedia product page with one ordinary request. Free, and cached. */
 export async function readShopPage(url: string, config: AppConfig): Promise<ShopPageResult> {
@@ -203,7 +206,7 @@ export async function readTokopediaReviews(
     return { value, keep: value != null };
   }, body);
   if (full) return full;
-  const url = `${productUrl}/review`;
+  const url = reviewPageUrl(productUrl);
   return readShop(["shop-reviews", url], url, MOBILE_USER_AGENT, config, (html) => {
     const value = html == null ? null : parseTokopediaReviews(html);
     return { value, keep: value != null };
@@ -221,15 +224,30 @@ export interface ListedProduct {
   sold: string | null;
 }
 
+export const SHOP_PAGE_SIZE = 60;
+
+export interface ListFilter {
+  minPrice?: number;
+  maxPrice?: number;
+  condition?: "baru" | "bekas";
+  page?: number;
+}
+
 /** Tokopedia's own list for a search phrase, free. Null when it could not be read. */
 export async function findOnTokopedia(
   query: string,
-  maxPriceIdr: number | null,
+  { minPrice, maxPrice, condition, page }: ListFilter,
   config: AppConfig,
 ): Promise<ListedProduct[] | null> {
   const slug = query.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
   if (!slug) return [];
-  const url = `https://www.tokopedia.com/find/${slug}${maxPriceIdr ? `?pmax=${maxPriceIdr}` : ""}`;
+  const filter = new URLSearchParams({
+    ...(minPrice ? { pmin: String(minPrice) } : {}),
+    ...(maxPrice ? { pmax: String(maxPrice) } : {}),
+    ...(condition ? { condition: condition === "baru" ? "1" : "2" } : {}),
+    ...(page && page > 1 ? { page: String(page) } : {}),
+  }).toString();
+  const url = `https://www.tokopedia.com/find/${slug}${filter && `?${filter}`}`;
   // Only desktop browsers get the list inside the page.
   return readShop(["shop-find", url], url, DESKTOP_USER_AGENT, config, (html) => {
     const value = html == null ? [] : parseTokopediaListing(html);

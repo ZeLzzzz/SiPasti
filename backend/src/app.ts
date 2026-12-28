@@ -149,7 +149,7 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     if (request.session_id && !store) throw new DatabaseUnavailableError();
     const sessionId = request.session_id ?? generateSessionId();
     const load = async () => {
-      if (!request.session_id) return { messages: [], products: {}, about_user: [] };
+      if (!request.session_id) return { messages: [], products: {} };
       const state = await store!.get(sessionId);
       if (!state) throw new ChatError(404, "SESSION_NOT_FOUND", "Session not found or expired. Please start a new chat.");
       return state;

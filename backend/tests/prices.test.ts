@@ -44,6 +44,8 @@ describe("findPriceMistake", () => {
     );
     expect(findPriceMistake("Kalau mau lebih hemat, ada Moondrop Rp565.000.", PRODUCTS, "Kiwi itu Rp579.000.")).toBeNull();
     expect(findPriceMistake("Kalau mau lebih hemat, ada voucher Rp600.000.", PRODUCTS, before)).toBeNull();
+    // Equal to a price that was only in a search list, but it is what is left of the budget.
+    expect(findPriceMistake("Kalau mau lebih hemat, ada Moondrop Rp565.000.", PRODUCTS, "Kiwi Rp579.000, sisa Rp129.900.")).toBeNull();
   });
 
   it.each([
