@@ -52,6 +52,11 @@ def wait(text, seconds=40, exact=False):
     seen = []
     while time.time() < end:
         seen = nodes()
+        # Emulator yang baru menyala kadang menampilkan ini di atas aplikasi.
+        if any("Launcher isn't responding" in n[0] for n in seen):
+            x, y = next(center for label, _, center in seen if label == "Wait")
+            shell(f"input tap {x} {y}")
+            continue
         for label, _, center in seen:
             if label == text if exact else text in label:
                 return center
@@ -278,8 +283,6 @@ if __name__ == "__main__":
     server = fake_server.start()
     for name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {name} 0")
-    # Emulator yang baru menyala kadang menampilkan "Pixel Launcher isn't responding" di atas aplikasi.
-    shell("settings put global hide_error_dialogs 1")
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
     shell("logcat -b crash -c", check=False)
     try:
