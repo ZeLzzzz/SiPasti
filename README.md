@@ -6,6 +6,8 @@ Aplikasinya **sudah jalan, tapi tampilannya masih polos**. Tugas kita sekarang m
 
 > Tanda *(belum dicoba)* berarti langkahnya diambil dari dokumentasi Android dan belum dicoba di laptop atau HP kita. Kalau ternyata beda, betulkan README ini.
 
+README ini untuk aplikasi Android di `app/`. Server-nya ada di `backend/`, dengan panduan sendiri di [`backend/README.md`](backend/README.md).
+
 ## 1. Pasang dulu
 
 1. **Android Studio** versi terbaru dari [developer.android.com/studio](https://developer.android.com/studio). Butuh RAM minimal 8 GB. JDK dan Gradle tidak perlu dipasang sendiri.
@@ -13,7 +15,6 @@ Aplikasinya **sudah jalan, tapi tampilannya masih polos**. Tugas kita sekarang m
    ```
    git clone https://github.com/ZeLzzzz/SiPasti.git
    ```
-   Selama branch ini belum masuk `main`: `git switch feat/android-mvvm` di dalam foldernya.
 
 ## 2. Buka project *(belum dicoba)*
 
