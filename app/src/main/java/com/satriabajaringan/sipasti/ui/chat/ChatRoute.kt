@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -25,6 +26,7 @@ fun ChatRoute(
     // rememberSaveable: ketikan tetap ada saat layar diputar.
     var input by rememberSaveable { mutableStateOf("") }
     val context = LocalContext.current
+    val focusManager = LocalFocusManager.current
 
     ChatScreen(
         state = state,
@@ -32,7 +34,12 @@ fun ChatRoute(
         closeText = closeText,
         actions = ChatActions(
             onInputChange = { input = it },
-            onSend = { if (viewModel.send(input)) input = "" },
+            onSend = {
+                if (viewModel.send(input)) {
+                    input = ""
+                    focusManager.clearFocus() // keyboard tertutup, supaya jawabannya terlihat
+                }
+            },
             onSuggestionClick = { viewModel.send(it) },
             onRetry = viewModel::retry,
             onNewChat = viewModel::newChat,
