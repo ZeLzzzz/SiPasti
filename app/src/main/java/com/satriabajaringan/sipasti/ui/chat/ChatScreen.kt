@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,15 +45,17 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.ui.components.MessageBox
-import com.satriabajaringan.sipasti.ui.components.TopBar
 import com.satriabajaringan.sipasti.ui.preview.SampleData
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
+import com.satriabajaringan.sipasti.ui.theme.sipastiColors
 import com.satriabajaringan.sipasti.util.messageFor
 import kotlinx.coroutines.launch
 
@@ -80,22 +83,26 @@ fun ChatScreen(
             val basketHeight = ((maxHeight - 300.dp) / 2).coerceIn(88.dp, 240.dp)
 
             Column(Modifier.fillMaxSize()) {
-                if (!isVeryShort) {
-                    TopBar(
-                        title = "SiPasti",
-                        subtitle = state.productName ?: "Cek cocok sebelum beli",
-                        leftButton = closeText,
-                        onLeftClick = actions.onClose,
-                        rightButton = if (state.messages.isEmpty()) null else "Chat baru",
-                        onRightClick = actions.onNewChat,
+                Box(Modifier.weight(1f)) {
+                    MessageList(
+                        state = state,
+                        actions = actions,
+                        showSuggestions = !isVeryShort,
+                        topInset = if (isVeryShort) 16.dp else 76.dp,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                    if (!isVeryShort) {
+                        FloatingChatHeader(
+                            title = state.productName ?: "SiPasti",
+                            subtitle = if (state.productName != null) "SiPasti" else "Cek cocok sebelum beli",
+                            closeDescription = closeText,
+                            showNewChat = state.messages.isNotEmpty(),
+                            onClose = actions.onClose,
+                            onNewChat = actions.onNewChat,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
                 }
-                MessageList(
-                    state = state,
-                    actions = actions,
-                    showSuggestions = !isVeryShort,
-                    modifier = Modifier.weight(1f),
-                )
                 if (state.notice != null) {
                     MessageBox(
                         message = state.notice,
@@ -118,12 +125,110 @@ fun ChatScreen(
     }
 }
 
+/** Header mengambang semi-transparan dengan tombol bulat kembali & chat baru. */
+@Composable
+private fun FloatingChatHeader(
+    title: String,
+    subtitle: String,
+    closeDescription: String,
+    showNewChat: Boolean,
+    onClose: () -> Unit,
+    onNewChat: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = MaterialTheme.colorScheme.background
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to bg.copy(alpha = 0.94f),
+                    0.65f to bg.copy(alpha = 0.72f),
+                    1f to Color.Transparent,
+                ),
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeaderCircleButton(
+                iconRes = R.drawable.ic_back,
+                contentDescription = closeDescription,
+                onClick = onClose,
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.sipastiColors.onSurfaceMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (showNewChat) {
+                HeaderCircleButton(
+                    iconRes = R.drawable.ic_plus,
+                    contentDescription = "Chat baru",
+                    onClick = onNewChat,
+                )
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeaderCircleButton(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.size(42.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.82f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
 /** Isi obrolan, dari yang paling lama, plus chip saran di akhir dan tombol cepat ke bawah. */
 @Composable
 private fun MessageList(
     state: ChatUiState,
     actions: ChatActions,
     showSuggestions: Boolean,
+    topInset: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -135,7 +240,7 @@ private fun MessageList(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(vertical = 16.dp),
+            contentPadding = PaddingValues(top = topInset, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(state.messages) { message ->
@@ -189,13 +294,6 @@ private fun MessageList(
         }
 
         val bg = MaterialTheme.colorScheme.background
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(20.dp)
-                .background(Brush.verticalGradient(listOf(bg, Color.Transparent))),
-        )
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
