@@ -26,7 +26,7 @@ backend/
 │   │   ├── shopPage.ts              # Shopee and Tokopedia products, Tokopedia reviews and search lists
 │   │   ├── links.ts                 # Finding and cleaning links
 │   │   └── tavily.ts                # Web search, page fallback, cache and quota
-│   ├── db/                          # Chats, search cache, migrations
+│   ├── db/                          # Chats, feedback, search cache, migrations
 │   ├── middleware/security.ts       # X-API-Key and per-IP rate limit
 │   ├── app.ts                       # Routes, SSE, Swagger UI (/docs)
 │   ├── config.ts · schemas.ts · openapi.ts · index.ts
@@ -51,6 +51,7 @@ The server starts as copied, without a database or keys. `/health`, `/docs` and 
 curl -s http://localhost:8000/health
 npm run typecheck   # tsc --noEmit
 npm test            # vitest; database tests are skipped without DATABASE_URL
+npm run feedback    # what users sent with the thumbs and the feedback form (needs DATABASE_URL)
 npm run build       # tsc -> dist/
 npm start           # runs dist/index.js
 ```
@@ -101,6 +102,7 @@ Never commit `.env`; it is in `.gitignore`.
   - `GET /openapi.json`: OpenAPI 3.0.3 JSON specification.
 - **Security & Rate Limiting (`/api/v1/*`):**
   - `SIPASTI_API_KEY`: when non-empty, all `/api/v1/*` endpoints require header `X-API-Key: <key>` (verified via `crypto.timingSafeEqual`). `GET /health` and `OPTIONS` preflight remain open.
+  - `POST /api/v1/feedback` has its own limit, 60 per window and IP, so a thumb does not use up a question.
   - `RATE_LIMIT_WINDOW_MS` (default `60000`) and `RATE_LIMIT_MAX_REQUESTS` (default `15`): per-IP fixed-window rate limiter reading `CF-Connecting-IP` → first `X-Forwarded-For` → `"unknown"`, setting `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` on HTTP `429`.
 - `GET /health` reports the database, model, search configuration and this month's search usage, never keys, `DATABASE_URL` or queries.
 - `SIPASTI_ALLOW_MOCK_FALLBACK` only concerns `/api/v1/identify-device`: `false` returns an error instead of sample data when the vision model fails. The chat never uses sample data; without a model it answers 503 `LLM_UNAVAILABLE`.
@@ -170,3 +172,29 @@ curl -s -X POST http://localhost:8000/api/v1/identify-device \
   -H "X-API-Key: $SIPASTI_API_KEY" \
   -F "file=@/path/to/macbook.jpg"
 ```
+
+### 5. Send feedback (`POST /api/v1/feedback`)
+
+```bash
+curl -s -i -X POST http://localhost:8000/api/v1/feedback \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $SIPASTI_API_KEY" \
+  -d '{ "id": "7f9c2f0e-3a51-4c0b-9b53-0d5a7c1e2f34", "kind": "answer", "rating": "down",
+        "comment": "harganya beda sama di toko", "question": "mending mana?", "answer": "Ambil yang ThinkCentre." }'
+```
+
+`204` without a body. The same `id` again replaces everything that was sent before, so a field that is left out the second time is gone; `rating: "none"` takes a thumb back. `kind: "general"` needs a `comment` and has no `rating`. Invalid input is `400` here, not `422`. Comments and answers are never written to the log.
+
+## Reading the feedback
+
+```bash
+npm run feedback    # number of thumbs, answers with a thumb down and general feedback, newest first
+```
+
+Or in any PostgreSQL client:
+
+```sql
+SELECT updated_at, comment, question, answer FROM feedback WHERE rating = 'down' ORDER BY updated_at DESC;
+```
+
+Feedback is kept until someone deletes it, also after its chat has expired.

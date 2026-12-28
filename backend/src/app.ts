@@ -16,6 +16,7 @@ import { apiKeyAuth, rateLimiter } from "./middleware/security.js";
 import { buildOpenApiSpec, renderSwaggerUiHtml } from "./openapi.js";
 import {
   ChatRequestSchema,
+  FeedbackRequestSchema,
   HealthResponseSchema,
   PreviewRequestSchema,
   type ChatRequest,
@@ -25,7 +26,11 @@ import { previewProduct } from "./services/pages.js";
 import { creditsUsed, isSearchPaused, monthlySearchUsage } from "./services/tavily.js";
 
 /** Reads and checks a JSON body; a Response means it was refused. */
-async function parseBody<T extends z.ZodTypeAny>(c: Context, schema: T): Promise<z.output<T> | Response> {
+async function parseBody<T extends z.ZodTypeAny>(
+  c: Context,
+  schema: T,
+  invalidStatus: 400 | 422 = 422,
+): Promise<z.output<T> | Response> {
   const body: unknown = await c.req.json().catch(() => undefined);
   if (body === undefined) return c.json({ detail: "Invalid JSON request body." }, 400);
   const parsed = schema.safeParse(body);
@@ -35,7 +40,7 @@ async function parseBody<T extends z.ZodTypeAny>(c: Context, schema: T): Promise
       detail: "Validation error",
       errors: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
     },
-    422,
+    invalidStatus,
   );
 }
 
@@ -57,6 +62,10 @@ function toChatError(error: unknown): ChatError {
   console.error(`[SiPasti] Chat failed: ${error instanceof Error ? error.stack : String(error)}`);
   return new ChatError(502, "CHAT_FAILED", "Jawabannya gagal dibuat. Coba kirim lagi, ya.");
 }
+
+const FEEDBACK_PATH = "/api/v1/feedback";
+/** Per window and IP, apart from the limit on questions: a whole team often shares one IP. */
+const FEEDBACK_MAX_REQUESTS = 60;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -100,7 +109,9 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     }),
   );
 
-  app.use("/api/v1/*", rateLimiter(resolveConfig));
+  const limitQuestions = rateLimiter(resolveConfig);
+  const limitFeedback = rateLimiter(resolveConfig, FEEDBACK_MAX_REQUESTS);
+  app.use("/api/v1/*", (c, next) => (c.req.path === FEEDBACK_PATH ? limitFeedback : limitQuestions)(c, next));
   app.use("/api/v1/*", apiKeyAuth(resolveConfig));
 
   app.get("/", (c) => c.redirect("/docs", 302));
@@ -214,6 +225,25 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
         await send("error", { error: message, code });
       }
     });
+  });
+
+  app.post(FEEDBACK_PATH, async (c) => {
+    const feedback = await parseBody(c, FeedbackRequestSchema, 400);
+    if (feedback instanceof Response) return feedback;
+    try {
+      const store = resolveSessionStore();
+      if (!store) throw new DatabaseUnavailableError();
+      await store.saveFeedback(feedback);
+      return c.body(null, 204);
+    } catch (error) {
+      if (!(error instanceof DatabaseUnavailableError)) throw error;
+      // Without the reason: a database message could quote what the user wrote.
+      console.warn("[SiPasti] Feedback not stored: database unavailable");
+      return c.json(
+        { error: "Feedback storage is temporarily unavailable. Please try again shortly.", code: "DATABASE_UNAVAILABLE" },
+        503,
+      );
+    }
   });
 
   app.post("/api/v1/identify-device", async (c) => {

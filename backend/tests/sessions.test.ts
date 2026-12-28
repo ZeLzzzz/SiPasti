@@ -111,6 +111,7 @@ describe("without a database", () => {
       ping: async () => false,
       get: down,
       save: down,
+      saveFeedback: down,
       withSessionLock: (_id, fn) => fn(),
       deleteExpired: async () => 0,
       close: async () => {},

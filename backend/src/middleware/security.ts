@@ -54,7 +54,8 @@ interface RateLimitBucket {
   resetAt: number;
 }
 
-export function rateLimiter(resolveConfig: () => AppConfig): MiddlewareHandler {
+/** Every limiter counts on its own. `limit` replaces the configured number of requests. */
+export function rateLimiter(resolveConfig: () => AppConfig, limit?: number): MiddlewareHandler {
   const buckets = new Map<string, RateLimitBucket>();
   let lastCleanupAt = Date.now();
 
@@ -75,7 +76,7 @@ export function rateLimiter(resolveConfig: () => AppConfig): MiddlewareHandler {
 
     const config = resolveConfig();
     const windowMs = config.rateLimitWindowMs;
-    const maxRequests = config.rateLimitMaxRequests;
+    const maxRequests = limit ?? config.rateLimitMaxRequests;
     const now = Date.now();
 
     cleanupExpired(now, windowMs);

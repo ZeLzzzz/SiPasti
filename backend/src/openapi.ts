@@ -58,7 +58,7 @@ export function buildOpenApiSpec() {
       title: "SiPasti API",
       version: "2.0.0",
       description:
-        "Backend SiPasti: asisten yang membantu memutuskan sebelum checkout. Satu endpoint chat untuk pesan pertama maupun lanjutan. Semua endpoint `/api/v1/*` butuh header `X-API-Key` dan dibatasi per IP (bawaan 15 permintaan/menit). Simpan `session_id` dari respons pertama dan kirim lagi di pesan berikutnya (berlaku 7 hari sejak terakhir dipakai).",
+        "Backend SiPasti: asisten yang membantu memutuskan sebelum checkout. Satu endpoint chat untuk pesan pertama maupun lanjutan. Semua endpoint `/api/v1/*` butuh header `X-API-Key` dan dibatasi per IP (bawaan 15 permintaan/menit; `/api/v1/feedback` punya jatah sendiri, 60/menit). Simpan `session_id` dari respons pertama dan kirim lagi di pesan berikutnya (berlaku 7 hari sejak terakhir dipakai).",
     },
     servers: [
       {
@@ -69,6 +69,7 @@ export function buildOpenApiSpec() {
     tags: [
       { name: "System", description: "Status layanan, database, & konfigurasi runtime" },
       { name: "Chat", description: "Tanya jawab soal barang (JSON & SSE) dan kartu produk" },
+      { name: "Feedback", description: "Jempol dan masukan dari aplikasi" },
       { name: "Devices", description: "Identifikasi perangkat & spesifikasi dari foto (Vision)" },
     ],
     components: {
@@ -173,6 +174,24 @@ export function buildOpenApiSpec() {
               enum: ["read", "unreadable", "gone", "no_link"],
               description: "`gone`: toko menjawab produknya sudah tidak ada. `unreadable`: halamannya menolak dibaca.",
             },
+          },
+        },
+        FeedbackRequest: {
+          type: "object",
+          required: ["id", "kind"],
+          properties: {
+            id: { type: "string", format: "uuid", description: "Dibuat aplikasi. `id` yang sama menggantikan seluruh isi kiriman sebelumnya." },
+            kind: { type: "string", enum: ["answer", "general"] },
+            rating: {
+              type: "string",
+              enum: ["up", "down", "none"],
+              nullable: true,
+              description: "Wajib untuk `answer`, tidak diisi untuk `general`. `none` membatalkan jempol.",
+            },
+            comment: { type: "string", nullable: true, maxLength: 2000, description: "Wajib untuk `general`." },
+            session_id: { type: "string", nullable: true, maxLength: 200, description: "Boleh dari chat yang sudah kedaluwarsa." },
+            question: { type: "string", nullable: true, maxLength: 4000 },
+            answer: { type: "string", nullable: true, maxLength: 20000 },
           },
         },
         IdentifyDeviceResponse: {
@@ -380,6 +399,50 @@ export function buildOpenApiSpec() {
                 },
               ]),
             ),
+          },
+        },
+      },
+      "/api/v1/feedback": {
+        post: {
+          tags: ["Feedback"],
+          summary: "Simpan jempol untuk satu jawaban, atau masukan umum",
+          description: "Jatahnya terpisah dari chat: 60 permintaan per menit per IP.",
+          security: [{ ApiKeyAuth: [] }],
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/FeedbackRequest" },
+                examples: {
+                  jempol: {
+                    summary: "Jempol ke bawah",
+                    value: {
+                      id: "7f9c2f0e-3a51-4c0b-9b53-0d5a7c1e2f34",
+                      kind: "answer",
+                      rating: "down",
+                      comment: "harganya beda sama di toko",
+                      session_id: "ses_abc123",
+                      question: "mending mana?",
+                      answer: "Ambil yang ThinkCentre.",
+                    },
+                  },
+                  umum: {
+                    summary: "Masukan umum",
+                    value: { id: "0b8f6a52-6d0e-4a37-8a43-5b1f0f6f9c11", kind: "general", comment: "tolong tambah mode terang" },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            "204": { description: "Tersimpan, tanpa isi" },
+            "400": {
+              description: "Isi permintaan tidak valid",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/ValidationErrorResponse" } } },
+            },
+            "401": errorResponse("Header X-API-Key tidak ada atau tidak valid"),
+            "429": errorResponse("Terlalu banyak permintaan; lihat header `Retry-After`"),
+            "503": errorResponse("Database mati (`DATABASE_UNAVAILABLE`); masukannya tidak tersimpan"),
           },
         },
       },

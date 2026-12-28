@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { ModelMessage } from "ai";
 import pg from "pg";
-import type { ProductCard } from "../schemas.js";
+import type { FeedbackRequest, ProductCard } from "../schemas.js";
 import { runMigrations } from "./migrate.js";
 
 export const SESSION_TTL_DAYS = 7;
@@ -35,6 +35,8 @@ export interface SessionStore {
   /** Stores a new chat, or adds one turn to an existing one. */
   save(sessionId: string, turn: ChatState): Promise<void>;
   withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T>;
+  /** Adds feedback, or replaces what was stored under the same id. Throws DatabaseUnavailableError. */
+  saveFeedback(feedback: FeedbackRequest): Promise<void>;
   deleteExpired(): Promise<number>;
   close(): Promise<void>;
 }
@@ -139,6 +141,18 @@ export class PostgresSessionStore implements SessionStore {
          products = EXCLUDED.products,
          expires_at = EXCLUDED.expires_at`,
       [sessionId, toJson(turn.messages), toJson(turn.products), SESSION_TTL_DAYS],
+    );
+  }
+
+  async saveFeedback({ id, kind, rating, comment, session_id, question, answer }: FeedbackRequest): Promise<void> {
+    await this.query(
+      `INSERT INTO feedback (id, kind, rating, comment, session_id, question, answer)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO UPDATE SET
+         kind = EXCLUDED.kind, rating = EXCLUDED.rating, comment = EXCLUDED.comment,
+         session_id = EXCLUDED.session_id, question = EXCLUDED.question, answer = EXCLUDED.answer,
+         updated_at = NOW()`,
+      [id, kind, rating, comment, session_id, question, answer],
     );
   }
 

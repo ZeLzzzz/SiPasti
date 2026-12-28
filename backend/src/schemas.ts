@@ -67,6 +67,34 @@ export const ChatResponseSchema = z.object({
   suggestions: z.array(z.string()),
 });
 
+/** Optional text; empty counts as absent. PostgreSQL text cannot hold NUL. */
+const optionalText = (max: number) =>
+  z
+    .string()
+    .transform((text) => text.replaceAll("\0", "").trim())
+    .pipe(z.string().max(max))
+    .nullish()
+    .transform((text) => text || null);
+
+export const FeedbackRequestSchema = z
+  .object({
+    /** Made by the app; the same id again replaces the earlier feedback. */
+    id: z.string().uuid(),
+    kind: z.enum(["answer", "general"]),
+    /** `none` takes a thumb back. */
+    rating: z.enum(["up", "down", "none"]).nullish().transform((rating) => rating ?? null),
+    comment: optionalText(2_000),
+    session_id: optionalText(200),
+    question: optionalText(4_000),
+    answer: optionalText(20_000),
+  })
+  .superRefine(({ kind, rating, comment }, ctx) => {
+    const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+    if (kind === "answer" && !rating) issue("rating", "'rating' is required when 'kind' is 'answer'.");
+    if (kind === "general" && rating) issue("rating", "'rating' must be left out when 'kind' is 'general'.");
+    if (kind === "general" && !comment) issue("comment", "'comment' is required when 'kind' is 'general'.");
+  });
+
 export const IdentifyDeviceResponseSchema = z.object({
   device_name: z.string(),
   category: z.string(),
@@ -101,6 +129,7 @@ export const HealthResponseSchema = z.object({
 export type ProductCard = z.infer<typeof ProductCardSchema>;
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 export type ChatResponse = z.infer<typeof ChatResponseSchema>;
+export type FeedbackRequest = z.infer<typeof FeedbackRequestSchema>;
 export type PreviewRequest = z.infer<typeof PreviewRequestSchema>;
 export type PreviewResponse = z.infer<typeof PreviewResponseSchema>;
 export type IdentifyDeviceResponse = z.infer<typeof IdentifyDeviceResponseSchema>;
