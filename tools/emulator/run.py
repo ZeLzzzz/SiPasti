@@ -489,6 +489,10 @@ if __name__ == "__main__":
     shell("settings put secure show_ime_with_hard_keyboard 1")
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
     shell("logcat -b crash -c", check=False)
+    # Emulator yang baru menyala masih sibuk sendiri, dan ketukan pertama bisa hilang.
+    end = time.time() + 180
+    while float(shell("cat /proc/loadavg").split()[0]) > 4 and time.time() < end:
+        time.sleep(5)
     try:
         flow()
         error_flow(server)

@@ -49,6 +49,8 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
+          cores: 4
+          ram-size: 4096M
           script: python3 tools/emulator/run.py
       - uses: actions/upload-artifact@v7
         if: always()
