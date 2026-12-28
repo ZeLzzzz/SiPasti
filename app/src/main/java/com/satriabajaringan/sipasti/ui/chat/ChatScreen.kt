@@ -469,10 +469,10 @@ private fun MessageList(
             enter = fadeIn() + scaleIn(initialScale = 0.85f),
             exit = fadeOut() + scaleOut(targetScale = 0.85f),
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 12.dp),
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp),
         ) {
-            Surface(
+            Box(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(CircleShape)
@@ -480,18 +480,23 @@ private fun MessageList(
                         val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
                         scope.launch { listState.animateScrollToItem(lastIndex) }
                     },
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                shadowElevation = 6.dp,
+                contentAlignment = Alignment.Center,
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_chevron_down),
-                        contentDescription = "Ke pesan terbaru",
-                        modifier = Modifier.size(20.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
+                Surface(
+                    modifier = Modifier.size(38.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 6.dp,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_down),
+                            contentDescription = "Ke pesan terbaru",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
             }
         }
