@@ -1,0 +1,64 @@
+# F-005 — Desain layar
+
+Aplikasinya sudah jalan dengan tampilan polos. Tujuan di sini cuma satu: membuatnya terlihat seperti desain di [`DESIGN.md`](../../design/DESIGN.md).
+
+## Cara kerja
+1. Ambil ticket-mu di [`BACKLOG.md`](../../BACKLOG.md), lalu buat branch-nya.
+2. Ubah hanya file yang tertulis di ticket itu.
+3. Lihat hasilnya di Preview.
+4. Buka PR dengan screenshot sebelum dan sesudah. Hazel yang me-merge.
+
+Contoh lengkap dengan perintahnya ada di `README.md` bagian 6.
+
+## Berlaku untuk semua ticket
+- Warna dan font diambil dari `MaterialTheme`, bukan kode warna yang ditulis di layar.
+- Semua Preview di file yang diubah tampil tanpa teks terpotong. Untuk mengecek font HP yang besar, tambahkan `@Preview(fontScale = 2f)`.
+- Jangan mengganti nama atau parameter fungsi yang dipakai file lain, misalnya `TopBar` dan `MessageBox`.
+- Butuh file lain, library baru, atau data yang belum ada? Tanya Hazel dulu.
+
+## T-002 — Warna, font, dan logo
+Selesai kalau:
+- [ ] Latar aplikasi `#071021`, warna utama `#38BDF8`, dan warna lain sama dengan tabel token di `DESIGN.md`.
+- [ ] Tetap gelap walaupun HP-nya bertema terang.
+- [ ] Semua teks memakai Figtree, dan file lisensinya ada di repo.
+- [ ] Logo tas bercentang tampil utuh di daftar aplikasi.
+- [ ] Ikon untuk semua layar sudah ada di `res/drawable`, supaya ticket lain tinggal memakainya.
+
+Font di prototipe berformat WOFF2, yang tidak bisa dipakai Android. Ambil TTF-nya dari Google Fonts.
+
+Sesudah ticket ini di-merge, Hazel membuat ikon status bar selalu terang di `MainActivity.kt` dan `ShareActivity.kt`. Tanpa itu ikonnya bisa gelap di atas latar gelap.
+
+## T-011 — Layar penjelasan Share
+Selesai kalau:
+- [ ] Logo, judul, tiga langkah Share, dan tombol "Mulai" tampil sesuai `DESIGN.md`. Logonya datang dari T-002.
+- [ ] Waktu HP diputar, isinya bisa digulung sampai tombol "Mulai" terlihat.
+
+## T-012 — Pengaturan
+Selesai kalau:
+- [ ] "Cara pakai Share", "Tentang", dan versi tampil sesuai `DESIGN.md`.
+- [ ] Pesan "Kunci API belum diisi" tetap terlihat di Preview yang tanpa kunci.
+
+## T-013 — Beranda dan baris atas
+Selesai kalau:
+- [ ] Tiap baris riwayat menampilkan nama barang atau pertanyaan, dan waktunya.
+- [ ] Teks untuk riwayat kosong sesuai `DESIGN.md`.
+- [ ] Tombol yang diganti ikon tetap punya `contentDescription`, supaya dibacakan TalkBack.
+
+## T-014 — Pertanyaan dan jawaban
+Selesai kalau:
+- [ ] Pertanyaan di kanan dan jawaban di kiri, dalam gelembung sesuai `DESIGN.md`. Tebal, daftar, dan link tetap terbaca.
+- [ ] Langkah yang selesai dan yang masih berjalan dibedakan dengan tanda, bukan warna saja.
+- [ ] Kalimat "Bisa salah. Cek lagi di halaman toko sebelum checkout." masih ada.
+
+## T-015 — Kartu barang
+Selesai kalau:
+- [ ] Foto, nama, harga, varian, dan toko tampil sesuai `DESIGN.md`, di atas kolom ketik dan di jawaban.
+- [ ] Kalau harga tidak ada, barisnya hilang. Kalau foto tidak ada, gantinya ikon. "Rp0" tidak pernah tampil.
+- [ ] Kartu yang dimuat, gagal, atau barangnya hilang punya tulisan yang jelas dan tombol "Hapus".
+
+## T-016 — Panel Share, susunan chat, dan kolom ketik
+Selesai kalau:
+- [ ] Kolom ketik, tombol kirim, dan saran sesuai `DESIGN.md`.
+- [ ] Tinggi, sudut, dan pegangan panel sesuai `DESIGN.md`, dan toko di belakangnya tetap terlihat.
+- [ ] Waktu keyboard terbuka dengan dua kartu, kolom ketik dan tombol kirim tetap terlihat. Ini dicek di HP.
+- [ ] Waktu gagal, alasannya dan tombol "Coba lagi" tampil di dalam obrolan.

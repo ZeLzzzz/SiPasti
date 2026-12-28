@@ -4,9 +4,14 @@ Aplikasi Android untuk mengecek barang sebelum checkout. Share barang dari Tokop
 
 Aplikasinya **sudah jalan, tapi tampilannya masih polos**. Tugas kita sekarang mendesain. Logikanya tidak perlu disentuh.
 
-> Tanda *(belum dicoba)* berarti langkahnya diambil dari dokumentasi Android dan belum dicoba di laptop atau HP kita. Kalau ternyata beda, betulkan README ini.
+**Untuk tim, mulai dari sini:**
+1. Pasang dan buka project-nya (bagian 1 sampai 3 di bawah).
+2. Lihat ticket dan jadwalmu di [`docs/BACKLOG.md`](docs/BACKLOG.md).
+3. Kerjakan seperti contoh di [bagian 6](#6-mengerjakan-satu-ticket). Bentuk akhirnya ada di [`docs/design/DESIGN.md`](docs/design/DESIGN.md).
 
-README ini untuk aplikasi Android di `app/`. Server-nya ada di `backend/`, dengan panduan sendiri di [`backend/README.md`](backend/README.md).
+> **Yang sudah dicoba:** build, tes, dan pasang ke HP lewat terminal, di laptop Arch Linux dengan JDK 17 dan HP Infinix (Android 13). **Belum ada yang membuka project ini di Android Studio.** Langkah yang ditandai *(belum dicoba)* diambil dari dokumentasi Android. Kalau ternyata beda, bilang ke Hazel supaya README ini dibetulkan.
+
+README ini untuk aplikasi Android di `app/`. Kode server-nya menyusul lewat [PR #1](https://github.com/ZeLzzzz/SiPasti/pull/1).
 
 ## 1. Pasang dulu
 
@@ -40,8 +45,10 @@ Fungsi yang diberi `@Preview` ada di bagian bawah setiap file tampilan, satu unt
    SIPASTI_API_KEY=isi_kunci_di_sini
    ```
    File ini tidak ikut ke GitHub. **Jangan pernah** menaruh kuncinya di kode, issue, PR, atau screenshot. Tanpa kunci pun aplikasinya bisa dibuka, cuma tidak bisa bertanya.
-2. *(belum dicoba)* Di HP: **Settings > About phone**, ketuk **Build number** tujuh kali. Lalu buka **Developer options** dan nyalakan **USB debugging**. Letaknya beda-beda tiap merek.
-3. *(belum dicoba)* Sambungkan HP dengan kabel, setujui pertanyaan di layar HP, pilih HP-nya di atas, lalu klik **Run** (segitiga hijau).
+2. Di HP: **Settings > About phone**, ketuk **Build number** tujuh kali. Lalu buka **Developer options** dan nyalakan **USB debugging**. Nama dan letak menunya beda-beda tiap merek.
+3. Sambungkan HP dengan kabel, dan setujui pertanyaan di layar HP. Lalu pilih salah satu:
+   - Di Android Studio: pilih HP-nya di atas, klik **Run** (segitiga hijau) *(belum dicoba)*.
+   - Di terminal: `./gradlew installDebug` (Windows: `gradlew installDebug`), lalu buka SiPasti di HP.
 4. Coba: buka Tokopedia > pilih barang > Share > SiPasti.
 
 Tiap pertanyaan dan tiap kartu barang dihitung server: **15 per menit untuk satu Wi-Fi**. Waktu mendesain, pakai Preview saja.
@@ -103,14 +110,16 @@ Kalau panelnya bermasalah di HP merek tertentu, ubah **satu baris** di `ShareAct
 private const val SHOW_AS_PANEL = false
 ```
 
-## 6. Contoh dari awal sampai PR
+## 6. Mengerjakan satu ticket
 
-Misalnya: harga di kartu barang mau diberi warna utama.
+**Singkatnya:** ambil ticket-mu → buat branch → ubah hanya file yang tertulis di ticket → lihat Preview → buka PR dengan screenshot → Hazel yang me-merge.
 
-1. Ambil kode terbaru dan buat branch:
+Contohnya T-015, kartu barang. Misalnya harganya mau diberi warna utama.
+
+1. Lihat ticket-nya di [`docs/BACKLOG.md`](docs/BACKLOG.md): nama branch dan file-nya ada di sana. Lalu ambil kode terbaru dan buat branch itu:
    ```
    git fetch origin
-   git switch --no-track -c style/warna-harga origin/main
+   git switch --no-track -c style/t-015-product-cards origin/main
    ```
 2. Buka `ui/components/ProductCardView.kt`, cari:
    ```kotlin
@@ -128,12 +137,12 @@ Misalnya: harga di kartu barang mau diberi warna utama.
    ```
    git add app/src/main/java/com/satriabajaringan/sipasti/ui/components/ProductCardView.kt
    git commit -m "style(card): color the price"
-   git push -u origin style/warna-harga
+   git push -u origin style/t-015-product-cards
    ```
-5. Buka link yang muncul di terminal untuk membuat PR ke `main`. Tempel screenshot sebelum dan sesudah.
-6. Tunggu centang hijau **Android** di PR. Itu berarti aplikasinya bisa dibangun dan semua tes lulus. Hazel yang merge.
+5. Buka link yang muncul di terminal untuk membuat PR ke `main`. Judulnya `T-015: kartu barang`, lalu isi kolomnya dan tempel screenshot sebelum dan sesudah.
+6. Tunggu centang hijau **Android** di PR. Itu berarti aplikasinya bisa dibangun dan semua tes lulus. Hazel yang me-merge, dan Hazel juga yang mengubah status ticket-nya.
 
-Tulis sendiri nama file di `git add`, supaya file lain tidak ikut terkirim.
+Tulis sendiri nama file di `git add`, supaya file lain tidak ikut terkirim. Bingung, atau butuh mengubah file di luar ticket? Tanya Hazel dulu.
 
 ## 7. Kalau ada yang error
 
@@ -151,6 +160,6 @@ Tulis sendiri nama file di `git add`, supaya file lain tidak ikut terkirim.
 
 ## 8. Tes
 
-- **Otomatis** ([Actions](https://github.com/ZeLzzzz/SiPasti/actions)) kalau push atau PR-nya mengubah file Android (`app/`, `gradle/`, `*.gradle.kts`): build, tes unit, dan lint. Yang hanya mengubah README tidak memicunya. APK-nya bisa diunduh dari sana, tapi sengaja tanpa kunci API, jadi tidak bisa bertanya.
-- **Di laptop**: `./gradlew assembleDebug testDebugUnitTest lintDebug` (Windows: `gradlew ...`). Sudah dicoba di laptop Arch Linux Hazel dengan JDK 17; yang pertama makan waktu 4 menit 24 detik. Tes memakai server tiruan, bukan server asli.
+- **Otomatis** ([Actions](https://github.com/ZeLzzzz/SiPasti/actions)) kalau push atau PR-nya mengubah file Android (`app/`, `gradle/`, `*.gradle.kts`): build, tes unit, dan lint. Yang hanya mengubah README tidak memicunya. APK-nya bisa diunduh dari sana, tapi tanpa kunci API, jadi tidak bisa bertanya.
+- **Di laptop**: `./gradlew assembleDebug testDebugUnitTest lintDebug` (Windows: `gradlew ...`). Sudah dicoba di laptop Arch Linux dengan JDK 17; yang pertama makan waktu 4 menit 24 detik. Tes memakai server tiruan, bukan server asli.
 - **Seluruh alur di emulator** Android 10 dan 15: Actions > Emulator > Run workflow, sekitar 20 menit, hasilnya screenshot tiap layar dan tiap Preview. Juga jalan sendiri kalau file di `tools/emulator/` atau `.github/workflows/emulator.yml` berubah.
