@@ -10,9 +10,11 @@ Panduan ini untuk project Android di branch `main` (package `com.satriabajaringa
 > - `sources` tidak lagi memuat barang yang sudah punya kartu, jadi sering kosong.
 > - Bentuk API tidak berubah lagi setelah itu. `reset` sekarang lebih sering datang di pencarian barang, karena jawaban yang salah ditulis ulang. Jumlah kartu bisa kurang dari yang diminta user.
 
+> **Baru 29 Desember 2026:** `POST /api/v1/feedback` untuk tombol jempol dan masukan, lihat [bagian 11](#11-jempol-dan-masukan). Endpoint lain tidak berubah, jadi APK lama tetap jalan.
+
 Mau lihat dulu jawabannya seperti apa? Buka [hasil-demo.md](hasil-demo.md), atau coba [demonya](https://sipasti-api.zelzz.dev/demo/).
 
-**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alurnya](#2-alurnya) · [3. Isi jawaban](#3-isi-jawaban) · [4. Jawaban yang mengalir](#4-jawaban-yang-mengalir-stream) · [5. Kartu barang](#5-kartu-barang-dari-share) · [6. ViewModel dan layar](#6-viewmodel-dan-layar) · [7. Foto dan bubble](#7-foto-dan-bubble) · [8. Riwayat](#8-riwayat) · [9. Kalau gagal, dan batasnya](#9-kalau-gagal-dan-batasnya) · [10. Pindah dari versi lama](#10-pindah-dari-versi-lama)
+**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alurnya](#2-alurnya) · [3. Isi jawaban](#3-isi-jawaban) · [4. Jawaban yang mengalir](#4-jawaban-yang-mengalir-stream) · [5. Kartu barang](#5-kartu-barang-dari-share) · [6. ViewModel dan layar](#6-viewmodel-dan-layar) · [7. Foto dan bubble](#7-foto-dan-bubble) · [8. Riwayat](#8-riwayat) · [9. Kalau gagal, dan batasnya](#9-kalau-gagal-dan-batasnya) · [10. Pindah dari versi lama](#10-pindah-dari-versi-lama) · [11. Jempol dan masukan](#11-jempol-dan-masukan)
 
 ## 1. Jawaban pertama
 
@@ -190,6 +192,30 @@ data class PreviewRequest(
     @SerialName("raw_text") val rawText: String? = null,
 )
 
+/** Untuk /feedback. Buat dengan forAnswer() atau general(). */
+@Serializable
+data class FeedbackRequest(
+    /** UUID. id yang sama menggantikan seluruh isi kiriman sebelumnya. */
+    val id: String,
+    /** "answer" atau "general". */
+    val kind: String,
+    /** "up", "down", atau "none" (batal). Wajib untuk "answer", null untuk "general". */
+    val rating: String? = null,
+    /** Paling banyak 2.000 huruf. Wajib untuk "general". */
+    val comment: String? = null,
+    @SerialName("session_id") val sessionId: String? = null,
+    val question: String? = null,
+    val answer: String? = null,
+) {
+    companion object {
+        /** Dipotong ke batas server, supaya jempolnya tidak ditolak karena teksnya kepanjangan. */
+        fun forAnswer(id: String, rating: String, comment: String?, sessionId: String?, question: String, answer: String) =
+            FeedbackRequest(id, "answer", rating, comment?.take(2_000), sessionId, question.take(4_000), answer.take(20_000))
+
+        fun general(id: String, comment: String) = FeedbackRequest(id, "general", comment = comment.take(2_000))
+    }
+}
+
 /** Isi event `step`. Nomor yang sama datang dua kali: "running", lalu "done". */
 @Serializable
 data class Step(val id: Int, val status: String, val message: String)
@@ -254,11 +280,17 @@ class SiPastiClient(internal val baseUrl: String, internal val apiKey: String) {
     /** Nama, foto, dan harga untuk kartu barang. Biasanya sekitar satu detik. */
     suspend fun preview(request: PreviewRequest): ProductCard = send(post("/api/v1/preview", request))
 
-    private suspend inline fun <reified T> send(request: Request): T = withContext(Dispatchers.IO) {
+    /** Jempol atau masukan. Berhasil kalau tidak melempar SiPastiException; server tidak mengirim isi (204). */
+    suspend fun feedback(request: FeedbackRequest) = call(post("/api/v1/feedback", request)) { }
+
+    private suspend inline fun <reified T> send(request: Request): T =
+        call(request) { SiPastiJson.decodeFromString<T>(it) }
+
+    private suspend fun <T> call(request: Request, read: (String) -> T): T = withContext(Dispatchers.IO) {
         try {
             http.newCall(request).await().use { response ->
                 if (!response.isSuccessful) throw response.toException()
-                SiPastiJson.decodeFromString<T>(response.body!!.string())
+                read(response.body!!.string())
             }
         } catch (e: IOException) {
             throw e.toSiPasti()
@@ -1326,7 +1358,7 @@ class HistoryStore(private val file: File) {
 | Isi request salah | 400 atau 422 `{"detail": …}` | `ServerError`. Bug di aplikasi; baca `detail` di Logcat |
 | Terlalu sering | 429 dengan header `Retry-After` (detik) | `TooManyRequests` |
 | Jawaban gagal dibuat | 502, atau event `error`, `CHAT_FAILED` | `ServerError` |
-| Database mati | 503, `DATABASE_UNAVAILABLE` | `StorageDown`. Chat lama tidak bisa dilanjutkan; chat baru masih dijawab, dengan `session_id: null` |
+| Database mati | 503, `DATABASE_UNAVAILABLE` | `StorageDown`. Masukan tidak tersimpan. Chat lama tidak bisa dilanjutkan; chat baru masih dijawab, dengan `session_id: null` |
 | Model AI belum diatur di server | 503, `LLM_UNAVAILABLE` | `ServerError` |
 | Internet putus, atau stream berhenti tanpa `done` | tidak ada | `NoConnection` |
 | Lebih dari 120 detik tanpa kabar | tidak ada | `TooSlow` |
@@ -1344,6 +1376,7 @@ Contoh asli:
 | Batas | |
 |---|---|
 | Permintaan | **15 per menit per alamat IP**, termasuk `/preview` dan yang gagal. Satu Wi-Fi biasanya berbagi satu IP, jadi jatahnya dibagi satu tim |
+| `/feedback` | Jatah sendiri: 60 per menit per alamat IP. Tidak mengurangi jatah pertanyaan, dan tetap jalan saat jatah pertanyaan habis |
 | `message` | 4.000 huruf |
 | `links` | 3 per pesan; `text`-nya 1.000 huruf |
 | Waktu satu jawaban | 75 detik, lalu dijawab dengan yang sudah ada |
@@ -1375,3 +1408,34 @@ Yang juga sering bikin bingung:
 | `session_id` bisa berganti di tengah chat | Tetap sama |
 
 `/preview` masih ada, tapi `variants` dan `review_count` hilang. Obrolan dari versi lama tidak bisa dilanjutkan, jadi kosongkan Riwayat lama saat aplikasinya diperbarui.
+
+## 11. Jempol dan masukan
+
+`POST /api/v1/feedback`, dengan header `X-API-Key` seperti yang lain. Berhasil = **204 tanpa isi**, jadi jangan di-parse sebagai JSON.
+
+| Field | Isi | Wajib |
+|---|---|---|
+| `id` | UUID buatan aplikasi | Ya |
+| `kind` | `"answer"` untuk jempol di satu jawaban, `"general"` untuk masukan umum | Ya |
+| `rating` | `"up"`, `"down"`, atau `"none"` (jempolnya dibatalkan) | Untuk `answer`. Jangan dikirim untuk `general` |
+| `comment` | Sampai 2.000 huruf | Untuk `general` |
+| `session_id` | Sampai 200 huruf. Boleh dari chat yang sudah kedaluwarsa | Tidak |
+| `question` | Pertanyaan user, sampai 4.000 huruf | Tidak |
+| `answer` | Jawaban yang dinilai, sampai 20.000 huruf | Tidak |
+
+```json
+{"id":"7f9c2f0e-3a51-4c0b-9b53-0d5a7c1e2f34","kind":"answer","rating":"down","comment":"harganya beda sama di toko","session_id":"ses_...","question":"mending mana?","answer":"Ambil yang ThinkCentre."}
+```
+
+`FeedbackRequest` dan `client.feedback()` sudah ada di [bagian 1](#1-jawaban-pertama):
+
+```kotlin
+client.feedback(FeedbackRequest.forAnswer(id, "down", comment, sessionId, question, answer))
+client.feedback(FeedbackRequest.general(UUID.randomUUID().toString(), text))
+```
+
+- **Satu jawaban, satu `id`.** Buat `UUID.randomUUID().toString()` sekali per jawaban dan simpan bersama jawabannya. Ganti jempol, tambah komentar, atau batal: kirim lagi dengan `id` yang sama.
+- **Kiriman baru menggantikan semuanya.** Field yang tidak ikut dikirim jadi kosong. Kalau user sudah menulis komentar lalu mengganti jempolnya, kirim komentarnya lagi.
+- **Kirim berurutan.** Kalau user menekan cepat, tunggu kiriman sebelumnya selesai dulu. Yang terakhir sampai di server yang menang.
+- **Yang tidak sesuai dijawab 400**, bukan 422, dengan bentuk yang sama: `{"detail":"Validation error","errors":[{"path":"rating","message":"..."}]}`. Teks yang kepanjangan ditolak, bukan dipotong; `forAnswer()` dan `general()` sudah memotongnya.
+- Pertanyaan, jawaban, dan komentar disimpan di server sampai dihapus manual, juga setelah chat-nya kedaluwarsa. Tulis itu di dekat tombolnya.
