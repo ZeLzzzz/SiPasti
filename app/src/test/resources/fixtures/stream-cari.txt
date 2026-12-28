@@ -1,0 +1,177 @@
+event: step
+data: {"id":1,"status":"running","message":"Mencari rice cooker mini 1 liter di Tokopedia"}
+
+event: step
+data: {"id":2,"status":"running","message":"Mencari magic com 1 liter di Tokopedia"}
+
+event: step
+data: {"id":3,"status":"running","message":"Mencari rice cooker 0.8 liter di Tokopedia"}
+
+event: step
+data: {"id":4,"status":"running","message":"Mencari rice cooker portable di Tokopedia"}
+
+event: step
+data: {"id":1,"status":"done","message":"Mencari rice cooker mini 1 liter di Tokopedia"}
+
+event: step
+data: {"id":2,"status":"done","message":"Mencari magic com 1 liter di Tokopedia"}
+
+event: step
+data: {"id":3,"status":"done","message":"Mencari rice cooker 0.8 liter di Tokopedia"}
+
+event: step
+data: {"id":4,"status":"done","message":"Mencari rice cooker portable di Tokopedia"}
+
+event: step
+data: {"id":5,"status":"running","message":"Mengecek barang satu per satu"}
+
+event: step
+data: {"id":5,"status":"done","message":"Mengecek 5 barang"}
+
+event: text
+data: {"delta":"Ini tiga pilihan "}
+
+event: text
+data: {"delta":"rice cooker "}
+
+event: text
+data: {"delta":"kecil yang "}
+
+event: text
+data: {"delta":"muat di "}
+
+event: text
+data: {"delta":"budget "}
+
+event: text
+data: {"delta":"300rb, semuanya baru dan sudah punya banyak penilaian:\n\n- "}
+
+event: text
+data: {"delta":"**Advance "}
+
+event: text
+data: {"delta":"G-"}
+
+event: text
+data: {"delta":"06 0.6 liter** – Rp189.000, rating 4.9 dari 458 penilaian, 200 watt. "}
+
+event: text
+data: {"delta":"Paling "}
+
+event: text
+data: {"delta":"murah dan paling "}
+
+event: text
+data: {"delta":"hemat "}
+
+event: text
+data: {"delta":"listrik, "}
+
+event: text
+data: {"delta":"pas buat "}
+
+event: text
+data: {"delta":"satu "}
+
+event: text
+data: {"delta":"orang. "}
+
+event: text
+data: {"delta":"Kapasitasnya "}
+
+event: text
+data: {"delta":"paling kecil "}
+
+event: text
+data: {"delta":"di "}
+
+event: text
+data: {"delta":"antara "}
+
+event: text
+data: {"delta":"tiga ini.\n- **HAN "}
+
+event: text
+data: {"delta":"RIVER "}
+
+event: text
+data: {"delta":"HRRC"}
+
+event: text
+data: {"delta":"04-03 0.8 liter** – Rp225.000, rating 4.8 dari 7.632 penilaian, penjualan terbanyak. "}
+
+event: text
+data: {"delta":"Kapasitas "}
+
+event: text
+data: {"delta":"lebih lega buat masak sekali makan plus cadangan.\n- "}
+
+event: text
+data: {"delta":"**Advance G-"}
+
+event: text
+data: {"delta":"08 0.8 liter** – Rp249.000, rating 4.8 dari 215 penilaian. "}
+
+event: text
+data: {"delta":"Deskripsinya "}
+
+event: text
+data: {"delta":"menyebut "}
+
+event: text
+data: {"delta":"300 watt dan anti lengket, tapi ada yang janggal: judulnya 0.8 liter, deskripsinya malah bilang \"berkapasitas 1 Liter\" – tanyakan ke penjual kalau kamu mau yang ini.\n\nKalau "}
+
+event: text
+data: {"delta":"cuma "}
+
+event: text
+data: {"delta":"masak "}
+
+event: text
+data: {"delta":"buat "}
+
+event: text
+data: {"delta":"diri sendiri, "}
+
+event: text
+data: {"delta":"aku sarankan "}
+
+event: text
+data: {"delta":"yang "}
+
+event: text
+data: {"delta":"G-"}
+
+event: text
+data: {"delta":"06 karena paling murah dan hemat daya. Kalau "}
+
+event: text
+data: {"delta":"sering "}
+
+event: text
+data: {"delta":"masak "}
+
+event: text
+data: {"delta":"porsi "}
+
+event: text
+data: {"delta":"agak "}
+
+event: text
+data: {"delta":"banyak "}
+
+event: text
+data: {"delta":"atau mau "}
+
+event: text
+data: {"delta":"sekalian "}
+
+event: text
+data: {"delta":"buat "}
+
+event: text
+data: {"delta":"2 orang, ambil HAN RIVER 0.8 liter – selisihnya Rp36.000 dari G-06 tapi kapasitasnya lebih besar dan penjualannya paling banyak."}
+
+event: done
+data: {"session_id":"ses_contoh","answer":"Ini tiga pilihan rice cooker kecil yang muat di budget 300rb, semuanya baru dan sudah punya banyak penilaian:\n\n- **Advance G-06 0.6 liter** – Rp189.000, rating 4.9 dari 458 penilaian, 200 watt. Paling murah dan paling hemat listrik, pas buat satu orang. Kapasitasnya paling kecil di antara tiga ini.\n- **HAN RIVER HRRC04-03 0.8 liter** – Rp225.000, rating 4.8 dari 7.632 penilaian, penjualan terbanyak. Kapasitas lebih lega buat masak sekali makan plus cadangan.\n- **Advance G-08 0.8 liter** – Rp249.000, rating 4.8 dari 215 penilaian. Deskripsinya menyebut 300 watt dan anti lengket, tapi ada yang janggal: judulnya 0.8 liter, deskripsinya malah bilang \"berkapasitas 1 Liter\" – tanyakan ke penjual kalau kamu mau yang ini.\n\nKalau cuma masak buat diri sendiri, aku sarankan yang G-06 karena paling murah dan hemat daya. Kalau sering masak porsi agak banyak atau mau sekalian buat 2 orang, ambil HAN RIVER 0.8 liter – selisihnya Rp36.000 dari G-06 tapi kapasitasnya lebih besar dan penjualannya paling banyak.","cards":[{"title":"Advance Rice Cooker Mini G-06 Magic Com Rice Cooker Low Watt Rice Cooker 0.6 Liter Magic Com Kecil Magic Com 0.6 Liter Rice Cooker Portable Garansi Resmi 1 Tahun - 0.6L (G-06)","price_idr":189000,"price_min_idr":189000,"price_max_idr":349000,"variant":"0.6L (G-06)","marketplace":"Tokopedia","shop":"Advance SnugLife store","rating":4.9,"rating_count":458,"url":"https://www.tokopedia.com/advance-snuglife-store/advance-rice-cooker-mini-g-06-magic-com-rice-cooker-low-watt-rice-cooker-0-6-liter-magic-com-kecil-magic-com-0-6-liter-rice-cooker-portable-garansi-resmi-1-tahun-1733573694756849457","image_url":"https://images.tokopedia.net/img/cache/700/o3syd0/1997/1/1/00e46917d319424eba9715a22dab6cc6~.jpeg.webp"},{"title":"HAN RIVER Rice Cooker HRRC04-03 magic com mini Portable Travel version","price_idr":225000,"price_min_idr":null,"price_max_idr":null,"variant":null,"marketplace":"Tokopedia","shop":"HANRIVER","rating":4.8,"rating_count":7632,"url":"https://www.tokopedia.com/hanriverofficial/han-river-rice-cooker-hrrc04-03-magic-com-mini-portable-travel-version","image_url":"https://p16-images-sign-sg.tokopedia-static.net/tos-alisg-i-aphluv4xwc-sg/img/VqbcmM/2024/5/21/ec00dc1b-ad5c-4ba0-8596-f7301b04fdf9.jpg~tplv-aphluv4xwc-resize-jpeg:700:0.jpeg?lk3s=0ccea506&x-expires=1798461601&x-signature=LL9ZXwTnCiHblcm5d9KnpmoroNg%3D&x-signature-webp=URv2%2FikEgJdWNI9mTrhtTl8xiKA%3D"},{"title":"Advance Rice Cooker 0.8 Liter G-08 Rice Cooker Mini Magic Com Kecil Rice Cooker Low Watt Rice Cooker Portable Garansi Resmi 1 Tahun - Ungu 0.8L","price_idr":249000,"price_min_idr":189000,"price_max_idr":349000,"variant":"Ungu 0.8L","marketplace":"Tokopedia","shop":"Advance SnugLife store","rating":4.8,"rating_count":215,"url":"https://www.tokopedia.com/advance-snuglife-store/advance-rice-cooker-0-8-liter-g-08-rice-cooker-mini-magic-com-kecil-rice-cooker-low-watt-rice-cooker-portable-garansi-resmi-1-tahun-1733285064024491825","image_url":"https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/e9a842928e4c4d17b1adf57ff25246e4~.jpeg.webp"}],"sources":[],"suggestions":["ada yang lebih murah?","cek ulasannya","yang 1 liter ada?"]}
+

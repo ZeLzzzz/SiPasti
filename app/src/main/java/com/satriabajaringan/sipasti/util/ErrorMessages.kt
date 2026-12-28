@@ -1,0 +1,16 @@
+package com.satriabajaringan.sipasti.util
+
+import com.satriabajaringan.sipasti.data.remote.SiPastiException
+
+/** Kalimat yang dibaca user saat ada yang gagal. */
+fun messageFor(e: SiPastiException): String = when (e) {
+    is SiPastiException.MissingKey -> "Kunci API belum diisi. Isi SIPASTI_API_KEY di local.properties, lalu build ulang."
+    is SiPastiException.WrongKey -> "Kunci API salah. Cek SIPASTI_API_KEY di local.properties, lalu build ulang."
+    is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau mulai ulang dengan barang yang sama?"
+    is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
+    is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
+    is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."
+    is SiPastiException.TooSlow -> "Jawabannya kelamaan. Coba lagi ya."
+    is SiPastiException.ServerError -> "Ada yang salah di server. Coba lagi ya."
+    is SiPastiException.Interrupted -> "Pertanyaan ini belum sempat terjawab."
+}

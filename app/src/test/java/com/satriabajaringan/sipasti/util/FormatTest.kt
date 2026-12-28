@@ -1,0 +1,22 @@
+package com.satriabajaringan.sipasti.util
+
+import java.time.ZoneOffset
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class FormatTest {
+    @Test
+    fun `harga, rating, dan waktu ditulis cara Indonesia`() {
+        assertEquals("Rp565.000", rupiah(565_000))
+        assertEquals("4,9 (7.632)", ratingText(4.9, 7632))
+        assertEquals("28 Des, 07.05", timeText(1_798_441_500_000, ZoneOffset.UTC))
+    }
+
+    @Test
+    fun `link diambil dari teks Share`() {
+        assertEquals("https://tk.tokopedia.com/ZStLt9VgT/", findLink("Cek di Tokopedia! https://tk.tokopedia.com/ZStLt9VgT/"))
+        assertEquals("https://a.id/x", findLink("(lihat https://a.id/x)."))
+        assertNull(findLink("tidak ada link"))
+    }
+}

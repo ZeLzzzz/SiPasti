@@ -29,3 +29,11 @@ captures/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Signing keys
+*.jks
+*.keystore
+
+# Emulator test output
+screenshots/
+__pycache__/
