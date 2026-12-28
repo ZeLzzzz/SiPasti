@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -12,6 +13,7 @@ PORT = 8080
 
 class Handler(BaseHTTPRequestHandler):
     requests = []  # (path, body), dibaca oleh run.py
+    answered = 0  # jawaban yang sudah terkirim sampai selesai
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -42,6 +44,7 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write((event.strip() + "\n\n").encode())
             self.wfile.flush()
             time.sleep(1.5 if "event: step" in event else 0.15)
+        Handler.answered += 1
 
     def log_message(self, *args):
         pass
@@ -49,7 +52,5 @@ class Handler(BaseHTTPRequestHandler):
 
 def start():
     server = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
-    import threading
-
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

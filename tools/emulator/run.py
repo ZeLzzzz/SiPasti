@@ -103,6 +103,16 @@ def kill():
     assert not pid, f"Prosesnya masih hidup: {pid}"
 
 
+def wait_answer(count):
+    """Menunggu jawaban ke-count selesai terkirim dan tampil."""
+    end = time.time() + 90
+    while fake_server.Handler.answered < count:
+        assert time.time() < end, "Jawabannya tidak pernah selesai"
+        time.sleep(0.5)
+    time.sleep(2)
+    gone("TEKS YANG DITARIK")
+
+
 def chats():
     return [body for path, body in fake_server.Handler.requests if path.endswith("/chat/stream")]
 
@@ -154,12 +164,12 @@ def flow():
     write("bisa dicolok ke hp tanpa jack?")
     shot("08-mengetik")
     tap("Kirim")
-    wait("tk.tokopedia.com")
+    # Tanpa wait(): uiautomator menunggu layar diam, padahal jawabannya sedang mengalir.
     shot("09-sedang-bekerja")
-    wait("Bisa ")
+    time.sleep(4)
     shot("10-jawaban-mengalir")
-    wait("Bisa salah", seconds=60)
-    gone("TEKS YANG DITARIK")
+    wait_answer(1)
+    wait("Bisa salah")
     shot("11-jawaban-dengan-kartu")
     assert len(chats()[-1]["links"]) == 1
     tap("Tutup")
@@ -170,9 +180,7 @@ def flow():
     wait("Handsfree")
     shot("12-barang-kedua")
     tap("Mending yang mana?")
-    time.sleep(3)
-    wait("Mending ", seconds=60)
-    wait("Bisa salah", seconds=90)
+    wait_answer(2)
     shot("13-perbandingan")
     assert chats()[-1]["session_id"] == "ses_contoh" and len(chats()[-1]["links"]) == 1
     shell("input swipe 540 1500 540 500 300")
@@ -220,13 +228,23 @@ def error_flow(server):
     shot("18-tanpa-koneksi")
     fake_server.start()
     tap("Coba lagi")
-    time.sleep(2)
-    wait("Bisa salah", seconds=90)
+    wait_answer(3)
     gone("Koneksi terputus")
     shot("19-sesudah-coba-lagi")
     share("teks tanpa link")
     wait("Tidak ada link barang")
     shot("20-tanpa-link")
+
+
+def missing_key():
+    """APK tanpa kunci, seperti yang bisa diunduh dari Actions."""
+    adb("install", "-r", str(ROOT / "tanpa-kunci.apk"))
+    shell(f"pm clear {PACKAGE}")
+    open_app()
+    tap("Mulai")
+    tap("Mulai chat")
+    wait("Kunci API belum diisi")
+    shot("21-tanpa-kunci")
 
 
 def previews():
@@ -256,6 +274,7 @@ if __name__ == "__main__":
         flow()
         error_flow(server)
         previews()
+        missing_key()
     except Exception:
         shot("GAGAL")
         raise
