@@ -29,14 +29,16 @@ import com.satriabajaringan.sipasti.util.parseMarkdown
 @Composable
 fun MarkdownText(text: String, onOpenLink: (String) -> Unit, modifier: Modifier = Modifier) {
     val lines = remember(text) { parseMarkdown(text) }
-    val bodyStyle = MaterialTheme.typography.bodyMedium
+    val bodyStyle = MaterialTheme.typography.bodyMedium.copy(
+        lineHeight = MaterialTheme.typography.bodyMedium.lineHeight * 1.06f,
+    )
     val contentColor = LocalContentColor.current
     val linkStyle = SpanStyle(
         color = MaterialTheme.colorScheme.primary,
         fontWeight = FontWeight.SemiBold,
         textDecoration = TextDecoration.Underline,
     )
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         lines.forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 line.marker?.let { marker ->

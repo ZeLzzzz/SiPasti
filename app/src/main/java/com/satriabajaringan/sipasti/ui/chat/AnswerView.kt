@@ -55,12 +55,12 @@ fun AnswerView(answer: ChatMessage.FromSiPasti, onOpenLink: (String) -> Unit, mo
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             shape = SiPastiBubbleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
         ) {
             MarkdownText(
                 text = answer.answer,
                 onOpenLink = onOpenLink,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             )
         }
         answer.cards.forEach { product ->
