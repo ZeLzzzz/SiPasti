@@ -3,6 +3,7 @@ package com.satriabajaringan.sipasti.ui.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -28,18 +29,28 @@ import com.satriabajaringan.sipasti.util.parseMarkdown
 @Composable
 fun MarkdownText(text: String, onOpenLink: (String) -> Unit, modifier: Modifier = Modifier) {
     val lines = remember(text) { parseMarkdown(text) }
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+    val contentColor = LocalContentColor.current
     val linkStyle = SpanStyle(
         color = MaterialTheme.colorScheme.primary,
+        fontWeight = FontWeight.SemiBold,
         textDecoration = TextDecoration.Underline,
     )
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         lines.forEach { line ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                line.marker?.let { Text(it) }
+                line.marker?.let { marker ->
+                    Text(
+                        text = marker,
+                        style = bodyStyle,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 Text(
-                    buildAnnotatedString {
+                    text = buildAnnotatedString {
                         line.spans.forEach { span ->
                             val style = SpanStyle(
+                                color = contentColor,
                                 fontWeight = if (span.bold) FontWeight.Bold else null,
                                 fontStyle = if (span.italic) FontStyle.Italic else null,
                             )
@@ -52,6 +63,8 @@ fun MarkdownText(text: String, onOpenLink: (String) -> Unit, modifier: Modifier 
                             }
                         }
                     },
+                    style = bodyStyle,
+                    color = contentColor,
                 )
             }
         }
