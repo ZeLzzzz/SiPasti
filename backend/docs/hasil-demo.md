@@ -106,9 +106,9 @@ Dari 14 pertanyaan uji tanggal 27 Desember, 164 klaim dicek satu per satu ke hal
 
 - **Harga Shopee tidak terbaca**, begitu juga isi ulasannya. Untuk demo soal harga atau ulasan, pakai link Tokopedia.
 - **"Banyak yang bilang" kadang masih muncul** untuk satu atau dua ulasan.
-- **Diminta 10, sering keluar kurang.** Di 8 percobaan laptop dan TV: 10, 10, 10, 10, 8, 6, 5, dan 4 kartu. Tiap barang sekarang harus lolos cek ukuran, stok, budget, dan kondisi. Jumlah yang disebut di teks sesekali beda satu atau dua dari kartunya.
+- **Diminta 10, sesekali keluar kurang.** Di 7 percobaan laptop dan TV: enam kali 10 kartu, sekali 9. Tiap barang harus lolos cek ukuran, stok, budget, dan kondisi, jadi untuk barang yang langka bisa lebih sedikit. Kalimat soal mana yang belum punya rating sesekali masih salah.
 - **Toko tanpa rating masih bisa jadi pilihan pertama**, terutama untuk HP 2 jutaan, kalau speknya yang paling cocok. Jawabannya menyebut itu.
-- **Mencari barang butuh 20 sampai 40 detik**, kadang lebih kalau Tokopedia sedang lambat.
+- **Mencari barang butuh 10 sampai 30 detik**, dan sampai 35 detik kalau tiga sampai lima orang bertanya bersamaan.
 - **SiPasti tidak mengingat apa pun antar chat.** Di chat yang sama, yang sudah diceritakan user tetap dipakai.
 - **Halaman toko bisa berubah atau menolak dibaca sewaktu-waktu.** Coba link yang mau dipakai sesaat sebelum demo.
 - **Kecocokan yang menyangkut keselamatan** (rem, listrik, ban) tetap harus dikonfirmasi ke penjual atau bengkel.
