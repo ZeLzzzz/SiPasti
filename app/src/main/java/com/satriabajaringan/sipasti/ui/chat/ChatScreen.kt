@@ -30,13 +30,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -109,7 +112,6 @@ fun ChatScreen(
                             title = state.productName ?: "SiPasti",
                             subtitle = if (state.productName != null) "SiPasti" else "Cek cocok sebelum beli",
                             closeDescription = closeText,
-                            showMenu = state.messages.isNotEmpty(),
                             lastAnswer = lastAnswer,
                             onClose = actions.onClose,
                             onNewChat = actions.onNewChat,
@@ -139,13 +141,12 @@ fun ChatScreen(
     }
 }
 
-/** Header mengambang semi-transparan dengan tombol bulat kembali & menu aksi chat. */
+/** Header mengambang ala Gemini mobile: tombol bulat kiri + judul tengah + pil (Chat baru & Menu) kanan. */
 @Composable
 private fun FloatingChatHeader(
     title: String,
     subtitle: String,
     closeDescription: String,
-    showMenu: Boolean,
     lastAnswer: String?,
     onClose: () -> Unit,
     onNewChat: () -> Unit,
@@ -153,8 +154,8 @@ private fun FloatingChatHeader(
 ) {
     val bg = MaterialTheme.colorScheme.background
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
+    var helpOpen by remember { mutableStateOf(false) }
 
     Box(
         modifier = modifier
@@ -170,7 +171,7 @@ private fun FloatingChatHeader(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HeaderCircleButton(
@@ -180,7 +181,7 @@ private fun FloatingChatHeader(
             )
             Column(
                 modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
+                horizontalAlignment = Alignment.Start,
             ) {
                 Text(
                     text = title,
@@ -197,79 +198,155 @@ private fun FloatingChatHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (showMenu) {
-                Box {
-                    HeaderCircleButton(
-                        iconRes = R.drawable.ic_more_horiz,
-                        contentDescription = "Menu chat",
-                        onClick = { menuOpen = true },
-                    )
-                    DropdownMenu(
-                        expanded = menuOpen,
-                        onDismissRequest = { menuOpen = false },
-                        shape = MaterialTheme.shapes.medium,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    ) {
-                        DropdownMenuItem(
-                            text = { Text("Chat baru", style = MaterialTheme.typography.bodyMedium) },
-                            leadingIcon = {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_plus),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onNewChat()
-                            },
-                        )
-                        if (lastAnswer != null) {
-                            DropdownMenuItem(
-                                text = { Text("Salin jawaban terakhir", style = MaterialTheme.typography.bodyMedium) },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_copy),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    clipboard.setText(AnnotatedString(lastAnswer))
-                                    Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
-                                },
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.82f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 46.dp, height = 42.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onNewChat),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_compose),
+                                contentDescription = "Chat baru",
+                                modifier = Modifier.size(19.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
                             )
-                            DropdownMenuItem(
-                                text = { Text("Bagikan jawaban terakhir", style = MaterialTheme.typography.bodyMedium) },
-                                leadingIcon = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.ic_share),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                },
-                                onClick = {
-                                    menuOpen = false
-                                    val intent = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, lastAnswer)
-                                    }
-                                    context.startActivity(Intent.createChooser(intent, "Bagikan jawaban"))
-                                },
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(width = 46.dp, height = 42.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { menuOpen = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_more_horiz),
+                                contentDescription = "Menu chat",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
                 }
-            } else {
-                Spacer(Modifier.size(48.dp))
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = MaterialTheme.shapes.large,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    ChatMenuItem(
+                        label = "Share",
+                        iconRes = R.drawable.ic_share,
+                        onClick = {
+                            menuOpen = false
+                            val text = lastAnswer ?: title
+                            val intent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, text)
+                            }
+                            context.startActivity(Intent.createChooser(intent, "Bagikan chat"))
+                        },
+                    )
+                    ChatMenuItem(
+                        label = "Pin",
+                        iconRes = R.drawable.ic_pin,
+                        onClick = {
+                            menuOpen = false
+                            Toast.makeText(context, "Pin belum tersedia di backend", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    ChatMenuItem(
+                        label = "Rename",
+                        iconRes = R.drawable.ic_edit,
+                        onClick = {
+                            menuOpen = false
+                            Toast.makeText(context, "Rename belum tersedia di backend", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ChatMenuItem(
+                        label = "Help",
+                        iconRes = R.drawable.ic_help,
+                        onClick = {
+                            menuOpen = false
+                            helpOpen = true
+                        },
+                    )
+                    ChatMenuItem(
+                        label = "Feedback",
+                        iconRes = R.drawable.ic_chat_bubble,
+                        onClick = {
+                            menuOpen = false
+                            Toast.makeText(context, "Feedback belum terhubung ke server", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    ChatMenuItem(
+                        label = "Delete",
+                        iconRes = R.drawable.ic_trash,
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = {
+                            menuOpen = false
+                            onNewChat()
+                            Toast.makeText(context, "Chat dihapus", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
             }
         }
     }
+
+    if (helpOpen) {
+        AlertDialog(
+            onDismissRequest = { helpOpen = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            title = { Text("Cara pakai SiPasti", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    "1. Buka barang di Tokopedia atau Shopee.\n" +
+                        "2. Tekan Share, lalu pilih SiPasti.\n" +
+                        "3. Tanya apa saja, bisa sampai tiga barang sekaligus.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { helpOpen = false }) {
+                    Text("Oke", color = MaterialTheme.colorScheme.primary)
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ChatMenuItem(
+    label: String,
+    iconRes: Int,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label, style = MaterialTheme.typography.bodyMedium, color = tint) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = tint,
+            )
+        },
+        onClick = onClick,
+    )
 }
 
 @Composable
