@@ -109,6 +109,35 @@ def open_app():
     shell(f"am start -n {PACKAGE}/.MainActivity -a android.intent.action.MAIN -c android.intent.category.LAUNCHER")
 
 
+def shop():
+    """Halaman aplikasi lain (Pengaturan > Layar milik Android) sebagai pengganti toko di belakang panel."""
+    shell("am start -a android.settings.DISPLAY_SETTINGS")
+    wait("rightness")
+
+
+def in_front():
+    """Aplikasi yang sedang aktif."""
+    lines = [line for line in shell("dumpsys activity activities").splitlines() if "ResumedActivity" in line]
+    return re.search(r"(\S+)/", " ".join(lines))[1]
+
+
+def closed(name):
+    """Panelnya sudah tertutup, dan halaman toko yang tadi kembali di depan."""
+    end = time.time() + 15
+    while in_front() == PACKAGE:
+        if time.time() > end:
+            shot("GAGAL")
+            sys.exit(f"Panel tidak tertutup lewat {name}")
+        time.sleep(0.5)
+    assert in_front() == "com.android.settings", in_front()
+    wait("rightness")
+    print("tertutup lewat", name, flush=True)
+
+
+def keyboard_shown():
+    return "mInputShown=true" in shell("dumpsys input_method")
+
+
 def kill():
     """Seperti Android mematikan aplikasi di latar belakang."""
     shell("input keyevent KEYCODE_HOME")
@@ -149,7 +178,7 @@ def flow():
     shot("04-chat-kosong")
 
     # Barang pertama lewat daftar Share milik Android, bukan langsung ke SiPasti.
-    shell("input keyevent KEYCODE_HOME")
+    shop()
     share(SHARE_1, component=False)
     wait("SiPasti")
     shot("05-daftar-share")
@@ -251,6 +280,148 @@ def error_flow(server):
     shot("20-tanpa-link")
 
 
+def share_panel():
+    """Panel di atas aplikasi lain: tiap cara menutup, gulungan, keyboard, putar, dan tema."""
+    wait("Tutup panel")
+    tap("Oke")
+    tap("Chat baru")
+    tap("Tutup")
+    shop()
+    shot("30-toko")
+
+    # Naik dan turun, diperlambat supaya setengah jalannya terlihat.
+    shell("settings put global animator_duration_scale 10")
+    share(SHARE_2)
+    for part in "abc":
+        shot(f"31-naik-{part}")
+    time.sleep(4)
+    handle = wait("Tutup panel")
+    shot("32-panel-terbuka")
+    tap("Tutup")
+    shot("33-turun")
+    closed("tombol Tutup")
+    shell("settings put global animator_duration_scale 1")
+
+    def reopen():
+        share(SHARE_2)
+        assert wait("Tutup panel") == handle
+
+    reopen()
+    shell("input keyevent KEYCODE_BACK")
+    closed("tombol kembali")
+    reopen()
+    shell("input tap 540 230")
+    closed("bagian yang gelap")
+    reopen()
+    tap("Tutup panel")
+    closed("ketukan di pegangan, yang dipakai TalkBack")
+    reopen()
+    shell(f"input swipe 540 {handle[1]} 540 {handle[1] + 200} 600")
+    time.sleep(1)
+    assert wait("Tutup panel") == handle, "Geseran pendek seharusnya kembali terbuka"
+    shell(f"input swipe 540 {handle[1]} 540 2000 600")
+    closed("geser pegangan")
+    if shell("settings get secure navigation_mode").strip() == "2":
+        reopen()
+        shell("input swipe 2 1200 600 1200 150")
+        closed("gestur kembali")
+
+    # Keyboard. Tombol kembali menutup keyboard dulu, baru panelnya.
+    reopen()
+    write("jawaban panjang ya")
+    assert keyboard_shown()
+    assert wait("Tutup panel") == handle, "Panel tidak boleh bergeser saat keyboard terbuka"
+    shot("34-keyboard-satu-kartu")
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    assert not keyboard_shown() and wait("Tutup panel") == handle
+    before = fake_server.Handler.answered
+    tap("Kirim")
+    wait_answer(before + 1)
+    shot("35-jawaban-panjang")
+
+    # Menggulung cepat dari tengah sampai paling atas tidak menutup panel.
+    shell("input swipe 540 1500 540 900 500")
+    time.sleep(1)
+    shot("36-digulung")
+    shell("input swipe 540 700 540 1700 70")
+    time.sleep(2)
+    assert wait("Tutup panel") == handle, "Panel ikut bergeser saat obrolan digulung"
+    wait("jawaban panjang ya")
+    shot("37-kembali-ke-atas")
+    shell("input swipe 540 700 540 1800 600")
+    closed("geser obrolan yang sudah di paling atas")
+
+    # Ditutup saat menjawab, lalu dibuka lagi oleh Share berikutnya.
+    reopen()
+    write("mending mana")
+    before = fake_server.Handler.answered
+    tap("Kirim")
+    tap("Tutup")
+    closed("tombol Tutup saat menjawab")
+    wait_answer(before + 1)
+    share(SHARE_1)
+    wait("Hapus")
+    wait("mending mana")
+    wait("Colokannya tidak disebut")
+    shot("38-jawaban-selesai-saat-tertutup")
+
+    # Share berikutnya saat panel masih terbuka: panel yang sama, dua kartu.
+    share(SHARE_2)
+    time.sleep(3)
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 2
+    shot("39-dua-kartu")
+    write("bedanya apa")
+    shot("40-keyboard-dua-kartu")
+    wait("Kirim", exact=True)
+    shell("input keyevent KEYCODE_BACK")
+
+    # Diputar, dengan dan tanpa keyboard.
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(4)
+    shot("41-diputar")
+    wait("Tutup panel")
+    wait("bedanya apa")
+    x, y = next(center for _, kind, center in nodes() if kind == "android.widget.EditText")
+    shell(f"input tap {x} {y}")
+    time.sleep(2)
+    shot("42-diputar-keyboard")
+    wait("Kirim", exact=True)
+    shell("input keyevent KEYCODE_BACK")
+    shell("settings put system user_rotation 0")
+    time.sleep(3)
+    assert wait("Tutup panel") == handle
+
+    # Tema gelap, lalu proses mati saat panelnya terbuka.
+    shell("cmd uimode night yes")
+    time.sleep(3)
+    wait("Tutup panel")
+    shot("43-tema-gelap")
+    shell("cmd uimode night no")
+    time.sleep(2)
+    kill()
+    shop()
+    share(SHARE_1)
+    wait("mending mana")
+    assert len([n for n in nodes_when("Hapus") if n[0] == "Hapus"]) == 2
+    shot("44-sesudah-proses-mati")
+    shell("input keyevent KEYCODE_BACK")
+    closed("tombol kembali sesudah proses mati")
+    shell("settings put global animator_duration_scale 0")
+
+
+def full_screen():
+    """SHOW_AS_PANEL = false di ShareActivity: jalan mundur kalau panelnya bermasalah."""
+    adb("install", "-r", str(ROOT / "layar-penuh.apk"))
+    shop()
+    share(SHARE_1)
+    wait("Hapus")
+    gone("Tutup panel")
+    shot("45-layar-penuh")
+    tap("Tutup")
+    closed("tombol Tutup di layar penuh")
+
+
 def missing_key():
     """APK tanpa kunci, seperti yang bisa diunduh dari Actions."""
     adb("install", "-r", str(ROOT / "tanpa-kunci.apk"))
@@ -283,18 +454,24 @@ if __name__ == "__main__":
     server = fake_server.start()
     for name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {name} 0")
+    shell("settings put secure show_ime_with_hard_keyboard 1")
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
     shell("logcat -b crash -c", check=False)
     try:
         flow()
         error_flow(server)
-        previews()
+        share_panel()
+        full_screen()
+        # Preview tidak bergantung pada versi Android, jadi cukup sekali.
+        if shell("getprop ro.build.version.sdk").strip() == "35":
+            previews()
         missing_key()
     except Exception:
         shot("GAGAL")
         raise
     finally:
         SHOTS.mkdir(exist_ok=True)
+        (SHOTS / "activities.txt").write_bytes(adb("shell", "dumpsys activity activities", check=False))
         (SHOTS / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "3000", check=False))
         (SHOTS / "requests.txt").write_text("\n".join(map(str, fake_server.Handler.requests)))
     print("SEMUA LANGKAH SELESAI")

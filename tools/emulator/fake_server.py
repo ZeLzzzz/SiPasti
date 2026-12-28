@@ -24,7 +24,7 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(1)
             name = "preview-tokopedia-1.json" if "ZStLt9VgT" in body["url"] else "preview-tokopedia-2.json"
             return self.reply(200, (FIXTURES / name).read_bytes())
-        self.stream("stream-banding.txt" if body.get("session_id") else "stream-tanya.txt")
+        self.stream("stream-banding.txt" if body.get("session_id") or "panjang" in body["message"] else "stream-tanya.txt")
 
     def reply(self, status, data):
         self.send_response(status)

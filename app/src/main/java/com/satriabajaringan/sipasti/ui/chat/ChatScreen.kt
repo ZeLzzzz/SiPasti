@@ -1,9 +1,11 @@
 package com.satriabajaringan.sipasti.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
@@ -33,38 +35,49 @@ fun ChatScreen(
     closeText: String = "Tutup",
 ) {
     Scaffold { innerPadding ->
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
                 .imePadding(), // naik saat keyboard terbuka
         ) {
-            TopBar(
-                title = "SiPasti",
-                subtitle = state.productName ?: "Cek cocok sebelum beli",
-                leftButton = closeText,
-                onLeftClick = actions.onClose,
-                rightButton = if (state.messages.isEmpty()) null else "Chat baru",
-                onRightClick = actions.onNewChat,
-            )
-            MessageList(state, actions, Modifier.weight(1f))
-            if (state.notice != null) {
-                MessageBox(
-                    message = state.notice,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                    buttonText = "Oke",
-                    onClick = actions.onDismissNotice,
+            // Keyboard terbuka di HP yang diputar: hanya cukup untuk obrolan dan kolom ketik.
+            val isVeryShort = maxHeight < 300.dp
+            // Kartu mengecil saat keyboard terbuka, supaya obrolan dan kolom ketik tetap terlihat.
+            val basketHeight = ((maxHeight - 300.dp) / 2).coerceIn(88.dp, 240.dp)
+
+            Column(Modifier.fillMaxSize()) {
+                if (!isVeryShort) {
+                    TopBar(
+                        title = "SiPasti",
+                        subtitle = state.productName ?: "Cek cocok sebelum beli",
+                        leftButton = closeText,
+                        onLeftClick = actions.onClose,
+                        rightButton = if (state.messages.isEmpty()) null else "Chat baru",
+                        onRightClick = actions.onNewChat,
+                    )
+                }
+                MessageList(state, actions, Modifier.weight(1f))
+                if (state.notice != null) {
+                    MessageBox(
+                        message = state.notice,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        buttonText = "Oke",
+                        onClick = actions.onDismissNotice,
+                    )
+                }
+                if (!isVeryShort) {
+                    BasketCards(state.basket, actions, Modifier.heightIn(max = basketHeight))
+                    Suggestions(state.suggestions, enabled = state.canSend, onClick = actions.onSuggestionClick)
+                }
+                ChatInput(
+                    text = input,
+                    onTextChange = actions.onInputChange,
+                    canSend = state.canSend && input.isNotBlank(),
+                    onSend = actions.onSend,
                 )
             }
-            BasketCards(state.basket, actions)
-            Suggestions(state.suggestions, enabled = state.canSend, onClick = actions.onSuggestionClick)
-            ChatInput(
-                text = input,
-                onTextChange = actions.onInputChange,
-                canSend = state.canSend && input.isNotBlank(),
-                onSend = actions.onSend,
-            )
         }
     }
 }

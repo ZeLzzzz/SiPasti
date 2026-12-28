@@ -1,6 +1,7 @@
 name: Emulator
 
-# Tes seluruh alur di emulator dengan server tiruan. Lama (sekitar 15 menit), jadi tidak ikut tiap push.
+# Tes seluruh alur di emulator dengan server tiruan. Lama, jadi tidak ikut tiap push:
+# hanya jalan sendiri kalau file di tools/emulator atau file ini berubah.
 # Jalankan dari tab Actions > Emulator > Run workflow (tombolnya muncul sesudah file ini ada di main).
 on:
   workflow_dispatch:
@@ -15,7 +16,11 @@ permissions:
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: [29, 35] # Android 10 dan 15
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -23,11 +28,15 @@ jobs:
           distribution: temurin
           java-version: 25
       - uses: gradle/actions/setup-gradle@v6
-      - name: Build tanpa kunci, lalu untuk server tiruan
+      - name: Build tanpa kunci, dengan Share layar penuh, lalu yang biasa
         run: |
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk tanpa-kunci.apk
           printf 'SIPASTI_API_KEY=kunci-tiruan\nSIPASTI_BASE_URL=http://10.0.2.2:8080\n' > local.properties
+          sed -i 's/SHOW_AS_PANEL = true/SHOW_AS_PANEL = false/' app/src/main/java/com/satriabajaringan/sipasti/ShareActivity.kt
+          ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk layar-penuh.apk
+          git checkout app
           ./gradlew assembleDebug
       - name: Nyalakan KVM
         run: |
@@ -36,7 +45,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api-level }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
@@ -44,5 +53,5 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: screenshots
+          name: screenshots-${{ matrix.api-level }}
           path: screenshots

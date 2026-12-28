@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,13 +28,12 @@ import com.satriabajaringan.sipasti.ui.preview.SampleData
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import com.satriabajaringan.sipasti.util.rupiah
 
-/** Barang dari Share di atas kolom ketik, paling banyak tiga. */
+/** Barang dari Share di atas kolom ketik, paling banyak tiga. Digulung kalau tidak muat. */
 @Composable
 fun BasketCards(basket: List<BasketItem>, actions: ChatActions, modifier: Modifier = Modifier) {
     if (basket.isEmpty()) return
     Column(
         modifier = modifier
-            .heightIn(max = 240.dp) // sisanya digulung, supaya obrolan tetap terlihat
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),

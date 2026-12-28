@@ -25,14 +25,16 @@
         </activity>
 
         <!-- Dibuka dari tombol Share di Tokopedia atau Shopee.
+             Tembus pandang, supaya tokonya terlihat di belakang panel.
+             singleTask: panelnya selalu satu, Share berikutnya masuk ke panel yang sama.
              taskAffinity kosong: saat ditutup, user kembali ke toko, bukan ke Beranda SiPasti. -->
         <activity
             android:name=".ShareActivity"
             android:autoRemoveFromRecents="true"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:taskAffinity=""
-            android:theme="@style/Theme.SiPasti"
+            android:theme="@style/Theme.SiPasti.Panel"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
