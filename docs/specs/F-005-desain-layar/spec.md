@@ -26,7 +26,7 @@ Selesai kalau:
 
 Font di prototipe berformat WOFF2, yang tidak bisa dipakai Android. Ambil TTF-nya dari Google Fonts.
 
-Sesudah ticket ini di-merge, Hazel membuat ikon status bar selalu terang di `MainActivity.kt` dan `ShareActivity.kt`. Tanpa itu ikonnya bisa gelap di atas latar gelap.
+Ikon status bar yang selalu terang di `MainActivity.kt` dan `ShareActivity.kt` dikerjakan Hazel di T-018.
 
 ## T-011 — Layar penjelasan Share
 Selesai kalau:
@@ -39,8 +39,11 @@ Selesai kalau:
 - [ ] Pesan "Kunci API belum diisi" tetap terlihat di Preview yang tanpa kunci.
 
 ## T-013 — Beranda dan baris atas
+Dimulai dari `main` sesudah PR #4 dan T-018 di-merge.
+
 Selesai kalau:
 - [ ] Tiap baris riwayat menampilkan nama barang atau pertanyaan, dan waktunya.
+- [ ] Chat yang disematkan (`HomeChat.isPinned`) diberi ikon `ic_pin` di Riwayat. Urutannya sudah diatur di luar layar ini.
 - [ ] Teks untuk riwayat kosong sesuai `DESIGN.md`.
 - [ ] Tombol yang diganti ikon tetap punya `contentDescription`, supaya dibacakan TalkBack.
 
@@ -73,5 +76,3 @@ Selesai kalau:
 - [ ] Jempol tersimpan di jawabannya dan terkirim ke server. Kalau gagal, kembali seperti semula dan ada pesannya.
 - [ ] "Kirim masukan" yang gagal tidak menghapus ketikan.
 - [ ] Teks yang disalin dan dibagikan tidak memuat tanda Markdown.
-
-Untuk T-013: `HomeChat.isPinned` sudah ada untuk ikon sematan, dan urutannya sudah diatur di `HomeViewModel`.
