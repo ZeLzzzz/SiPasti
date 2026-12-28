@@ -210,10 +210,9 @@ def flow():
     tap("Tutup")
 
     # Riwayat.
+    # Aplikasinya terakhir ditinggal di layar chat, dan Android mengembalikannya ke sana.
     open_app()
-    wait("Riwayat")
-    if not any(n[0] == "Lanjutkan chat" for n in nodes()):
-        tap("Kembali")
+    tap("Kembali")
     wait("Lanjutkan chat")
     shot("16-riwayat")
     tap("Lanjutkan chat")
