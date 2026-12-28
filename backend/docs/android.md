@@ -394,7 +394,7 @@ Contoh asli. Tanda `…` berarti dipotong.
 ```json
 {
   "session_id": "ses_9GuZg2Nn…",
-  "answer": "Bisa, asal kamu pilih varian **DSP** — itu yang ada di link kamu (Rp565.000), dan di deskripsinya tertulis \"Plug: USB-C\". Jadi langsung dicolok ke port USB-C HP tanpa jack, nggak perlu adapter.\n\nYang perlu diperhatikan: varian **NON DSP** (Rp449.000) itu plug 3.5mm, jadi nggak akan masuk ke HP tanpa jack. Di ulasan juga ada yang…",
+  "answer": "Bisa, asal kamu pilih varian **DSP**, itu yang ada di link kamu (Rp565.000), dan di deskripsinya tertulis \"Plug: USB-C\". Jadi langsung dicolok ke port USB-C HP tanpa jack, nggak perlu adapter.\n\nVarian **NON DSP** (Rp449.000) itu plug 3.5mm, jadi nggak akan masuk ke HP tanpa jack. Di ulasan juga ada yang…",
   "cards": [
     {
       "title": "Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
