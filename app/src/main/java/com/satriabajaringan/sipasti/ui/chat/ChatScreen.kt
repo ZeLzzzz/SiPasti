@@ -1,5 +1,7 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -28,6 +30,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -36,15 +40,20 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -92,11 +101,16 @@ fun ChatScreen(
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (!isVeryShort) {
+                        val lastAnswer = state.messages
+                            .filterIsInstance<ChatMessage.FromSiPasti>()
+                            .lastOrNull()
+                            ?.answer
                         FloatingChatHeader(
                             title = state.productName ?: "SiPasti",
                             subtitle = if (state.productName != null) "SiPasti" else "Cek cocok sebelum beli",
                             closeDescription = closeText,
-                            showNewChat = state.messages.isNotEmpty(),
+                            showMenu = state.messages.isNotEmpty(),
+                            lastAnswer = lastAnswer,
                             onClose = actions.onClose,
                             onNewChat = actions.onNewChat,
                             modifier = Modifier.align(Alignment.TopCenter),
@@ -125,18 +139,23 @@ fun ChatScreen(
     }
 }
 
-/** Header mengambang semi-transparan dengan tombol bulat kembali & chat baru. */
+/** Header mengambang semi-transparan dengan tombol bulat kembali & menu aksi chat. */
 @Composable
 private fun FloatingChatHeader(
     title: String,
     subtitle: String,
     closeDescription: String,
-    showNewChat: Boolean,
+    showMenu: Boolean,
+    lastAnswer: String?,
     onClose: () -> Unit,
     onNewChat: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val bg = MaterialTheme.colorScheme.background
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var menuOpen by remember { mutableStateOf(false) }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -178,12 +197,74 @@ private fun FloatingChatHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (showNewChat) {
-                HeaderCircleButton(
-                    iconRes = R.drawable.ic_plus,
-                    contentDescription = "Chat baru",
-                    onClick = onNewChat,
-                )
+            if (showMenu) {
+                Box {
+                    HeaderCircleButton(
+                        iconRes = R.drawable.ic_more_horiz,
+                        contentDescription = "Menu chat",
+                        onClick = { menuOpen = true },
+                    )
+                    DropdownMenu(
+                        expanded = menuOpen,
+                        onDismissRequest = { menuOpen = false },
+                        shape = MaterialTheme.shapes.medium,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Chat baru", style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_plus),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            },
+                            onClick = {
+                                menuOpen = false
+                                onNewChat()
+                            },
+                        )
+                        if (lastAnswer != null) {
+                            DropdownMenuItem(
+                                text = { Text("Salin jawaban terakhir", style = MaterialTheme.typography.bodyMedium) },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_copy),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    clipboard.setText(AnnotatedString(lastAnswer))
+                                    Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Bagikan jawaban terakhir", style = MaterialTheme.typography.bodyMedium) },
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_share),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                        tint = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                },
+                                onClick = {
+                                    menuOpen = false
+                                    val intent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, lastAnswer)
+                                    }
+                                    context.startActivity(Intent.createChooser(intent, "Bagikan jawaban"))
+                                },
+                            )
+                        }
+                    }
+                }
             } else {
                 Spacer(Modifier.size(48.dp))
             }
@@ -244,7 +325,11 @@ private fun MessageList(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             items(state.messages) { message ->
-                Box(Modifier.padding(horizontal = 20.dp)) {
+                Box(
+                    Modifier
+                        .animateItem()
+                        .padding(horizontal = 20.dp),
+                ) {
                     when (message) {
                         is ChatMessage.FromUser -> QuestionView(message)
                         is ChatMessage.FromSiPasti -> AnswerView(message, actions.onOpenLink)
