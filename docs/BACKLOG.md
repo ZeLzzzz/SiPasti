@@ -1,0 +1,63 @@
+# Backlog
+
+Baru pertama kali di sini? Baca [`README.md`](../README.md) dulu.
+
+## Siapa mengerjakan apa
+
+| Orang | Bagian | Urutan |
+|---|---|---|
+| **Zaki** | Desain layar | T-011 → T-012 → T-013 |
+| **Adit** | Tema, lalu desain chat | T-002 → T-015 → T-014 → T-016 |
+| **Hazel** | Kunci API, review dan merge PR, tes di HP, APK release, perbaikan logika | T-017 → T-010 |
+| **Sabri** | Desain, tanpa coding: logo dan ikon (SVG) untuk Adit, cek screenshot di tiap PR, teks layar, video | Logo dan ikon dulu, sebelum T-002 |
+
+Mau bertukar ticket? Bilang ke Hazel dulu.
+
+## Jadwal
+
+| Hari | Zaki | Adit | Hazel | Sabri | Selesai kalau |
+|---|---|---|---|---|---|
+| Sel 29 Des | Pasang Android Studio, buka project, lihat Preview | Sama, lalu mulai T-002 | Bagikan kunci API, lanjut T-017 | Kirim logo dan ikon ke Adit | Preview terbuka di laptop Zaki dan Adit |
+| Rab 30 Des | T-011 | T-002 selesai | T-017 selesai | Cek screenshot PR | Dua barang dari Tokopedia bisa dibandingkan di HP |
+| Kam 31 Des (setengah hari) | T-012 | T-015 mulai | Review, ikon status bar (lihat T-002) | Cek screenshot PR | T-002 dan T-011 di `main` |
+| Jum 1 Jan | Libur | Libur | Libur | Libur | — |
+| Sab 2 Jan | T-013 | T-015 selesai, T-014 mulai | Review, video kasar alur utama | Cek screenshot dan teks layar | **Titik cek: T-002, T-011, T-012, T-015 di `main`** |
+| Min 3 Jan | T-013 selesai | T-014 selesai, T-016 mulai | Review | Cek screenshot, siapkan video | T-013 dan T-014 di `main` |
+| Sen 4 Jan | Cek semua layar di HP, betulkan yang terpotong | T-016 selesai sebelum sore | Bangun APK release pertama | Cek semua layar | **Fitur dibekukan pukul 20.00** |
+| Sel 5 Jan | Gladi | Gladi | T-010 | Video | APK, gladi, dan video beres |
+| Rab 6 Jan | Cadangan waktu | Cadangan waktu | Pengumpulan | Cadangan waktu | Terkumpul |
+
+**Kalau telat:** aplikasinya sudah jalan, jadi tidak ada fitur yang hilang. Layar yang belum selesai saat pembekuan ikut rilis dengan warna dan font dari T-002. Yang dilepas duluan: T-012, lalu T-013, lalu T-011. T-002 jangan sampai telat; kalau Rabu malam belum masuk, Hazel ikut mengerjakannya.
+
+## Ticket
+
+Status hanya dicatat di tabel ini, dan **hanya Hazel yang mengubahnya**, waktu me-merge PR. File di `ui/` ada di `app/src/main/java/com/satriabajaringan/sipasti/ui/`, dan `res/` ada di `app/src/main/res/`.
+
+### Desain
+
+Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket yang memakai file yang sama.
+
+| ID | Yang didesain | Siapa | File | Branch | Status |
+|---|---|---|---|---|---|
+| T-002 | Warna, font, dan logo | Adit | `ui/theme/*`, `res/font/*`, `res/drawable/*`, `res/mipmap-anydpi-v26/*`, `res/values/colors.xml`, `res/values/themes.xml`, `res/values-night/themes.xml`, `licenses/Figtree-OFL.txt` | `style/t-002-theme` | ready |
+| T-011 | Layar penjelasan Share | Zaki | `ui/onboarding/OnboardingScreen.kt` | `style/t-011-onboarding` | ready |
+| T-012 | Pengaturan | Zaki | `ui/settings/SettingsScreen.kt` | `style/t-012-settings` | ready |
+| T-013 | Beranda dan baris atas | Zaki | `ui/home/HomeScreen.kt`, `ui/components/TopBar.kt` | `style/t-013-home` | ready |
+| T-014 | Pertanyaan dan jawaban | Adit | `ui/chat/QuestionView.kt`, `ui/chat/AnswerView.kt`, `ui/chat/WorkingView.kt`, `ui/components/MarkdownText.kt` | `style/t-014-messages` | ready |
+| T-015 | Kartu barang | Adit | `ui/chat/BasketCards.kt`, `ui/components/ProductCardView.kt`, `ui/components/ProductImage.kt` | `style/t-015-product-cards` | ready |
+| T-016 | Panel Share, susunan chat, dan kolom ketik | Adit | `ui/share/SharePanel.kt`, `ui/chat/ChatScreen.kt`, `ui/chat/ChatInput.kt`, `ui/components/MessageBox.kt` | `style/t-016-chat-layout` | ready |
+
+### Aplikasi dan rilis
+
+| ID | Judul | Siapa | Bergantung pada | Branch | Status |
+|---|---|---|---|---|---|
+| T-001 | [Aplikasi lengkap dengan tampilan polos](specs/F-001-aplikasi-dasar/spec.md) | Hazel | — | [PR #2](https://github.com/ZeLzzzz/SiPasti/pull/2) | done |
+| T-017 | [Alur utama jalan di HP dengan toko asli](specs/F-004-rilis-demo/spec.md) | Hazel | T-001 | `test/t-017-real-phone` | in-progress |
+| T-010 | [APK release, gladi, dan video cadangan](specs/F-004-rilis-demo/spec.md) | Hazel, dibantu semua | semua ticket di atas | `build/t-010-release-demo` | draft |
+
+## Ide
+
+| Urutan | Ide | Dicatat | Catatan |
+|---|---|---|---|
+| 1 | Foto (label, kemasan) sebagai pertanyaan | 2026-12-27 | D-004: paling akhir atau tidak sama sekali |
+| 2 | Link yang ditempel di kolom chat jadi kartu | 2026-12-27 | Tanpa ini pun link di dalam pesan tetap dibuka server |

@@ -1,0 +1,43 @@
+# F-004 — Rilis demo
+
+- **Tujuan:** tim punya APK, naskah, dan video cadangan yang sudah dicoba, sehingga demo tidak bergantung pada satu HP atau satu jaringan.
+- **Keputusan terkait:** D-010, D-011, D-012, D-013, D-019, D-020, D-021, D-022
+
+## Alur
+1. Tes di HP dengan toko asli → bangun APK release → pasang di dua HP → gladi tiga kali → rekam video → kumpulkan.
+
+## Di luar fitur ini
+- Rilis ke Play Store, dan fitur baru. Yang rusak diperbaiki lewat branch `fix/...`.
+
+## Tickets
+
+### T-017 — Alur utama jalan di HP dengan toko asli
+- **Tujuan:** yang tidak bisa dites dengan emulator dan server tiruan ketahuan sebelum hari demo.
+- **Cara tes:** ikuti daftar di bawah dengan server asli, di tiap merek HP yang ada di tim.
+- **Bergantung pada:** T-001
+
+| HP | Android | Tanggal | Yang sudah terlihat |
+|---|---|---|---|
+| Infinix X6815D | 13 | 2026-12-28 | Panel terbuka di atas Tokopedia asli; kartu dan jawaban datang dari server asli |
+
+#### Acceptance criteria
+- [x] **AC-1 (satu barang):** Ketika satu barang di-Share dari aplikasi Tokopedia, maka panel terbuka dengan halaman Tokopedia terlihat di belakangnya, dan kartu serta jawabannya datang dari server asli.
+- [ ] **AC-2 (dua barang):** Ketika dua barang di-Share bergantian, maka keduanya ada dan "mending mana?" dijawab untuk keduanya.
+- [ ] **AC-3 (menutup panel):** Ketika panel ditutup dengan digeser, ketukan di bagian gelap, "Tutup", dan tombol atau gestur kembali, maka tiap kali halaman Tokopedia yang tadi kembali. Kalau ada merek yang gagal, putuskan apakah `SHOW_AS_PANEL` dimatikan.
+- [ ] **AC-4 (ditutup saat menjawab):** Ketika panel ditutup di tengah jawaban lalu dibuka lagi, maka jawabannya sudah ada, atau pertanyaannya masih ada dengan "Coba lagi".
+- [ ] **AC-5 (Shopee):** Ketika barang di-Share dari aplikasi Shopee, maka kartunya tampil tanpa baris harga, dan teks Share aslinya disimpan jadi data tes.
+- [ ] **AC-6 (buka toko):** Ketika kartu di jawaban diketuk, maka barang dan varian yang sama terbuka di aplikasi toko.
+- [ ] **AC-7 (jaringan putus):** Ketika internet dimatikan di tengah jawaban, maka "Coba lagi" muncul dan mengirim pertanyaan yang sama.
+
+### T-010 — APK release, gladi, dan video cadangan
+- **Tujuan:** siapa pun di tim bisa menjalankan demo dari HP yang sudah dites, dan punya cadangan kalau jaringan bermasalah.
+- **Cara tes:** pasang APK release di dua HP, jalankan `docs/demo.md` dari awal sampai akhir, lalu putar videonya tanpa internet.
+- **Bergantung pada:** semua ticket lain, kecuali yang dilepas
+
+#### Acceptance criteria
+- [ ] **AC-1 (alur utama):** Ketika APK release dipasang di dua HP, maka alur utama dua barang Tokopedia selesai di keduanya.
+- [ ] **AC-2 (gladi):** Ketika `docs/demo.md` dijalankan tiga kali berturut-turut di satu Wi-Fi, maka ketiganya selesai tanpa melewati 15 permintaan per menit.
+- [ ] **AC-3 (batas tercapai):** Ketika batas itu sengaja dilewati saat gladi, maka aplikasi menampilkan waktu tunggu, dan penyaji beralih ke cadangan sesuai naskah.
+- [ ] **AC-4 (video):** Ketika internet dimatikan, maka video alur utama tetap bisa diputar dari laptop dan satu HP.
+- [ ] **AC-5 (link demo):** Ketika hari demo tiba, maka semua link di naskah sudah dibuka ulang, dan ada satu pasang link pengganti.
+- [ ] **AC-6 (rahasia):** Ketika `git ls-files` diperiksa, maka tidak ada APK, keystore, kata sandi, atau kunci API, dan kunci API tidak terlihat di video.
