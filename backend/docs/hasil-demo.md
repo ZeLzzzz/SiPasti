@@ -79,7 +79,7 @@ Barangnya: [earphone Rp21.999](https://www.tokopedia.com/liger-official-store/ha
 
 Dari contoh nomor 1, SiPasti mencatat HP dan kebiasaan budget user. Di chat baru, user cukup bilang "earphone kabel yang bisa langsung dicolok ke hp ku apa ya?" dan SiPasti sudah tahu HP-nya tanpa jack.
 
-<img src="img/3-kuingat.png" width="260" alt="Pemberitahuan kecil di bawah jawaban tentang yang baru diingat"> <img src="img/4-yang-diingat.png" width="260" alt="Halaman Pengaturan dengan daftar Yang SiPasti ingat">
+<img src="img/3-yang-diingat.png" width="260" alt="Halaman Pengaturan dengan daftar Yang SiPasti ingat">
 
 Catatannya hanya ada di perangkat user. Kado untuk adik, budget sekali pakai, dan kesehatan tidak dicatat.
 

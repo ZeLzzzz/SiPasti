@@ -809,7 +809,7 @@ Yang kembali, di `about_user`:
 
 - Kirim `about_user` di **setiap** pesan, juga kalau kosong (`[]`). Daftar yang dikirim menggantikan yang diingat chat itu, jadi catatan yang dihapus user benar-benar tidak dipakai lagi.
 - Yang kembali selalu daftar lengkap. Catatan yang sudah berubah diganti, misalnya HP lama jadi HP baru.
-- Hadiah untuk orang lain, budget sekali pakai, kesehatan, dan kontak tidak disimpan. AI yang menilai jenisnya, jadi sesekali bisa keliru. Karena itu **user harus bisa melihat dan menghapusnya**: buat halaman "Yang SiPasti ingat", dan beri tahu di chat saat ada yang baru disimpan.
+- Hadiah untuk orang lain, budget sekali pakai, kesehatan, dan kontak tidak disimpan. AI yang menilai jenisnya, jadi sesekali bisa keliru. Karena itu **user harus bisa melihat dan menghapusnya**: buat halaman "Yang SiPasti ingat" di Pengaturan. Di chat tidak perlu pemberitahuan apa pun.
 - Paling banyak 20 catatan disimpan. Server menolak lebih dari 30 catatan, atau catatan di atas 200 huruf, dengan 422.
 - Yang sudah diketik user di dalam sebuah chat tetap ada di chat itu sampai chat-nya kedaluwarsa.
 
@@ -827,18 +827,15 @@ import kotlinx.serialization.encodeToString
 
 /** Yang SiPasti ingat soal user, hanya di HP ini. */
 class ProfileStore(private val file: File) {
-    data class Change(val added: List<String>, val removed: List<String>)
-
     private val _facts = MutableStateFlow(read())
     val facts = _facts.asStateFlow()
 
     /** sent: yang dikirim bersama pesannya. returned: about_user dari jawabannya. */
     @Synchronized
-    fun merge(sent: List<String>, returned: List<String>): Change {
-        val change = Change(added = returned - sent.toSet(), removed = sent - returned.toSet())
-        val gone = (change.added + change.removed).toSet()
-        write(_facts.value.filter { it !in gone } + change.added)
-        return change
+    fun merge(sent: List<String>, returned: List<String>) {
+        val added = returned - sent.toSet()
+        val removed = sent - returned.toSet()
+        write(_facts.value - (added + removed).toSet() + added)
     }
 
     @Synchronized
@@ -894,8 +891,6 @@ data class ChatState(
     /** Jawaban yang sedang ditulis. */
     val writing: String = "",
     val suggestions: List<String> = emptyList(),
-    /** Catatan soal user yang baru disimpan dari jawaban terakhir. */
-    val remembered: List<String> = emptyList(),
     val error: String? = null,
 )
 
@@ -946,7 +941,7 @@ class ChatViewModel(
         if (_state.value.working != null) return
         failed = null
         _state.update {
-            it.copy(working = "Sebentar ya...", writing = "", suggestions = emptyList(), remembered = emptyList(), error = null)
+            it.copy(working = "Sebentar ya...", writing = "", suggestions = emptyList(), error = null)
         }
         job = viewModelScope.launch {
             val facts = profile.facts.value
@@ -958,13 +953,12 @@ class ChatViewModel(
                         StreamEvent.Reset -> _state.update { it.copy(writing = "") }
                         is StreamEvent.Done -> {
                             val answer = event.response
-                            val change = profile.merge(facts, answer.aboutUser)
+                            profile.merge(facts, answer.aboutUser)
                             _state.update {
                                 it.copy(
                                     items = it.items + ChatItem.FromSiPasti(answer.answer, answer.cards, answer.sources),
                                     sessionId = answer.sessionId,
                                     suggestions = answer.suggestions,
-                                    remembered = change.added,
                                 )
                             }
                             answer.sessionId?.let { id -> history.save(HistoryItem.of(id, _state.value.items)) }
@@ -1084,10 +1078,6 @@ fun ChatScreen(viewModel: ChatViewModel) {
                 if (state.writing.isNotEmpty()) item { MarkdownText(state.writing) }
             }
             if (state.writing.isEmpty()) state.working?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            if (state.remembered.isNotEmpty()) {
-                // Beri tombol ke halaman "Yang SiPasti ingat" di sini.
-                Text("Kuingat: ${state.remembered.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall)
-            }
             state.error?.let { message ->
                 Text(message, color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { viewModel.retry() }) { Text("Coba lagi") }
