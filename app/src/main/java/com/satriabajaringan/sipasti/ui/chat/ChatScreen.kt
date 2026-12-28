@@ -169,19 +169,18 @@ private fun FloatingChatHeader(
             )
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             HeaderCircleButton(
                 iconRes = R.drawable.ic_back,
                 contentDescription = closeDescription,
                 onClick = onClose,
+                modifier = Modifier.align(Alignment.CenterStart),
             )
             Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.Start,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(start = 56.dp, end = 104.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = title,
@@ -198,11 +197,11 @@ private fun FloatingChatHeader(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Box {
+            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
                 Surface(
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.82f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                    shadowElevation = 6.dp,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -240,7 +239,7 @@ private fun FloatingChatHeader(
                     onDismissRequest = { menuOpen = false },
                     shape = MaterialTheme.shapes.large,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    shadowElevation = 8.dp,
                 ) {
                     ChatMenuItem(
                         label = "Share",
@@ -354,9 +353,10 @@ private fun HeaderCircleButton(
     iconRes: Int,
     contentDescription: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(48.dp)
             .clip(CircleShape)
             .clickable(role = Role.Button, onClick = onClick),
@@ -365,8 +365,8 @@ private fun HeaderCircleButton(
         Surface(
             modifier = Modifier.size(42.dp),
             shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.82f),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+            shadowElevation = 6.dp,
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -483,8 +483,7 @@ private fun MessageList(
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                shadowElevation = 4.dp,
+                shadowElevation = 6.dp,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -515,7 +514,7 @@ private fun EmptyChatGreeting() {
             color = MaterialTheme.colorScheme.primaryContainer,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             shape = SiPastiBubbleShape,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shadowElevation = 4.dp,
         ) {
             Text(
                 text = "Share barang dari Shopee atau Tokopedia, terus tanya apa aja. " +

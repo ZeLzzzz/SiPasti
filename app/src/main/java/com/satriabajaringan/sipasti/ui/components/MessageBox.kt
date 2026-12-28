@@ -36,7 +36,6 @@ fun MessageBox(
     val extra = MaterialTheme.sipastiColors
     val containerColor = if (isError) extra.errorPanel else colors.secondaryContainer
     val contentColor = if (isError) colors.onErrorContainer else colors.onSecondaryContainer
-    val borderColor = if (isError) extra.errorPanelBorder else colors.outlineVariant
     val iconRes = if (isError) R.drawable.ic_alert_circle else R.drawable.ic_info
     val iconTint = if (isError) colors.error else colors.onSecondaryContainer
 
@@ -45,7 +44,7 @@ fun MessageBox(
         color = containerColor,
         contentColor = contentColor,
         shape = MaterialTheme.shapes.medium,
-        border = BorderStroke(1.dp, borderColor),
+        shadowElevation = 4.dp,
     ) {
         Column(
             modifier = Modifier.padding(

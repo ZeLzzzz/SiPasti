@@ -62,22 +62,15 @@ private fun BasketCard(item: BasketItem, actions: ChatActions) {
     } else {
         MaterialTheme.colorScheme.surfaceContainerLowest
     }
-    val borderColor = if (isError) {
-        MaterialTheme.sipastiColors.errorPanelBorder
-    } else {
-        MaterialTheme.colorScheme.outlineVariant
-    }
 
-    OutlinedCard(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp),
         shape = MaterialTheme.shapes.medium,
-        colors = CardDefaults.outlinedCardColors(
-            containerColor = containerColor,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-        ),
-        border = BorderStroke(1.dp, borderColor),
+        color = containerColor,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 4.dp,
     ) {
         Row(
             modifier = Modifier

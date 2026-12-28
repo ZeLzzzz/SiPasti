@@ -68,7 +68,7 @@ fun Suggestions(
                 } else {
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 },
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 3.dp,
             ) {
                 Box(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -101,10 +101,10 @@ fun ChatInput(
 ) {
     var isFocused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(27.dp)
-    val borderColor = if (isFocused) {
-        MaterialTheme.colorScheme.primary
+    val borderStroke = if (isFocused) {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
     } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+        null
     }
 
     Surface(
@@ -113,8 +113,8 @@ fun ChatInput(
             .padding(horizontal = 20.dp, vertical = 12.dp),
         shape = shape,
         color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, borderColor),
-        shadowElevation = 4.dp,
+        border = borderStroke,
+        shadowElevation = 6.dp,
     ) {
         Row(
             modifier = Modifier
