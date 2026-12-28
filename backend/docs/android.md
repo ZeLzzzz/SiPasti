@@ -2,11 +2,16 @@
 
 Panduan ini untuk project Android di branch `main` (package `com.satriabajaringan.sipasti`, minSdk 26, Kotlin 2.0.21, Jetpack Compose). Kamu cukup paham dasar Kotlin dan Compose.
 
-> **API-nya berubah total.** `/api/v1/analyze` dan `/api/v1/analyze/stream` sudah tidak ada (404). Gantinya `/api/v1/chat` dan `/api/v1/chat/stream`. Tidak ada lagi `verdict`, `headline`, `needs_clarification`, atau `profile`: setiap jawaban adalah satu teks bebas, kadang dengan kartu barang. Kalau kamu sudah memakai versi lama, lihat [bagian 11](#11-pindah-dari-versi-lama).
+> **API-nya berubah total.** `/api/v1/analyze` dan `/api/v1/analyze/stream` sudah tidak ada (404). Gantinya `/api/v1/chat` dan `/api/v1/chat/stream`. Tidak ada lagi `verdict`, `headline`, `needs_clarification`, atau `profile`: setiap jawaban adalah satu teks bebas, kadang dengan kartu barang. Kalau kamu sudah memakai versi lama, lihat [bagian 10](#10-pindah-dari-versi-lama).
+
+> **Berubah 28 Desember 2026** (kalau kamu sudah memakai `/chat`):
+> - `about_user` hilang dari permintaan dan jawaban. SiPasti tidak lagi mengingat user antar chat. Hapus `ProfileStore`, halaman "Yang SiPasti ingat", dan file `catatan-user.json` di HP. Aplikasi yang masih mengirimnya tidak ditolak, tapi isinya diabaikan. Kalau modelmu mewajibkan `about_user` di jawaban, parsing-nya gagal.
+> - `cards` bisa sampai 10, dan link barang cuma ada di kartu, tidak di teks jawaban.
+> - `sources` tidak lagi memuat barang yang sudah punya kartu, jadi sering kosong.
 
 Mau lihat dulu jawabannya seperti apa? Buka [hasil-demo.md](hasil-demo.md), atau coba [demonya](https://sipasti-api.zelzz.dev/demo/).
 
-**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alurnya](#2-alurnya) · [3. Isi jawaban](#3-isi-jawaban) · [4. Jawaban yang mengalir](#4-jawaban-yang-mengalir-stream) · [5. Kartu barang](#5-kartu-barang-dari-share) · [6. Yang diingat soal user](#6-yang-diingat-soal-user) · [7. ViewModel dan layar](#7-viewmodel-dan-layar) · [8. Foto dan bubble](#8-foto-dan-bubble) · [9. Riwayat](#9-riwayat) · [10. Kalau gagal, dan batasnya](#10-kalau-gagal-dan-batasnya) · [11. Pindah dari versi lama](#11-pindah-dari-versi-lama)
+**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alurnya](#2-alurnya) · [3. Isi jawaban](#3-isi-jawaban) · [4. Jawaban yang mengalir](#4-jawaban-yang-mengalir-stream) · [5. Kartu barang](#5-kartu-barang-dari-share) · [6. ViewModel dan layar](#6-viewmodel-dan-layar) · [7. Foto dan bubble](#7-foto-dan-bubble) · [8. Riwayat](#8-riwayat) · [9. Kalau gagal, dan batasnya](#9-kalau-gagal-dan-batasnya) · [10. Pindah dari versi lama](#10-pindah-dari-versi-lama)
 
 ## 1. Jawaban pertama
 
@@ -131,8 +136,6 @@ data class ChatRequest(
     /** Barang yang dilampirkan sebagai kartu, paling banyak 3. */
     val links: List<ChatLink> = emptyList(),
     @SerialName("image_base64") val imageBase64: String? = null,
-    /** Semua catatan soal user yang tersimpan di HP. Kirim di setiap pesan, juga saat kosong. */
-    @SerialName("about_user") val aboutUser: List<String>? = null,
 )
 
 @Serializable
@@ -151,7 +154,6 @@ data class ChatResponse(
     val cards: List<ProductCard> = emptyList(),
     val sources: List<Source> = emptyList(),
     val suggestions: List<String> = emptyList(),
-    @SerialName("about_user") val aboutUser: List<String> = emptyList(),
 )
 
 /** Barang di jawaban, atau hasil /preview. Isinya dari halaman toko, bukan tulisan AI. */
@@ -355,10 +357,10 @@ flowchart TD
     S["User menekan Share di Tokopedia/Shopee<br/>atau menempel link"] --> P["/preview"]
     P --> K["Kartu barang di atas kolom chat,<br/>sampai 3, tetap ada saat panel ditutup"]
     K --> Q["User bertanya"]
-    Q --> C["/chat/stream<br/>message + links + about_user"]
+    Q --> C["/chat/stream<br/>message + links"]
     C --> T["Langkah yang sedang dikerjakan,<br/>lalu jawabannya mengalir"]
-    T --> A["Jawaban + kartu + sumber + saran<br/>simpan session_id dan about_user"]
-    A --> L["Pertanyaan lanjutan:<br/>session_id + message + about_user"]
+    T --> A["Jawaban + kartu + sumber + saran<br/>simpan session_id"]
+    A --> L["Pertanyaan lanjutan:<br/>session_id + message"]
     L --> C
 ```
 
@@ -384,8 +386,7 @@ Contoh asli. Tanda `…` berarti dipotong.
     {
       "url": "https://tk.tokopedia.com/ZStLt9VgT/"
     }
-  ],
-  "about_user": []
+  ]
 }
 ```
 
@@ -408,22 +409,12 @@ Contoh asli. Tanda `…` berarti dipotong.
       "image_url": "https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/f7f2dbdbf7174207bdc18972d3718abf~.jpeg"
     }
   ],
-  "sources": [
-    {
-      "title": "Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
-      "url": "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518"
-    },
-    {
-      "title": "Ulasan: Moondrop CHU 2 DSP In Ear Monitor Earphone With Mic & Type-C Plug - DSP",
-      "url": "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-in-ear-monitor-earphone-with-mic-type-c-plug-dsp-38518/review"
-    }
-  ],
+  "sources": [],
   "suggestions": [
     "ada yang lebih murah?",
     "bedanya DSP sama NON DSP apa?",
     "mic-nya bagus buat game?"
-  ],
-  "about_user": []
+  ]
 }
 ```
 
@@ -431,10 +422,9 @@ Contoh asli. Tanda `…` berarti dipotong.
 |---|---|---|---|
 | `session_id` | Kunci obrolan | `null` kalau chat-nya gagal disimpan | Simpan, jangan ditampilkan |
 | `answer` | Jawabannya: **Markdown ringan** (tebal, miring, daftar, link). Tidak ada judul, tabel, atau HTML | Tidak | Gelembung chat, lihat [Markdown](#markdown) |
-| `cards` | Barang yang disarankan atau dibandingkan, paling banyak 4 | **Ya, `[]`** | Kartu di bawah jawaban, ketuk untuk membuka `url` |
-| `sources` | Halaman yang benar-benar dibuka untuk jawaban ini | **Ya, `[]`** | Daftar terlipat, "Sumber (3)" |
+| `cards` | Barang yang disarankan atau dibandingkan, yang terbaik dulu. Biasanya 2 sampai 5, **paling banyak 10** kalau user minta | **Ya, `[]`** | Kartu di bawah jawaban, ketuk untuk membuka `url` |
+| `sources` | Halaman **lain** yang dibuka untuk jawaban ini. Halaman dan ulasan barang yang sudah punya kartu tidak ikut | **Sering, `[]`** | Daftar terlipat, "3 halaman lain dibuka". Kosong: jangan tampilkan apa-apa |
 | `suggestions` | Paling banyak 3 pesan lanjutan, dengan kata-kata user | **Ya, `[]`** | Tombol yang langsung mengirim teksnya |
-| `about_user` | Semua catatan soal user sekarang | **Ya, `[]`** | Lihat [bagian 6](#6-yang-diingat-soal-user) |
 
 Isi kartu:
 
@@ -442,7 +432,8 @@ Isi kartu:
 - `price_min_idr` dan `price_max_idr` hanya terisi kalau harganya tergantung varian.
 - `rating_count` itu jumlah yang memberi bintang, bukan jumlah ulasan. Jangan tulis "583 ulasan".
 - `image_url` bisa `null`, dan sebagian link foto cuma hidup satu sampai dua jam. Siapkan gambar pengganti, juga untuk Riwayat. Untuk menampilkan foto, library Coil bisa dipakai.
-- Data kartu dibaca dari halaman toko, jadi lebih bisa dipercaya daripada angka di dalam `answer`.
+- Data kartu dibaca dari toko, jadi lebih bisa dipercaya daripada angka di dalam `answer`. Barang yang halamannya belum dibuka SiPasti diisi dari daftar pencarian toko: `variant`, `price_min_idr`, `price_max_idr`, dan `rating_count` di situ `null` walaupun ada `rating`.
+- **`answer` tidak memuat link barang.** User yang minta "10 barang dengan link" mendapatkannya lewat kartu, jadi semua kartu harus tampil dan bisa diketuk, bukan cuma beberapa yang pertama.
 
 Jangan membuat logika dari isi `answer`: kata-katanya beda tiap kali.
 
@@ -517,7 +508,7 @@ data: {"delta":"kamu pilih varian "}
 …
 
 event: done
-data: {"session_id":"ses_9GuZg2Nn…","answer":"Bisa, asal kamu pilih varian **DSP** …","cards":[…],"sources":[…],"suggestions":[…],"about_user":[]}
+data: {"session_id":"ses_9GuZg2Nn…","answer":"Bisa, asal kamu pilih varian **DSP** …","cards":[…],"sources":[…],"suggestions":[…]}
 ```
 
 | Event | Isi `data` | Yang dilakukan aplikasi |
@@ -764,7 +755,6 @@ package com.satriabajaringan.sipasti
 import android.app.Application
 import com.satriabajaringan.sipasti.data.Basket
 import com.satriabajaringan.sipasti.data.HistoryStore
-import com.satriabajaringan.sipasti.data.ProfileStore
 import com.satriabajaringan.sipasti.data.SiPastiClient
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -775,89 +765,13 @@ class SiPastiApplication : Application() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     val client by lazy { SiPastiClient("https://sipasti-api.zelzz.dev", BuildConfig.SIPASTI_API_KEY) }
     val basket by lazy { Basket(client, scope) }
-    val profile by lazy { ProfileStore(File(filesDir, "catatan-user.json")) }
     val history by lazy { HistoryStore(File(filesDir, "riwayat.json")) }
 }
 ```
 
 Kartu bertahan selama prosesnya hidup. Kalau Android mematikan aplikasinya, kartu yang belum ditanyakan hilang.
 
-## 6. Yang diingat soal user
-
-SiPasti mengingat hal yang berguna untuk chat berikutnya: barang yang dimiliki user, ukuran, kebiasaan budget, keperluan. Tidak ada akun, dan server tidak menyimpannya di luar chat itu. **Aplikasilah yang menyimpan daftarnya di HP**, lalu mengirimnya di setiap pesan sebagai `about_user`.
-
-Contoh asli. Yang dikirim:
-
-```json
-{
-  "message": "aku barusan ganti hp ke poco x6, charger bawaannya berapa watt?",
-  "about_user": [
-    "HP: Samsung A54",
-    "Budget belanja biasanya mentok Rp600.000"
-  ]
-}
-```
-
-Yang kembali, di `about_user`:
-
-```json
-[
-  "Budget belanja biasanya mentok Rp600.000",
-  "HP: Poco X6"
-]
-```
-
-- Kirim `about_user` di **setiap** pesan, juga kalau kosong (`[]`). Daftar yang dikirim menggantikan yang diingat chat itu, jadi catatan yang dihapus user benar-benar tidak dipakai lagi.
-- Yang kembali selalu daftar lengkap. Catatan yang sudah berubah diganti, misalnya HP lama jadi HP baru.
-- Hadiah untuk orang lain, budget sekali pakai, kesehatan, dan kontak tidak disimpan. AI yang menilai jenisnya, jadi sesekali bisa keliru. Karena itu **user harus bisa melihat dan menghapusnya**: buat halaman "Yang SiPasti ingat" di Pengaturan. Di chat tidak perlu pemberitahuan apa pun.
-- Paling banyak 20 catatan disimpan. Server menolak lebih dari 30 catatan, atau catatan di atas 200 huruf, dengan 422.
-- Yang sudah diketik user di dalam sebuah chat tetap ada di chat itu sampai chat-nya kedaluwarsa.
-
-User bisa menghapus catatan saat jawaban masih dibuat. Kalau daftar dari server langsung ditimpa, catatan itu muncul lagi. Jadi terapkan perubahannya saja:
-
-`data/ProfileStore.kt`
-
-```kotlin
-package com.satriabajaringan.sipasti.data
-
-import java.io.File
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.serialization.encodeToString
-
-/** Yang SiPasti ingat soal user, hanya di HP ini. */
-class ProfileStore(private val file: File) {
-    private val _facts = MutableStateFlow(read())
-    val facts = _facts.asStateFlow()
-
-    /** sent: yang dikirim bersama pesannya. returned: about_user dari jawabannya. */
-    @Synchronized
-    fun merge(sent: List<String>, returned: List<String>) {
-        val added = returned - sent.toSet()
-        val removed = sent - returned.toSet()
-        write(_facts.value - (added + removed).toSet() + added)
-    }
-
-    @Synchronized
-    fun delete(fact: String) = write(_facts.value - fact)
-
-    @Synchronized
-    fun deleteAll() = write(emptyList())
-
-    private fun write(facts: List<String>) {
-        if (facts == _facts.value) return
-        file.writeText(SiPastiJson.encodeToString(facts))
-        _facts.value = facts
-    }
-
-    private fun read(): List<String> =
-        runCatching { SiPastiJson.decodeFromString<List<String>>(file.readText()) }.getOrDefault(emptyList())
-}
-```
-
-File kecil ini boleh dibaca dan ditulis langsung. Kalau `android:allowBackup` aktif, catatannya ikut tercadang ke akun Google user; keluarkan `catatan-user.json` lewat `data_extraction_rules.xml` kalau tidak mau.
-
-## 7. ViewModel dan layar
+## 6. ViewModel dan layar
 
 `ChatViewModel.kt`
 
@@ -871,7 +785,6 @@ import com.satriabajaringan.sipasti.data.ChatItem
 import com.satriabajaringan.sipasti.data.ChatRequest
 import com.satriabajaringan.sipasti.data.HistoryItem
 import com.satriabajaringan.sipasti.data.HistoryStore
-import com.satriabajaringan.sipasti.data.ProfileStore
 import com.satriabajaringan.sipasti.data.SiPastiClient
 import com.satriabajaringan.sipasti.data.SiPastiException
 import com.satriabajaringan.sipasti.data.StreamEvent
@@ -897,7 +810,6 @@ data class ChatState(
 class ChatViewModel(
     private val client: SiPastiClient,
     val basket: Basket,
-    val profile: ProfileStore,
     private val history: HistoryStore,
 ) : ViewModel() {
     private val _state = MutableStateFlow(ChatState())
@@ -944,16 +856,14 @@ class ChatViewModel(
             it.copy(working = "Sebentar ya...", writing = "", suggestions = emptyList(), error = null)
         }
         job = viewModelScope.launch {
-            val facts = profile.facts.value
             try {
-                client.chatStream(request.copy(aboutUser = facts)).collect { event ->
+                client.chatStream(request).collect { event ->
                     when (event) {
                         is StreamEvent.Working -> _state.update { it.copy(working = event.step.message) }
                         is StreamEvent.Text -> _state.update { it.copy(writing = it.writing + event.delta) }
                         StreamEvent.Reset -> _state.update { it.copy(writing = "") }
                         is StreamEvent.Done -> {
                             val answer = event.response
-                            profile.merge(facts, answer.aboutUser)
                             _state.update {
                                 it.copy(
                                     items = it.items + ChatItem.FromSiPasti(answer.answer, answer.cards, answer.sources),
@@ -1155,7 +1065,7 @@ private fun Answer(item: ChatItem.FromSiPasti) {
             card.url?.let { url -> TextButton(onClick = { open(url) }) { Text("Buka di ${card.marketplace}") } }
         }
         if (item.sources.isNotEmpty()) {
-            TextButton(onClick = { showSources = !showSources }) { Text("Sumber (${item.sources.size})") }
+            TextButton(onClick = { showSources = !showSources }) { Text("${item.sources.size} halaman lain dibuka") }
             if (showSources) item.sources.forEach { TextButton(onClick = { open(it.url) }) { Text(it.title) } }
         }
     }
@@ -1218,7 +1128,7 @@ class MainActivity : ComponentActivity() {
     private val app get() = application as SiPastiApplication
     private val viewModel: ChatViewModel by viewModels {
         viewModelFactory {
-            initializer { ChatViewModel(app.client, app.basket, app.profile, app.history) }
+            initializer { ChatViewModel(app.client, app.basket, app.history) }
         }
     }
 
@@ -1259,9 +1169,7 @@ class MainActivity : ComponentActivity() {
 }
 ```
 
-Halaman "Yang SiPasti ingat" cukup membaca `profile.facts` dan memanggil `profile.delete(fact)` atau `profile.deleteAll()`.
-
-## 8. Foto dan bubble
+## 7. Foto dan bubble
 
 Foto dikirim di `image_base64`, boleh di pesan mana pun: label laptop, kemasan, atau screenshot halaman toko. Fotonya dibaca dulu jadi teks, lalu ikut dipertimbangkan.
 
@@ -1330,9 +1238,9 @@ ini cocok buat hp ku?
 [Teks di layar user saat bertanya: Charger GaN 65W 3 Port … Rp189.000 …]
 ```
 
-Bentuk itu penting: yang di dalam kurung siku setelah baris kosong tidak dianggap kata-kata user, jadi tidak ikut diingat sebagai catatan soal user. Panjang seluruh `message` maksimal 4.000 huruf.
+Bentuk itu penting: yang di dalam kurung siku setelah baris kosong tidak dianggap kata-kata user, jadi angka di halaman toko tidak dikira budget user. Panjang seluruh `message` maksimal 4.000 huruf.
 
-## 9. Riwayat
+## 8. Riwayat
 
 Server tidak punya daftar obrolan, jadi Riwayat disimpan di HP. Obrolan di server hilang **7 hari setelah terakhir dipakai**. Setelah itu isinya masih bisa dibaca dari HP, tapi pesan baru dijawab 404, dan `retry()` memulai chat baru dengan barang yang sama.
 
@@ -1405,7 +1313,7 @@ class HistoryStore(private val file: File) {
 }
 ```
 
-## 10. Kalau gagal, dan batasnya
+## 9. Kalau gagal, dan batasnya
 
 `SiPastiClient` mengubah semua kegagalan jadi `SiPastiException`, jadi layar cukup menampilkan `messageFor(e)`.
 
@@ -1436,7 +1344,6 @@ Contoh asli:
 | Permintaan | **15 per menit per alamat IP**, termasuk `/preview` dan yang gagal. Satu Wi-Fi biasanya berbagi satu IP, jadi jatahnya dibagi satu tim |
 | `message` | 4.000 huruf |
 | `links` | 3 per pesan; `text`-nya 1.000 huruf |
-| `about_user` | 30 catatan, masing-masing 200 huruf |
 | Waktu satu jawaban | 75 detik, lalu dijawab dengan yang sudah ada |
 | Umur obrolan | 7 hari setelah terakhir dipakai |
 
@@ -1447,18 +1354,17 @@ Yang juga sering bikin bingung:
 - **Timeout.** Bawaan OkHttp cuma 10 detik. Pakai 120 seperti di `SiPastiClient`.
 - **Teks dobel di layar.** Event `reset` belum ditangani.
 - **Bintang-bintang di jawaban** (`**tebal**`). `answer` itu Markdown, lihat [bagian 3](#markdown).
-- **Catatan yang sudah dihapus muncul lagi.** Pakai `profile.merge()`, jangan menimpa daftarnya.
 - **401 padahal kunci sudah diisi.** Cek tidak ada spasi atau tanda kutip di `local.properties`, lalu Sync dan build ulang.
 - **`BuildConfig` tidak ditemukan.** Cek `buildConfig = true`, lalu build sekali.
 
-## 11. Pindah dari versi lama
+## 10. Pindah dari versi lama
 
 | Dulu | Sekarang |
 |---|---|
 | `/api/v1/analyze`, `/analyze/stream` | `/api/v1/chat`, `/chat/stream` |
 | `url` + `raw_text`, `compare_with` | `links: [{url, text}]`, sampai 3, di pesan mana pun |
 | `question` | `message` |
-| `profile` | `about_user`, daftar teks yang disimpan aplikasi |
+| `profile` | Tidak ada. SiPasti cuma tahu yang ditulis user di chat itu |
 | `status`, `clarification_question`, `missing_fields` | Tidak ada. Pertanyaan balik ada di `answer` |
 | `verdict`, `verdict_label`, `headline`, `summary`, `reasons`, `evidence` | Satu `answer` |
 | `product`, `compared_product`, `alternatives` | `cards` |

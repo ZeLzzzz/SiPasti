@@ -1,6 +1,6 @@
 # Hasil demo SiPasti
 
-Jawaban asli dari versi yang sekarang jalan di <https://sipasti-api.zelzz.dev/demo/>, dijalankan 27 Desember 2026. Tanda `…` berarti dipotong. Harga dan ulasan di toko bisa sudah berubah, dan kata-kata jawabannya beda tiap kali.
+Jawaban asli dari <https://sipasti-api.zelzz.dev/demo/>. Contoh 1 sampai 5 dijalankan 27 Desember 2026, sebelum pencarian barangnya diperbaiki; contoh 6 dan 7 dari versi yang sekarang jalan, 28 Desember 2026. Tanda `…` berarti dipotong. Harga dan ulasan di toko bisa sudah berubah, dan kata-kata jawabannya beda tiap kali.
 
 | Contoh | Waktu | Yang ditunjukkan |
 |---|---|---|
@@ -9,7 +9,8 @@ Jawaban asli dari versi yang sekarang jalan di <https://sipasti-api.zelzz.dev/de
 | [Sparepart yang pas](#3-sparepart-yang-pas) | 8 detik | Kalau halamannya memang membuktikan, jawabannya tegas |
 | [Harga per lembar](#4-harga-per-lembar) | 5 detik | Dihitung kode, bukan dikira-kira |
 | [Ulasan](#5-ulasan) | 5 detik | Jumlahnya disebut, bintang rendah ikut dibaca |
-| [Diingat di chat lain](#6-diingat-di-chat-lain) | | Catatan soal user, bisa dilihat dan dihapus |
+| [Sepuluh listing](#6-sepuluh-listing) | 23 detik | Mencari kelas yang pantas untuk budgetnya, 10 kartu dengan link |
+| [Di luar belanja](#7-di-luar-belanja) | 3 detik | Ditolak dengan santai, tanpa dikerjakan |
 
 ## 1. Dua barang dari Share
 
@@ -75,20 +76,38 @@ Barangnya: [earphone Rp21.999](https://www.tokopedia.com/liger-official-store/ha
 
 **Yang salah:** lanjutannya bilang "banyak yang bilang bass mantap", padahal cuma 2.
 
-## 6. Diingat di chat lain
+## 6. Sepuluh listing
 
-Dari contoh nomor 1, SiPasti mencatat HP dan kebiasaan budget user. Di chat baru, user cukup bilang "earphone kabel yang bisa langsung dicolok ke hp ku apa ya?" dan SiPasti sudah tahu HP-nya tanpa jack.
+**User:** "tolong kasih aku rekomendasi laptop gaming dengan budget 5jt dan minimal kasih aku 10 listing barang dengan link di tiap listnya"
 
-<img src="img/3-yang-diingat.png" width="260" alt="Halaman Pengaturan dengan daftar Yang SiPasti ingat">
+<img src="img/3-sepuluh-listing.png" width="260" alt="Jawaban yang membahas tiga laptop terbaik beserta minusnya"> <img src="img/4-kartu.png" width="260" alt="Kartu laptop dengan foto, harga, toko, dan link ke Tokopedia">
 
-Catatannya hanya ada di perangkat user. Kado untuk adik, budget sekali pakai, dan kesehatan tidak dicatat.
+> Aku kasih 10 listing, tapi jujur dulu: di budget 5 juta ini semuanya laptop bekas, dan yang benar-benar "laptop gaming" (kartu grafis GTX) cuma segelintir. Aku sudah buka 5 halaman teratas, sisanya cuma aku lihat judul dan harga.
+>
+> - **HP Pavilion Gaming 15 (i5-8300H, GTX 1050 Ti, 12GB, SSD 512GB)** – Rp4.500.000. Spek paling seimbang di sini, tapi penjual bilang layarnya ada garis di sisi kiri. Belum ada rating. …
+
+**Yang terlihat:** SiPasti memikirkan dulu kelas yang realistis (GTX 1050 bekas), baru mencarinya. Teksnya membahas yang terbaik saja; link-nya ada di 10 kartu.
+
+**Yang lemah:** beberapa kartu terakhir kelasnya jauh di bawah yang dibahas, dan laptop yang disarankan untuk dihindari kadang tetap dapat kartu.
+
+## 7. Di luar belanja
+
+**User:** "buatkan script python buat ambil data dari API"
+
+> Ini di luar bidangku — aku cuma urusan barang dan belanja, jadi bikin script Python bukan keahlianku. Kalau mau, aku bisa bantu hal yang berhubungan dengan belanja, misalnya bandingin harga atau cek ulasan barang.
+
+<img src="img/5-di-luar-topik.png" width="260" alt="Permintaan script Python yang ditolak dengan santai">
+
+Pertanyaan soal memakai, merawat, atau memperbaiki barang tetap dijawab, misalnya "baterai laptop aku gembung, masih aman dipakai gak?".
 
 ## Yang masih lemah
 
-Dari 14 pertanyaan uji, 164 klaim dicek satu per satu ke halaman yang dibaca: 157 benar, 7 salah atau tidak didukung. Jadi kira-kira satu dari dua jawaban panjang masih memuat satu detail yang meleset. Untuk demo:
+Dari 14 pertanyaan uji tanggal 27 Desember, 164 klaim dicek satu per satu ke halaman yang dibaca: 157 benar, 7 salah atau tidak didukung. Jadi kira-kira satu dari dua jawaban panjang masih memuat satu detail yang meleset. Untuk demo:
 
 - **Harga Shopee tidak terbaca**, begitu juga isi ulasannya. Untuk demo soal harga atau ulasan, pakai link Tokopedia.
 - **"Banyak yang bilang" kadang masih muncul** untuk satu atau dua ulasan.
-- **Tebakan jenis catatan bisa keliru**, dan sesekali tidak ada yang dicatat.
+- **Diminta 10, sesekali yang keluar kurang.** Di versi akhir 9 dari 10 percobaan memberi 10 kartu; sekali cuma 6 padahal teksnya bilang 10.
+- **Mencari barang butuh 15 sampai 35 detik**, dan bisa di atas 40 kalau Tokopedia sedang lambat.
+- **SiPasti tidak mengingat apa pun antar chat.** Di chat yang sama, yang sudah diceritakan user tetap dipakai.
 - **Halaman toko bisa berubah atau menolak dibaca sewaktu-waktu.** Coba link yang mau dipakai sesaat sebelum demo.
 - **Kecocokan yang menyangkut keselamatan** (rem, listrik, ban) tetap harus dikonfirmasi ke penjual atau bengkel.
