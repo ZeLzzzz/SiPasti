@@ -203,10 +203,16 @@ def flow():
     share(SHARE_1, component=False)
     wait("SiPasti")
     shot("05-daftar-share")
-    if not any("Membuka produk" in n[0] or "Hapus" == n[0] for n in nodes()):
-        tap("SiPasti", exact=False)
-        if any(n[0].lower() == "just once" for n in nodes()):
-            tap(next(n[0] for n in nodes() if n[0].lower() == "just once"))
+    for _ in range(5):
+        labels = [n[0] for n in nodes()]
+        once = next((label for label in labels if label.lower() == "just once"), None)
+        if "Tutup panel" in labels:
+            break
+        # Ketukan di emulator yang lambat kadang tidak terbaca, jadi diulang.
+        tap("SiPasti")
+        if once and in_front() != PACKAGE:
+            tap(once)
+        time.sleep(3)
     wait("Moondrop")
     shot("06-share-satu-kartu")
     assert not chats(), "Belum boleh bertanya sebelum user bertanya"
