@@ -90,17 +90,23 @@ fun ChatScreen(
             val basketHeight = ((maxHeight - 300.dp) / 2).coerceIn(88.dp, 240.dp)
 
             Column(Modifier.fillMaxSize()) {
-                // Di atas daftarnya, bukan menumpuk: tulisan obrolan tidak pernah lewat di belakang judul,
-                // dan pesan pertama mulai di bawah kepala chat walaupun hurufnya besar.
-                if (!isVeryShort) {
-                    ChatHeader(
+                Box(Modifier.weight(1f)) {
+                    MessageList(
                         state = state,
                         actions = actions,
-                        closeDescription = closeText,
-                        onOpenDialog = { dialog = it },
+                        topInset = if (isVeryShort) 16.dp else 76.dp,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                    if (!isVeryShort) {
+                        FloatingChatHeader(
+                            state = state,
+                            actions = actions,
+                            closeDescription = closeText,
+                            onOpenDialog = { dialog = it },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
                 }
-                MessageList(state, actions, hasTopFade = !isVeryShort, modifier = Modifier.weight(1f))
                 if (state.notice != null) {
                     MessageBox(
                         message = state.notice,
@@ -141,15 +147,16 @@ fun ChatScreen(
     }
 }
 
-/** Kepala chat ala Gemini mobile: tombol bulat kiri + judul tengah + pil (Chat baru & Menu) kanan. */
+/** Header mengambang ala Gemini mobile: tombol bulat kiri + judul tengah + pil (Chat baru & Menu) kanan. */
 @Composable
-private fun ChatHeader(
+private fun FloatingChatHeader(
     state: ChatUiState,
     actions: ChatActions,
     closeDescription: String,
     onOpenDialog: (ChatDialog) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val bg = MaterialTheme.colorScheme.background
     val title = state.customTitle ?: state.productName
     val lastAnswer = state.messages.filterIsInstance<ChatMessage.FromSiPasti>().lastOrNull()?.answer
     var menuOpen by remember { mutableStateOf(false) }
@@ -157,7 +164,14 @@ private fun ChatHeader(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, top = 10.dp, end = 16.dp, bottom = 2.dp),
+            .background(
+                Brush.verticalGradient(
+                    0f to bg.copy(alpha = 0.94f),
+                    0.65f to bg.copy(alpha = 0.72f),
+                    1f to Color.Transparent,
+                ),
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             HeaderCircleButton(
@@ -353,7 +367,7 @@ private fun HeaderCircleButton(
 private fun MessageList(
     state: ChatUiState,
     actions: ChatActions,
-    hasTopFade: Boolean,
+    topInset: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -365,7 +379,7 @@ private fun MessageList(
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(top = 16.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(top = topInset, bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             itemsIndexed(state.messages) { index, message ->
@@ -420,15 +434,6 @@ private fun MessageList(
         }
 
         val bg = MaterialTheme.colorScheme.background
-        if (hasTopFade) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(16.dp)
-                    .background(Brush.verticalGradient(listOf(bg, Color.Transparent))),
-            )
-        }
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)

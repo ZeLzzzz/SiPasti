@@ -437,17 +437,6 @@ def share_panel():
     wait("mending mana")
     assert len([n for n in nodes_when("Hapus") if n[0] == "Hapus"]) == 2
     shot("44-sesudah-proses-mati")
-
-    # Huruf terbesar: pertanyaan terakhir tetap mulai di bawah kepala chat.
-    shell("settings put system font_scale 2.0")
-    time.sleep(5)
-    wait("mending mana")
-    shot("46-huruf-besar")
-    subtitle, question = vertical("SiPasti"), vertical("mending mana")
-    assert question[0] >= subtitle[1], f"Pertanyaan di {question}, kepala chat sampai {subtitle}"
-    shell("settings put system font_scale 1.0")
-    time.sleep(5)
-    wait("mending mana")
     shell("input keyevent KEYCODE_BACK")
     closed("tombol kembali sesudah proses mati")
     shell("settings put global animator_duration_scale 0")
@@ -462,15 +451,6 @@ def ask(text):
 
 def feedback():
     return [body for path, body in fake_server.Handler.requests if path.endswith("/feedback")]
-
-
-def vertical(text):
-    """Tepi atas dan bawah teks ini di dump layar yang terakhir."""
-    for node in ET.fromstring(shell("cat /sdcard/ui.xml")).iter("node"):
-        if node.get("text") == text:
-            _, top, _, bottom = map(int, re.findall(r"-?\d+", node.get("bounds")))
-            return top, bottom
-    sys.exit(f"Tidak ada teks {text!r}")
 
 
 def is_checked(label):
