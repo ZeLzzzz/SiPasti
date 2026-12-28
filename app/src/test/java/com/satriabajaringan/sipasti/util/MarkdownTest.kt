@@ -17,6 +17,14 @@ class MarkdownTest {
     }
 
     @Test
+    fun `teks untuk disalin tanpa tanda Markdown, paragraf dan link tetap ada`() {
+        assertEquals(
+            "Ambil DSP yang ini.\n\n• Moondrop: 4,9\n2. dua (https://a.id/x)",
+            plainText("Ambil **DSP** yang *ini*.\n\n- **Moondrop**: 4,9\n2. [dua](https://a.id/x)\n"),
+        )
+    }
+
+    @Test
     fun `tanda yang belum ditutup tampil apa adanya`() {
         assertEquals(listOf(Span("Ambil **teb")), parseMarkdown("Ambil **teb").single().spans)
         assertEquals(listOf(Span("Lihat [ini](https://a")), parseMarkdown("Lihat [ini](https://a").single().spans)

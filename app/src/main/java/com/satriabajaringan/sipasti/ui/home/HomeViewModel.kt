@@ -28,7 +28,9 @@ class HomeViewModel(
     fun openChat(id: String) = chat.open(id)
 
     private fun toUiState(archive: ChatArchive, basket: List<BasketItem>) = HomeUiState(
-        chats = archive.chats.map { HomeChat(it.id, it.title, timeText(it.lastUsedAt)) },
+        chats = archive.chats
+            .sortedByDescending { it.isPinned } // selain itu urutannya tetap
+            .map { HomeChat(it.id, it.title, timeText(it.lastUsedAt), it.isPinned) },
         hasOpenChat = archive.currentId != null,
         waitingProducts = basket.size,
     )

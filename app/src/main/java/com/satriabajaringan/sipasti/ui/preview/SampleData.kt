@@ -3,6 +3,7 @@ package com.satriabajaringan.sipasti.ui.preview
 import com.satriabajaringan.sipasti.data.model.BasketItem
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.model.ProductCard
+import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Source
 import com.satriabajaringan.sipasti.data.model.Step
 import com.satriabajaringan.sipasti.ui.chat.ChatError
@@ -89,7 +90,8 @@ object SampleData {
     val chatStreaming = chatWorking.copy(writing = halfWritten)
     val chatAnswer = ChatUiState(
         productName = earphone.title,
-        messages = listOf(compareQuestion, answer),
+        savedTitle = earphone.title.orEmpty(),
+        messages = listOf(compareQuestion, answer.copy(rating = Rating.UP)),
         suggestions = suggestions,
     )
     val chatError = ChatUiState(
@@ -100,7 +102,7 @@ object SampleData {
 
     val home = HomeUiState(
         chats = listOf(
-            HomeChat("1", earphone.title.orEmpty(), "28 Des, 14.05"),
+            HomeChat("1", earphone.title.orEmpty(), "28 Des, 14.05", isPinned = true),
             HomeChat("2", "rice cooker kecil buat kos budget 300rb", "27 Des, 20.31"),
         ),
         hasOpenChat = true,

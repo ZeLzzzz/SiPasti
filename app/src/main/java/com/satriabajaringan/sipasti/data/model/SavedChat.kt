@@ -3,6 +3,8 @@ package com.satriabajaringan.sipasti.data.model
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+const val MAX_TITLE_LENGTH = 100
+
 /** Satu gelembung di chat. */
 @Serializable
 sealed interface ChatMessage {
@@ -22,6 +24,10 @@ sealed interface ChatMessage {
         val answer: String,
         val cards: List<ProductCard> = emptyList(),
         val sources: List<Source> = emptyList(),
+        /** Hanya jempol yang sudah diterima server. */
+        val rating: Rating = Rating.NONE,
+        /** Dibuat saat pertama dinilai, lalu dipakai terus supaya jempol berikutnya menggantikan yang lama. */
+        val feedbackId: String? = null,
     ) : ChatMessage
 }
 
@@ -33,12 +39,17 @@ data class SavedChat(
     val messages: List<ChatMessage>,
     val suggestions: List<String> = emptyList(),
     val lastUsedAt: Long,
+    /** Nama dari "Ganti nama". null: memakai nama barang atau pertanyaan pertama. */
+    val customTitle: String? = null,
+    val isPinned: Boolean = false,
 ) {
-    val title: String
-        get() {
-            val first = messages.firstNotNullOfOrNull { it as? ChatMessage.FromUser }
-            return first?.products?.firstOrNull()?.title ?: first?.text.orEmpty()
-        }
+    val title: String get() = customTitle ?: defaultTitle(messages)
+}
+
+/** Nama barang pertama, atau pertanyaan pertama kalau tanpa barang. */
+fun defaultTitle(messages: List<ChatMessage>): String {
+    val first = messages.firstNotNullOfOrNull { it as? ChatMessage.FromUser }
+    return first?.products?.firstOrNull()?.title ?: first?.text.orEmpty()
 }
 
 /** Isi file riwayat. */

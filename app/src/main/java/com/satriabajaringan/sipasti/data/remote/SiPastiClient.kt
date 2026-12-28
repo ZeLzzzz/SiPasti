@@ -1,5 +1,6 @@
 package com.satriabajaringan.sipasti.data.remote
 
+import com.satriabajaringan.sipasti.data.model.FeedbackRequest
 import com.satriabajaringan.sipasti.data.model.ProductCard
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -45,6 +46,19 @@ class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
             throw e.toSiPasti()
         } catch (e: SerializationException) {
             throw SiPastiException.ServerError("Jawaban server tidak terbaca")
+        }
+    }
+
+    /** Mengirim jempol atau masukan. Selesai tanpa exception berarti sudah diterima server. */
+    suspend fun sendFeedback(request: FeedbackRequest) = withContext(Dispatchers.IO) {
+        val body = SiPastiJson.encodeToString(FeedbackRequest.serializer(), request)
+        val call = http.newCall(post("/api/v1/feedback", body))
+        // Tidak menunggu model AI, jadi tidak perlu menunggu selama chat.
+        call.timeout().timeout(20, TimeUnit.SECONDS)
+        try {
+            call.await().use { response -> if (!response.isSuccessful) throw response.toException() }
+        } catch (e: IOException) {
+            throw e.toSiPasti()
         }
     }
 

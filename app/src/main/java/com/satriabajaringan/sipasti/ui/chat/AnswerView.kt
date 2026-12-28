@@ -1,10 +1,7 @@
 package com.satriabajaringan.sipasti.ui.chat
 
-import android.content.Intent
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,12 +14,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -30,15 +27,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Source
 import com.satriabajaringan.sipasti.ui.components.MarkdownText
 import com.satriabajaringan.sipasti.ui.components.ProductCardView
@@ -55,7 +50,14 @@ internal val SiPastiBubbleShape = RoundedCornerShape(
 
 /** Satu jawaban yang sudah selesai (gaya bersih ala Gemini mobile: tanpa bubble, aksi ikon, disclaimer). */
 @Composable
-fun AnswerView(answer: ChatMessage.FromSiPasti, onOpenLink: (String) -> Unit, modifier: Modifier = Modifier) {
+fun AnswerView(
+    answer: ChatMessage.FromSiPasti,
+    onOpenLink: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    onCopy: () -> Unit = {},
+    onShare: () -> Unit = {},
+    onRate: (Rating) -> Unit = {},
+) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MarkdownText(
             text = answer.answer,
@@ -73,7 +75,7 @@ fun AnswerView(answer: ChatMessage.FromSiPasti, onOpenLink: (String) -> Unit, mo
             }
             Sources(label = label, sources = answer.sources, onOpenLink = onOpenLink)
         }
-        AnswerActionRow(answerText = answer.answer)
+        AnswerActionRow(answer.rating, onCopy, onShare, onRate)
         // Jawaban tidak boleh terlihat seperti kepastian, jadi kalimat ini jangan dihapus.
         Text(
             text = "Jawaban SiPasti bisa salah. Cek lagi di halaman toko sebelum checkout.",
@@ -85,11 +87,12 @@ fun AnswerView(answer: ChatMessage.FromSiPasti, onOpenLink: (String) -> Unit, mo
 
 /** Baris aksi ala Gemini mobile: Salin, Bagikan, Jempol atas, Jempol bawah. */
 @Composable
-private fun AnswerActionRow(answerText: String) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    // 0 = netral, 1 = suka, -1 = kurang membantu (state lokal; backend belum ada endpoint feedback).
-    var feedback by rememberSaveable(answerText) { mutableIntStateOf(0) }
+private fun AnswerActionRow(
+    rating: Rating,
+    onCopy: () -> Unit,
+    onShare: () -> Unit,
+    onRate: (Rating) -> Unit,
+) {
     val muted = MaterialTheme.sipastiColors.onSurfaceMuted
 
     Row(
@@ -97,10 +100,7 @@ private fun AnswerActionRow(answerText: String) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(
-            onClick = {
-                clipboard.setText(AnnotatedString(answerText))
-                Toast.makeText(context, "Jawaban disalin", Toast.LENGTH_SHORT).show()
-            },
+            onClick = onCopy,
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
@@ -111,13 +111,7 @@ private fun AnswerActionRow(answerText: String) {
             )
         }
         IconButton(
-            onClick = {
-                val intent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, answerText)
-                }
-                context.startActivity(Intent.createChooser(intent, "Bagikan jawaban"))
-            },
+            onClick = onShare,
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
@@ -127,26 +121,33 @@ private fun AnswerActionRow(answerText: String) {
                 tint = muted,
             )
         }
-        IconButton(
-            onClick = { feedback = if (feedback == 1) 0 else 1 },
+        // Terisi kalau dipilih, supaya tidak hanya dibedakan lewat warna.
+        IconToggleButton(
+            checked = rating == Rating.UP,
+            onCheckedChange = { onRate(if (it) Rating.UP else Rating.NONE) },
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_thumb_up),
+                painter = painterResource(
+                    if (rating == Rating.UP) R.drawable.ic_thumb_up_filled else R.drawable.ic_thumb_up,
+                ),
                 contentDescription = "Jawaban membantu",
                 modifier = Modifier.size(20.dp),
-                tint = if (feedback == 1) MaterialTheme.colorScheme.primary else muted,
+                tint = if (rating == Rating.UP) MaterialTheme.colorScheme.primary else muted,
             )
         }
-        IconButton(
-            onClick = { feedback = if (feedback == -1) 0 else -1 },
+        IconToggleButton(
+            checked = rating == Rating.DOWN,
+            onCheckedChange = { onRate(if (it) Rating.DOWN else Rating.NONE) },
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
-                painter = painterResource(R.drawable.ic_thumb_down),
+                painter = painterResource(
+                    if (rating == Rating.DOWN) R.drawable.ic_thumb_down_filled else R.drawable.ic_thumb_down,
+                ),
                 contentDescription = "Jawaban kurang membantu",
                 modifier = Modifier.size(20.dp),
-                tint = if (feedback == -1) MaterialTheme.colorScheme.error else muted,
+                tint = if (rating == Rating.DOWN) MaterialTheme.colorScheme.error else muted,
             )
         }
     }
