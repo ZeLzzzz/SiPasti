@@ -83,18 +83,43 @@ fun ProductCardView(product: ProductCard, onClick: () -> Unit, modifier: Modifie
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val shopAndRating = listOfNotNull(
-                        product.shop,
-                        product.rating?.let { "Rating " + ratingText(it, product.ratingCount) },
-                    )
-                    if (shopAndRating.isNotEmpty()) {
-                        Text(
-                            text = shopAndRating.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.sipastiColors.onSurfaceMuted,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    if (product.shop != null || product.rating != null) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            product.shop?.let { shop ->
+                                Text(
+                                    text = shop,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.sipastiColors.onSurfaceMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
+                                )
+                            }
+                            if (product.shop != null && product.rating != null) {
+                                Text(
+                                    text = "·",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.sipastiColors.onSurfaceMuted,
+                                )
+                            }
+                            product.rating?.let { rating ->
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_star_filled),
+                                    contentDescription = "Rating",
+                                    modifier = Modifier.size(13.dp),
+                                    tint = MaterialTheme.sipastiColors.ratingStar,
+                                )
+                                Text(
+                                    text = ratingText(rating, product.ratingCount),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.sipastiColors.onSurfaceMuted,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }

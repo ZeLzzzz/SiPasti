@@ -38,6 +38,7 @@ val OnErrorDark = Color(0xFF410E0B)
 val ErrorPanelBg = Color(0xFF4A1F1A)
 val ErrorPanelBorderColor = Color(0xFF7A342C)
 val SuccessGreen = Color(0xFF7BE8B0)
+val RatingStarYellow = Color(0xFFFBBF24)
 
 @Immutable
 data class SiPastiExtraColors(
@@ -45,6 +46,7 @@ data class SiPastiExtraColors(
     val errorPanel: Color = ErrorPanelBg,
     val errorPanelBorder: Color = ErrorPanelBorderColor,
     val success: Color = SuccessGreen,
+    val ratingStar: Color = RatingStarYellow,
 )
 
 val LocalSiPastiColors = staticCompositionLocalOf { SiPastiExtraColors() }
