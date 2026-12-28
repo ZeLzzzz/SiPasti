@@ -179,6 +179,23 @@ describe("streaming", () => {
     expect(last.data.answer).toBe(shown);
   });
 
+  it("never streams a dash, whatever it is split over, nor puts one in steps and suggestions", async () => {
+    stubLlm({
+      web,
+      steps: [
+        { tools: [{ name: "cari_web", input: { kata_kunci: "ew300 \u2014 ulasan" } }] },
+        "**EW300** \u2014 Rp379.000 \u2014 suaranya jernih\u2014dan ringan.\n\u2014 kabelnya 1\u20132 meter \u2014\n@KARTU:\n@SARAN: yang 65W\u2013100W? | murah \u2014 awet",
+      ],
+    });
+    const body = await (await send("/api/v1/chat/stream", { message: "bagus?" })).text();
+    expect(body).not.toMatch(/[\u2012-\u2015]/);
+    const seen = events(body);
+    const last = seen.at(-1)!.data;
+    expect(seen.filter((e) => e.event === "text").map((e) => e.data.delta).join("")).toBe(last.answer);
+    expect(last.answer).toBe("**EW300**, Rp379.000, suaranya jernih, dan ringan.\n- kabelnya 1-2 meter");
+    expect(last.suggestions).toEqual(["yang 65W-100W?", "murah, awet"]);
+  });
+
   it("keeps an answer that broke off, and reports a failure when there is none", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     stubLlm({ steps: ["Jawaban yang terpo"], cutOff: true });
@@ -337,7 +354,7 @@ describe("product lists", () => {
       return (await chat({ message: "tas" })).answer;
     };
     // The unrated second product is listed after the others.
-    expect(await ask("Ini.\n@KARTU: BRG3\n@SARAN:")).toBe("Ini.\n\nBuat toko yang belum punya rating dan penjualan: bayar dan chat cuma di dalam Tokopedia, ya.");
+    expect(await ask("Ini.\n@KARTU: BRG3\n@SARAN:")).toBe("Ini.\n\nAda toko yang belum punya rating dan penjualan, jadi bayar dan chat-nya di dalam Tokopedia aja.");
     expect(await ask("Ini, bayar cuma di dalam Tokopedia.\n@KARTU: BRG3\n@SARAN:")).toBe("Ini, bayar cuma di dalam Tokopedia.");
     expect(await ask("Ini.\n@KARTU: BRG1\n@SARAN:")).toBe("Ini.");
   }, 30_000);
@@ -463,6 +480,16 @@ describe("long chats", () => {
     },
     { role: "assistant", content: [{ type: "text", text: `jawab ${n}` }] },
   ];
+
+  it("gives the model its old answers without dashes, and what others wrote as it is", () => {
+    const sent = shortenHistory([
+      { role: "user", content: "A \u2014 B" },
+      { role: "assistant", content: "Bagus \u2014 tapi mahal." },
+      { role: "assistant", content: [{ type: "text", text: "Tahun 2018\u20132019 \u2014 jangan." }] },
+    ]);
+    expect(sent.map((m) => (typeof m.content === "string" ? m.content : (m.content[0] as { text: string }).text)))
+      .toEqual(["A \u2014 B", "Bagus, tapi mahal.", "Tahun 2018-2019, jangan."]);
+  });
 
   it("cuts old pages, keeps their first facts, and in the end only what was said", () => {
     const sent = shortenHistory([...Array.from({ length: 9 }, (_, i) => turn(i)).flat(), { role: "user", content: "terakhir" }]);

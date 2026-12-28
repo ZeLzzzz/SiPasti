@@ -1,3 +1,5 @@
+import { beforeGrowingAnnouncement, withoutAnnouncements } from "./announcements.js";
+import { GROWING_DASH, withoutDashes } from "./dashes.js";
 import { stripThinkingTags } from "./modelOutput.js";
 
 const MARKERS = ["@RUSAK:", "@KARTU:", "@SARAN:"];
@@ -10,6 +12,9 @@ const BRACKETED_CODES = / ?\(((?:BRG|P)\d+(?:(?:,| dan|, dan| &) (?:BRG|P)\d+)*)
 /** The end of a text that may still become a code. */
 const GROWING_CODE = / ?(?:\((?:(?:B|BR|BRG|P)(?:\d[\dBRGPdan&, ]*)?)?|\b(?:B|BR|BRG\d*))?$/i;
 const wordsOf = (text: string): string[] => text.toLowerCase().match(/[a-z0-9]{2,}/g) ?? [];
+
+/** What the model wrote, without what makes it read like a machine. */
+export const plainWriting = (text: string) => withoutAnnouncements(withoutDashes(text));
 
 /** Splits what the model writes, while it is being written, into the answer and the lines for the app. */
 export class AnswerText {
@@ -40,7 +45,7 @@ export class AnswerText {
       brokenIds: codes(line("RUSAK") ?? ""),
       suggestions: (line("SARAN") ?? "")
         .split("|")
-        .map((s) => s.replace(/^[\s"*\d.)-]+|[\s"*]+$/g, ""))
+        .map((s) => withoutDashes(s.replace(/^[\s"*\d.)-]+|[\s"*]+$/g, "")))
         .filter((s) => s.length > 2 && s.length <= 80)
         .slice(0, MAX_SUGGESTIONS),
     };
@@ -57,14 +62,19 @@ export class AnswerText {
       .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, "")
       .trimStart()
       .replace(TRAILER, "");
-    if (!writing) return this.withoutCodes(text.trimEnd());
+    if (!writing) return this.clean(text.trimEnd());
     if ("<think>".startsWith(text.toLowerCase())) return "";
     // Hold back a last line that may still turn into a line for the app.
     const lineStart = text.lastIndexOf("\n") + 1;
     const line = text.slice(lineStart).replace(DECORATION, "");
-    if (MARKERS.some((marker) => marker.startsWith(line))) return this.withoutCodes(text.slice(0, lineStart).trimEnd());
-    // The same for a last word that may turn out to be a code.
-    return this.withoutCodes(text.replace(GROWING_CODE, ""));
+    if (MARKERS.some((marker) => marker.startsWith(line))) return this.clean(text.slice(0, lineStart).trimEnd());
+    // The same for a last word that may turn out to be a code, a dash until it is clear what it joins, and
+    // the first words of a sentence that may be left out.
+    return this.clean(beforeGrowingAnnouncement(text.replace(GROWING_CODE, "").replace(GROWING_DASH, "")));
+  }
+
+  private clean(text: string): string {
+    return plainWriting(this.withoutCodes(text));
   }
 
   /** The user does not know the codes, but models now and then write them, mostly behind a name. */

@@ -122,7 +122,7 @@ function mockIdentifyDevice(
       device_name: "Apple MacBook Pro 14-inch (M3)",
       category: "Laptop",
       specs: {
-        charging_input: "USB-C PD 67W–96W / MagSafe 3",
+        charging_input: "USB-C PD 67W-96W / MagSafe 3",
         screen_size: "14.2 inch",
         recommended_charger: "65W (single) / 100W (multi-device)",
         file_info: `${file.filename} (${sizeKb} KB)`,
@@ -181,7 +181,7 @@ function mockIdentifyDevice(
     device_name: "Portable USB-C Device (Mock Vision)",
     category: "Electronics",
     specs: {
-      charging_input: "USB-C PD 20W–65W",
+      charging_input: "USB-C PD 20W-65W",
       content_type: file.contentType || "application/octet-stream",
       file_info: `${file.filename} (${sizeKb} KB)`,
       note: "Set VISION_PROVIDER/LLM API key in .env for live device identification.",

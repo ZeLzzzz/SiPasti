@@ -1,9 +1,9 @@
 import type { ProductCard } from "../schemas.js";
 
 /** "Yang aku lewati: A (Rp1), B (Rp2)": everything that follows is meant. */
-const BEFORE = /(?:gugur|(?:tidak|nggak|gak)(?: \w+)? (?:ku)?(?:masuk|tawar|rekomendasi|saran)\w*|(?:ku ?)?(?:lewati|lewatkan|coret|buang|hindari|keluarkan)|jangan (?:beli|dibeli|ambil|pilih))[^.:]{0,60}:/i;
+const BEFORE = /(?:gugur|(?:tidak|nggak|gak)(?: \w+)? (?:ku)?(?:masuk|tawar|rekomendasi|saran)\w*|(?:ku ?)?(?:lewati|lewatkan|skip|coret|buang|hindari|keluarkan)|jangan (?:beli|dibeli|ambil|pilih))[^.:]{0,60}:/i;
 /** "A (Rp1) tidak aku masukkan": only the last one named is meant. */
-const AFTER = /\b(?:gugur|(?:tidak|nggak|gak)(?: \w+)? (?:ku)?(?:masuk|tawar|rekomendasi|saran)(?:kan|in)\b|(?:aku|ku) ?(?:lewati|lewatkan|coret|buang|hindari|keluarkan)|jangan (?:beli|dibeli|diambil))/i;
+const AFTER = /\b(?:gugur|(?:tidak|nggak|gak)(?: \w+)? (?:ku)?(?:masuk|tawar|rekomendasi|saran)(?:kan|in)\b|(?:aku|ku) ?(?:lewati|lewatkan|skip|coret|buang|hindari|keluarkan)|jangan (?:beli|dibeli|diambil))/i;
 
 /** The cards that the answer itself says it dropped. A product is known by its price, when only one has it. */
 export function findRejected(answer: string, offered: ProductCard[]): ProductCard[] {
