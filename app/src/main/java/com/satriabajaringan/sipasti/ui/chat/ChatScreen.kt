@@ -1,8 +1,15 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,14 +23,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
@@ -34,6 +49,7 @@ import com.satriabajaringan.sipasti.ui.components.TopBar
 import com.satriabajaringan.sipasti.ui.preview.SampleData
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import com.satriabajaringan.sipasti.util.messageFor
+import kotlinx.coroutines.launch
 
 /** Layar chat, dipakai panel Share dan aplikasi. Bagian-bagiannya ada di file lain di folder ini. */
 @Composable
@@ -69,7 +85,12 @@ fun ChatScreen(
                         onRightClick = actions.onNewChat,
                     )
                 }
-                MessageList(state, actions, Modifier.weight(1f))
+                MessageList(
+                    state = state,
+                    actions = actions,
+                    showSuggestions = !isVeryShort,
+                    modifier = Modifier.weight(1f),
+                )
                 if (state.notice != null) {
                     MessageBox(
                         message = state.notice,
@@ -80,7 +101,6 @@ fun ChatScreen(
                 }
                 if (!isVeryShort) {
                     BasketCards(state.basket, actions, Modifier.heightIn(max = basketHeight))
-                    Suggestions(state.suggestions, enabled = state.canSend, onClick = actions.onSuggestionClick)
                 }
                 ChatInput(
                     text = input,
@@ -93,42 +113,107 @@ fun ChatScreen(
     }
 }
 
-/** Isi obrolan, dari yang paling lama. */
+/** Isi obrolan, dari yang paling lama, plus chip saran di akhir dan tombol cepat ke bawah. */
 @Composable
-private fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Modifier = Modifier) {
+private fun MessageList(
+    state: ChatUiState,
+    actions: ChatActions,
+    showSuggestions: Boolean,
+    modifier: Modifier = Modifier,
+) {
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showScrollDown by remember { derivedStateOf { listState.canScrollForward } }
     ChatAutoScroll(listState, state)
 
-    LazyColumn(
-        modifier = modifier,
-        state = listState,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        items(state.messages) { message ->
-            when (message) {
-                is ChatMessage.FromUser -> QuestionView(message)
-                is ChatMessage.FromSiPasti -> AnswerView(message, actions.onOpenLink)
+    Box(modifier = modifier) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            items(state.messages) { message ->
+                Box(Modifier.padding(horizontal = 20.dp)) {
+                    when (message) {
+                        is ChatMessage.FromUser -> QuestionView(message)
+                        is ChatMessage.FromSiPasti -> AnswerView(message, actions.onOpenLink)
+                    }
+                }
+            }
+            if (state.messages.isEmpty()) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) { EmptyChatGreeting() }
+                }
+            }
+            if (state.isWorking) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        WorkingView(state.steps, state.writing, actions.onOpenLink)
+                    }
+                }
+            }
+            if (state.error != null) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        MessageBox(
+                            message = state.error.message,
+                            isError = true,
+                            buttonText = state.error.buttonText,
+                            onClick = actions.onRetry,
+                        )
+                    }
+                }
+            }
+            if (state.isKeyMissing && state.error == null) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        MessageBox(messageFor(SiPastiException.MissingKey()), isError = true)
+                    }
+                }
+            }
+            if (showSuggestions && state.suggestions.isNotEmpty()) {
+                item(key = "suggestions") {
+                    Suggestions(
+                        suggestions = state.suggestions,
+                        enabled = state.canSend,
+                        onClick = actions.onSuggestionClick,
+                    )
+                }
             }
         }
-        if (state.messages.isEmpty()) {
-            item { EmptyChatGreeting() }
-        }
-        if (state.isWorking) {
-            item { WorkingView(state.steps, state.writing, actions.onOpenLink) }
-        }
-        if (state.error != null) {
-            item {
-                MessageBox(
-                    message = state.error.message,
-                    isError = true,
-                    buttonText = state.error.buttonText,
-                    onClick = actions.onRetry,
-                )
+
+        AnimatedVisibility(
+            visible = showScrollDown,
+            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 12.dp),
+        ) {
+            Surface(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                        scope.launch { listState.animateScrollToItem(lastIndex) }
+                    },
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shadowElevation = 4.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_chevron_down),
+                        contentDescription = "Ke pesan terbaru",
+                        modifier = Modifier.size(20.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
-        }
-        if (state.isKeyMissing && state.error == null) {
-            item { MessageBox(messageFor(SiPastiException.MissingKey()), isError = true) }
         }
     }
 }
