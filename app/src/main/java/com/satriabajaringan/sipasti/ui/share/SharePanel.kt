@@ -39,11 +39,11 @@ fun SharePanel(motion: PanelMotion = PanelMotion(), content: @Composable () -> U
         // Di layar pendek, misalnya HP yang diputar, panelnya memakai seluruh tinggi.
         val height = if (maxHeight < 600.dp) 1f else 0.9f
 
-        // ScrimDark sudah ber-alpha 0.62; 0.8f * 0.62 ≈ 0.50 gelap asli sesuai DESIGN.md.
+        // Gelapnya 50% sesuai DESIGN.md. copy(alpha) mengganti alpha bawaan scrim (62%), bukan mengalikannya.
         Box(
             motion.dimming
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.8f)),
+                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.5f)),
         )
         Box(
             modifier = Modifier
