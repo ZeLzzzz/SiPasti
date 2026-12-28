@@ -19,7 +19,7 @@ const LISTED_PRODUCTS = SHOP_PAGE_SIZE / 2;
 /** When half of a list costs less than this share of the limit, it is probably not what was meant. */
 const CHEAP_SHARE = 0.4;
 const FEW_PRODUCTS = 8;
-const FEWER_WORDS = 'Judul harus memuat semua kata yang kamu cari, jadi coba yang lebih pendek. Banyak penjual tidak menulis "bekas" di judul: pakai isian kondisi, atau kosongkan.';
+const FEWER_WORDS = 'Judul harus memuat semua kata yang kamu cari, jadi coba yang lebih pendek.';
 /** From this price on, the shop's own page is not enough to recommend something. */
 const EXPENSIVE_IDR = 1_000_000;
 /** Pages of 50 reviews to go through for one variant. */
@@ -293,9 +293,10 @@ export function createTools(turn: Turn) {
     }),
     cari_barang: tool({
       description:
-        "Cari barang yang dijual, dengan harga, rating, dan jumlah terjual sekarang. Yang dicocokkan cuma judul, jadi pakai kata kunci pendek yang ditulis penjual di judulnya: nama model, tipe, atau spek. Judul di daftar belum tentu benar: buka halaman barang yang mau disarankan. Tokopedia gratis dan bisa disaring; Shopee tanpa harga dan hasilnya sedikit, jadi cuma kalau user memintanya.",
+        "Cari barang yang dijual, dengan harga, rating, dan jumlah terjual sekarang. Yang dicocokkan cuma judul, jadi satu model atau spek per pencarian. Judul di daftar belum tentu benar: buka halaman barang yang mau disarankan. Tokopedia gratis dan bisa disaring; Shopee tanpa harga dan hasilnya sedikit, jadi cuma kalau user memintanya.",
       inputSchema: z.object({
-        kata_kunci: z.string().trim().min(2),
+        kata_kunci: z.string().trim().min(2)
+          .describe('Jenis barang ditambah satu model atau spek, misalnya "laptop gtx 1050". Semua katanya harus ada di judul, jadi jangan menulis "bekas", "murah", atau harga di sini: ada isiannya sendiri'),
         toko: z.enum(["tokopedia", "shopee"]).default("tokopedia"),
         harga_minimal: z.number().int().positive().optional()
           .describe("Dalam rupiah. Membuang aksesori, suku cadang, dan barang yang jauh di bawah kelas yang dicari"),
