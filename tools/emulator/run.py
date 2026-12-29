@@ -43,6 +43,12 @@ def nodes():
         x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
         text = node.get("text") or node.get("content-desc") or ""
         found.append((text, node.get("class"), ((x1 + x2) // 2, (y1 + y2) // 2)))
+    # Emulator yang baru menyala kadang menampilkan dialog ini di atas aplikasi, kapan saja.
+    if any("Launcher isn't responding" in label for label, _, _ in found):
+        x, y = next(center for label, _, center in found if label == "Wait")
+        shell(f"input tap {x} {y}")
+        time.sleep(1)
+        return nodes()
     return found
 
 
@@ -52,11 +58,6 @@ def wait(text, seconds=40, exact=False):
     seen = []
     while time.time() < end:
         seen = nodes()
-        # Emulator yang baru menyala kadang menampilkan ini di atas aplikasi.
-        if any("Launcher isn't responding" in n[0] for n in seen):
-            x, y = next(center for label, _, center in seen if label == "Wait")
-            shell(f"input tap {x} {y}")
-            continue
         for label, _, center in seen:
             if label == text if exact else text in label:
                 return center
@@ -92,6 +93,19 @@ def write(text):
     time.sleep(1)
     shell(f"input text '{text.replace(' ', '%s')}'")
     time.sleep(1)
+
+
+def clear_field():
+    """Mengosongkan kolom ketik yang tampil. Keyboard kadang melewatkan sebagian tombol hapus, jadi diulang."""
+    for _ in range(5):
+        text, center = next((text, center) for text, kind, center in nodes() if kind == "android.widget.EditText")
+        if text in ("", "Nama chat"):
+            return
+        shell(f"input tap {center[0]} {center[1]}")
+        shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * 30)
+        time.sleep(1)
+    shot("GAGAL")
+    sys.exit(f"Kolomnya masih berisi {text!r}")
 
 
 def shot(name):
@@ -542,9 +556,7 @@ def chat_actions():
     tap("Ganti nama")
     wait("rice cooker kecil")
     shot("55-ganti-nama")
-    x, y = next(center for _, kind, center in nodes() if kind == "android.widget.EditText")
-    shell(f"input tap {x} {y}")
-    shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * 30)
+    clear_field()
     write("Gift ideas")
     shot("56-ganti-nama-keyboard")
     tap("Simpan")
