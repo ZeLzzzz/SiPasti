@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,11 +25,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -44,7 +42,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -126,8 +123,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
                                 },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // TODO(T-002): ganti ikon dengan drawable logo tas bercentang dari T-002 setelah di-merge.
-                            Surface(
+                            // Image, bukan Icon: warna tas dan centangnya sudah ada di drawable.
+                            Image(
+                                painter = painterResource(R.drawable.ic_sipasti_logo),
+                                contentDescription = "Logo SiPasti",
                                 modifier = Modifier
                                     .size(76.dp)
                                     .graphicsLayer {
@@ -136,26 +135,13 @@ fun OnboardingScreen(onDone: () -> Unit) {
                                         scaleY = s
                                         rotationZ = -6f * logoAccent.value
                                     },
-                                shape = RoundedCornerShape(20.dp),
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                                        contentDescription = "Logo SiPasti",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(56.dp),
-                                    )
-                                }
-                            }
+                            )
 
                             Spacer(modifier = Modifier.height(20.dp))
 
                             Text(
                                 text = "SiPasti",
                                 style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.onBackground,
                                 textAlign = TextAlign.Center,
                             )
@@ -174,7 +160,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
 
                         Surface(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(20.dp),
+                            shape = MaterialTheme.shapes.large,
                             color = MaterialTheme.colorScheme.surfaceContainerLowest,
                             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
@@ -217,18 +203,10 @@ fun OnboardingScreen(onDone: () -> Unit) {
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp),
-                            shape = RoundedCornerShape(28.dp),
+                            shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
-                            ),
                         ) {
-                            Text(
-                                text = "Mulai",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            Text("Mulai")
                         }
                     }
                 }
@@ -267,7 +245,6 @@ private fun OnboardingStepRow(
                     Text(
                         text = number.toString(),
                         style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         textAlign = TextAlign.Center,
                     )
@@ -281,7 +258,7 @@ private fun OnboardingStepRow(
                         .weight(1f)
                         .background(
                             color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = RoundedCornerShape(1.dp),
+                            shape = CircleShape,
                         ),
                 )
             }
