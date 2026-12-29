@@ -732,6 +732,11 @@ if __name__ == "__main__":
     for name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {name} 0")
     shell("settings put secure show_ime_with_hard_keyboard 1")
+    # Tanpa ini dialog "Launcher isn't responding" bisa muncul terus dan menelan ketukan.
+    # Android baru membaca setelannya waktu konfigurasi berubah, jadi ukuran font diubah sebentar.
+    shell("settings put global hide_error_dialogs 1; settings put system font_scale 1.1")
+    time.sleep(3)
+    shell("settings put system font_scale 1.0")
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
     shell("logcat -b crash -c", check=False)
     # Emulator yang baru menyala masih sibuk sendiri, dan ketukan pertama bisa hilang.
