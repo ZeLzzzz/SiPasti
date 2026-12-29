@@ -183,16 +183,55 @@ def chats():
     return [body for path, body in fake_server.Handler.requests if path.endswith("/chat/stream")]
 
 
+def onboarding_to_button(name):
+    """Menggulung penjelasan Share sampai mentok bawah. Geserannya muat di layar tegak maupun diputar."""
+    for _ in range(4):
+        shell("input swipe 540 900 540 300 400")
+    time.sleep(1)
+    wait("Mulai", exact=True)
+    shot(name)
+
+
+def onboarding_from_settings():
+    """Cara pakai Share dari Pengaturan: dengan animasi, lalu dengan font HP 200%."""
+    shell("settings put global animator_duration_scale 1")
+    tap("Cara pakai Share")
+    time.sleep(4)  # animasinya selesai sesudah sekitar 3,2 detik
+    wait("bisa sampai tiga barang")
+    shot("24-penjelasan-dari-pengaturan")
+    shell("settings put global animator_duration_scale 0")
+    tap("Mulai")
+    wait("Versi")
+    shell("settings put system font_scale 2.0")
+    time.sleep(3)
+    tap("Cara pakai Share")
+    wait("Cek dulu cocoknya")
+    shot("25-penjelasan-font-200")
+    onboarding_to_button("26-penjelasan-font-200-tombol")
+    tap("Mulai")
+    shell("settings put system font_scale 1.0")
+    time.sleep(3)
+    wait("Versi")
+
+
 def flow():
     open_app()
     wait("Cek dulu cocoknya")
     shot("01-penjelasan-share")
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(4)
+    wait("Cek dulu cocoknya")
+    shot("22-penjelasan-diputar")
+    onboarding_to_button("23-penjelasan-diputar-tombol")
+    shell("settings put system user_rotation 0")
+    time.sleep(3)
     tap("Mulai")
     wait("Belum ada riwayat")
     shot("02-beranda-kosong")
     tap("Pengaturan")
     wait("Versi")
     shot("03-pengaturan")
+    onboarding_from_settings()
     tap("Kembali")
     tap("Mulai chat")
     wait("Share barang dari")
