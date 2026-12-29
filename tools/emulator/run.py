@@ -228,6 +228,24 @@ def onboarding_from_settings():
     wait("Versi")
 
 
+def in_other_modes(name, last):
+    """Layar yang sedang terbuka, waktu HP diputar dan dengan font 200%: atasnya, lalu digulung sampai `last` terlihat."""
+    for mode, on, off in (
+        ("diputar", "accelerometer_rotation 0; settings put system user_rotation 1", "user_rotation 0"),
+        ("font-200", "font_scale 2.0", "font_scale 1.0"),
+    ):
+        shell(f"settings put system {on}")
+        time.sleep(4)
+        shot(f"{name}-{mode}")
+        for _ in range(4):
+            shell("input swipe 540 650 540 300 400")
+        time.sleep(1)
+        wait(last)
+        shot(f"{name}-{mode}-bawah")
+        shell(f"settings put system {off}")
+        time.sleep(3)
+
+
 def flow():
     open_app()
     wait("Cek dulu cocoknya")
@@ -242,12 +260,14 @@ def flow():
     tap("Mulai")
     wait("Belum ada riwayat")
     shot("02-beranda-kosong")
+    in_other_modes("70-beranda-kosong", "Belum ada riwayat cek")
     tap("Pengaturan")
     wait("Versi")
     shot("03-pengaturan")
+    in_other_modes("71-pengaturan", "Versi")
     onboarding_from_settings()
     tap("Kembali")
-    tap("Mulai chat")
+    tap("Chat dengan SiPasti")
     wait("Share barang dari")
     shot("04-chat-kosong")
 
@@ -521,7 +541,7 @@ def is_checked(label):
 
 def history():
     """Isi Riwayat dari atas ke bawah."""
-    wait("Riwayat", exact=True)
+    wait("Riwayat cek", exact=True)
     return [text for text, _, _ in nodes()]
 
 
@@ -532,7 +552,7 @@ def chat_actions():
     tap("Mulai")
     wait("Belum ada riwayat")
     shot("50-mode-terang-beranda")
-    tap("Mulai chat")
+    tap("Chat dengan SiPasti")
     wait("Share barang dari")
     shot("51-mode-terang-chat")
     tap("Menu chat")
@@ -565,14 +585,21 @@ def chat_actions():
     wait("Gift ideas", exact=True)
     shot("57-nama-baru")
     tap("Chat baru")
+    ask("compare noise cancelling headphones for long flights with a good microphone and small ears")
+    tap("Chat baru")
     ask("desk lamp")
     tap("Kembali")
     for name in ("58-riwayat-disematkan", "59-riwayat-sesudah-proses-mati"):
         rows = history()
         assert rows.index("Gift ideas") < rows.index("desk lamp"), rows
+        wait("Disematkan", exact=True)
         shot(name)
         kill()
         open_app()
+    in_other_modes("72-beranda-riwayat", "headphones")
+    tap("Lanjutkan chat")
+    wait("desk lamp")
+    tap("Kembali")
 
     # Jempol.
     tap("desk lamp")
@@ -673,7 +700,11 @@ def missing_key():
     shell(f"pm clear {PACKAGE}")
     open_app()
     tap("Mulai")
-    tap("Mulai chat")
+    tap("Pengaturan")
+    wait("Kunci API belum diisi")
+    shot("73-pengaturan-tanpa-kunci")
+    tap("Kembali")
+    tap("Chat dengan SiPasti")
     wait("Kunci API belum diisi")
     shot("21-tanpa-kunci")
 
@@ -701,6 +732,11 @@ if __name__ == "__main__":
     for name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
         shell(f"settings put global {name} 0")
     shell("settings put secure show_ime_with_hard_keyboard 1")
+    # Tanpa ini dialog "Launcher isn't responding" bisa muncul terus dan menelan ketukan.
+    # Android baru membaca setelannya waktu konfigurasi berubah, jadi ukuran font diubah sebentar.
+    shell("settings put global hide_error_dialogs 1; settings put system font_scale 1.1")
+    time.sleep(3)
+    shell("settings put system font_scale 1.0")
     adb("install", "-r", str(ROOT / "app/build/outputs/apk/debug/app-debug.apk"))
     shell("logcat -b crash -c", check=False)
     # Emulator yang baru menyala masih sibuk sendiri, dan ketukan pertama bisa hilang.

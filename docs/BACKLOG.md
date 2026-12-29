@@ -6,9 +6,9 @@ Baru pertama kali di sini? Baca [`README.md`](../README.md) dulu.
 
 | Orang | Bagian | Urutan |
 |---|---|---|
-| **Zaki** | Desain layar | T-011 → T-012 → T-013 |
+| **Zaki** | Layar penjelasan Share (selesai), cek semua layar di HP, perbaikan terakhir, gladi | T-011 |
 | **Adit** | Tema, lalu desain chat | T-002, T-015, T-014, T-016 (semuanya di [PR #4](https://github.com/ZeLzzzz/SiPasti/pull/4)) |
-| **Hazel** | Kunci API, review dan merge PR, tes di HP, APK release, perbaikan logika | T-017 → T-018 → T-010 |
+| **Hazel** | Kunci API, review dan merge PR, tes di HP, APK release, perbaikan logika, desain Pengaturan dan Beranda | T-017 → T-018 → T-012, T-013 → T-010 |
 | **Sabri** | Desain, tanpa coding: logo dan ikon (SVG) untuk Adit, cek screenshot di tiap PR, teks layar, video | Cek screenshot PR, lalu video |
 
 Mau bertukar ticket? Bilang ke Hazel dulu.
@@ -18,10 +18,10 @@ Mau bertukar ticket? Bilang ke Hazel dulu.
 | Hari | Zaki | Adit | Hazel | Sabri | Selesai kalau |
 |---|---|---|---|---|---|
 | Sel 29 Des | Pasang Android Studio, buka project, lihat Preview, T-011 | T-002, T-014, T-015, T-016 di PR #4 | Bagikan kunci API, review PR #4 bersama T-018, lanjut T-017 | Cek screenshot PR #4 | Preview terbuka di laptop Zaki, PR #4 dan T-018 di `main` |
-| Rab 30 Des | T-012 | — | T-017 selesai | Cek screenshot PR | Dua barang dari Tokopedia bisa dibandingkan di HP |
-| Kam 31 Des (setengah hari) | T-013 mulai | — | Review | Cek screenshot PR | T-011 dan T-012 di `main` |
+| Rab 30 Des | — | — | T-012, T-013, T-017 selesai | Cek screenshot PR | Dua barang dari Tokopedia bisa dibandingkan di HP |
+| Kam 31 Des (setengah hari) | — | — | Review | Cek screenshot PR | T-011 dan T-012 di `main` |
 | Jum 1 Jan | Libur | Libur | Libur | Libur | — |
-| Sab 2 Jan | T-013 selesai | — | Review, video kasar alur utama | Cek screenshot dan teks layar | **Titik cek: semua ticket desain di `main`** |
+| Sab 2 Jan | — | — | Review, video kasar alur utama | Cek screenshot dan teks layar | **Titik cek: semua ticket desain di `main`** |
 | Min 3 Jan | Cek semua layar di HP, betulkan yang terpotong | Sama | Review | Cek semua layar, siapkan video | Semua layar sudah dicek di HP |
 | Sen 4 Jan | Perbaikan terakhir | Perbaikan terakhir | Bangun APK release pertama | Cek semua layar | **Fitur dibekukan pukul 20.00** |
 | Sel 5 Jan | Gladi | Gladi | T-010 | Video | APK, gladi, dan video beres |
@@ -41,8 +41,8 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 |---|---|---|---|---|---|
 | T-002 | Warna, font, dan logo | Adit | `ui/theme/*`, `res/font/*`, `res/drawable/*`, `res/mipmap-anydpi-v26/*`, `res/values/colors.xml`, `res/values/themes.xml`, `res/values-night/themes.xml`, `licenses/Figtree-OFL.txt` | `style/t-002-theme` | done |
 | T-011 | Layar penjelasan Share | Zaki | `ui/onboarding/OnboardingScreen.kt` | `style/t-011-onboarding` | done |
-| T-012 | Pengaturan | Zaki | `ui/settings/SettingsScreen.kt` | `style/t-012-settings` | ready |
-| T-013 | Beranda dan baris atas | Zaki | `ui/home/HomeScreen.kt`, `ui/components/TopBar.kt` | `style/t-013-home` | ready |
+| T-012 | Pengaturan | Hazel | `ui/settings/SettingsScreen.kt` | `style/t-012-t-013-settings-home` | done |
+| T-013 | Beranda dan baris atas | Hazel | `ui/home/HomeScreen.kt`, `ui/components/TopBar.kt` | `style/t-012-t-013-settings-home` | done |
 | T-014 | Pertanyaan dan jawaban | Adit | `ui/chat/QuestionView.kt`, `ui/chat/AnswerView.kt`, `ui/chat/WorkingView.kt`, `ui/components/MarkdownText.kt` | `style/t-014-messages` | done |
 | T-015 | Kartu barang | Adit | `ui/chat/BasketCards.kt`, `ui/components/ProductCardView.kt`, `ui/components/ProductImage.kt` | `style/t-015-product-cards` | done |
 | T-016 | Panel Share, susunan chat, dan kolom ketik | Adit | `ui/share/SharePanel.kt`, `ui/chat/ChatScreen.kt`, `ui/chat/ChatInput.kt`, `ui/components/MessageBox.kt` | `style/t-016-chat-layout` | done |
