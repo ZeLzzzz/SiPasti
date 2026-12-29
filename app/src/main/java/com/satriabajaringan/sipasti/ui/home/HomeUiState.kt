@@ -2,7 +2,7 @@ package com.satriabajaringan.sipasti.ui.home
 
 /** Semua yang ditampilkan Beranda. */
 data class HomeUiState(
-    /** Yang terakhir dipakai paling atas. */
+    /** Yang disematkan dulu, lalu yang terakhir dipakai. */
     val chats: List<HomeChat> = emptyList(),
     /** Ada chat yang masih terbuka, jadi tombolnya melanjutkan chat itu. */
     val hasOpenChat: Boolean = false,
@@ -11,4 +11,10 @@ data class HomeUiState(
 )
 
 /** Satu baris riwayat. */
-data class HomeChat(val id: String, val title: String, val time: String)
+data class HomeChat(
+    val id: String,
+    val title: String,
+    val time: String,
+    /** Disematkan user, jadi selalu di atas. */
+    val isPinned: Boolean = false,
+)

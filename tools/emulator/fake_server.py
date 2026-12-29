@@ -13,6 +13,7 @@ PORT = 8080
 
 class Handler(BaseHTTPRequestHandler):
     requests = []  # (path, body), dibaca oleh run.py
+    feedback_status = 204  # diubah run.py untuk mencoba yang gagal
     answered = 0  # jawaban yang sudah terkirim sampai selesai
 
     def do_POST(self):
@@ -24,6 +25,11 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(1)
             name = "preview-tokopedia-1.json" if "ZStLt9VgT" in body["url"] else "preview-tokopedia-2.json"
             return self.reply(200, (FIXTURES / name).read_bytes())
+        if self.path == "/api/v1/feedback":
+            if Handler.feedback_status == 204:
+                self.send_response(204)
+                return self.end_headers()
+            return self.reply(Handler.feedback_status, b'{"error": "x", "code": "DATABASE_UNAVAILABLE"}')
         self.stream("stream-banding.txt" if body.get("session_id") or "panjang" in body["message"] else "stream-tanya.txt")
 
     def reply(self, status, data):

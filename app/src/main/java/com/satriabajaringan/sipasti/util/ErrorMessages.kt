@@ -14,3 +14,10 @@ fun messageFor(e: SiPastiException): String = when (e) {
     is SiPastiException.ServerError -> "Ada yang salah di server. Coba lagi ya."
     is SiPastiException.Interrupted -> "Pertanyaan ini belum sempat terjawab."
 }
+
+/** Sama, untuk "Kirim masukan". */
+fun feedbackMessageFor(e: SiPastiException): String = when (e) {
+    is SiPastiException.TooManyRequests -> "Terlalu sering mengirim. Coba lagi ${e.retryAfterSeconds} detik lagi."
+    is SiPastiException.TooSlow -> "Server kelamaan menjawab. Coba lagi ya."
+    else -> messageFor(e)
+}

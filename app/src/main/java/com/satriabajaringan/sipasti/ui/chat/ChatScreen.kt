@@ -1,30 +1,67 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.ui.components.MessageBox
-import com.satriabajaringan.sipasti.ui.components.TopBar
 import com.satriabajaringan.sipasti.ui.preview.SampleData
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
+import com.satriabajaringan.sipasti.ui.theme.sipastiColors
 import com.satriabajaringan.sipasti.util.messageFor
+import kotlinx.coroutines.launch
 
 /** Layar chat, dipakai panel Share dan aplikasi. Bagian-bagiannya ada di file lain di folder ini. */
 @Composable
@@ -33,8 +70,13 @@ fun ChatScreen(
     input: String,
     actions: ChatActions,
     closeText: String = "Tutup",
+    feedbackText: String = "",
 ) {
-    Scaffold { innerPadding ->
+    var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+    ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -48,21 +90,27 @@ fun ChatScreen(
             val basketHeight = ((maxHeight - 300.dp) / 2).coerceIn(88.dp, 240.dp)
 
             Column(Modifier.fillMaxSize()) {
-                if (!isVeryShort) {
-                    TopBar(
-                        title = "SiPasti",
-                        subtitle = state.productName ?: "Cek cocok sebelum beli",
-                        leftButton = closeText,
-                        onLeftClick = actions.onClose,
-                        rightButton = if (state.messages.isEmpty()) null else "Chat baru",
-                        onRightClick = actions.onNewChat,
+                Box(Modifier.weight(1f)) {
+                    MessageList(
+                        state = state,
+                        actions = actions,
+                        topInset = if (isVeryShort) 16.dp else 76.dp,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                    if (!isVeryShort) {
+                        FloatingChatHeader(
+                            state = state,
+                            actions = actions,
+                            closeDescription = closeText,
+                            onOpenDialog = { dialog = it },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
                 }
-                MessageList(state, actions, Modifier.weight(1f))
                 if (state.notice != null) {
                     MessageBox(
                         message = state.notice,
-                        modifier = Modifier.padding(horizontal = 16.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
                         buttonText = "Oke",
                         onClick = actions.onDismissNotice,
                     )
@@ -80,49 +128,384 @@ fun ChatScreen(
             }
         }
     }
+
+    val closeDialog = { dialog = null }
+    when (dialog) {
+        ChatDialog.HELP -> HelpDialog(onDismiss = closeDialog)
+        ChatDialog.RENAME -> RenameDialog(state.savedTitle, actions.onRename, onDismiss = closeDialog)
+        ChatDialog.DELETE -> DeleteDialog(actions.onDelete, onDismiss = closeDialog)
+        null -> Unit
+    }
+    if (state.feedback.isOpen) {
+        FeedbackDialog(
+            state = state.feedback,
+            text = feedbackText,
+            onTextChange = actions.onFeedbackTextChange,
+            onSend = actions.onSendFeedback,
+            onDismiss = actions.onCloseFeedback,
+        )
+    }
 }
 
-/** Isi obrolan, dari yang paling lama. */
+/** Header mengambang ala Gemini mobile: tombol bulat kiri + judul tengah + pil (Chat baru & Menu) kanan. */
 @Composable
-private fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Modifier = Modifier) {
+private fun FloatingChatHeader(
+    state: ChatUiState,
+    actions: ChatActions,
+    closeDescription: String,
+    onOpenDialog: (ChatDialog) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bg = MaterialTheme.colorScheme.background
+    val title = state.customTitle ?: state.productName
+    val lastAnswer = state.messages.filterIsInstance<ChatMessage.FromSiPasti>().lastOrNull()?.answer
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    0f to bg.copy(alpha = 0.94f),
+                    0.65f to bg.copy(alpha = 0.72f),
+                    1f to Color.Transparent,
+                ),
+            )
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            HeaderCircleButton(
+                iconRes = R.drawable.ic_back,
+                contentDescription = closeDescription,
+                onClick = actions.onClose,
+                modifier = Modifier.align(Alignment.CenterStart),
+            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(start = 56.dp, end = 104.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = title ?: "SiPasti",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (title != null) "SiPasti" else "Cek cocok sebelum beli",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.sipastiColors.onSurfaceMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+                    shadowElevation = 6.dp,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 46.dp, height = 42.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = actions.onNewChat),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_compose),
+                                contentDescription = "Chat baru",
+                                modifier = Modifier.size(19.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(width = 46.dp, height = 42.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button) { menuOpen = true },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_more_horiz),
+                                contentDescription = "Menu chat",
+                                modifier = Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    shape = MaterialTheme.shapes.large,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                    shadowElevation = 8.dp,
+                ) {
+                    // Yang butuh isi obrolan tidak ditampilkan selama chat-nya masih kosong.
+                    if (state.messages.isNotEmpty()) {
+                        if (lastAnswer != null) {
+                            ChatMenuItem(
+                                label = "Bagikan",
+                                iconRes = R.drawable.ic_share,
+                                onClick = {
+                                    menuOpen = false
+                                    actions.onShareAnswer(lastAnswer)
+                                },
+                            )
+                        }
+                        ChatMenuItem(
+                            label = if (state.isPinned) "Lepas sematan" else "Sematkan",
+                            iconRes = R.drawable.ic_pin,
+                            onClick = {
+                                menuOpen = false
+                                actions.onPin(!state.isPinned)
+                            },
+                        )
+                        ChatMenuItem(
+                            label = "Ganti nama",
+                            iconRes = R.drawable.ic_edit,
+                            onClick = {
+                                menuOpen = false
+                                onOpenDialog(ChatDialog.RENAME)
+                            },
+                        )
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                    }
+                    ChatMenuItem(
+                        label = "Cara pakai",
+                        iconRes = R.drawable.ic_help,
+                        onClick = {
+                            menuOpen = false
+                            onOpenDialog(ChatDialog.HELP)
+                        },
+                    )
+                    ChatMenuItem(
+                        label = "Kirim masukan",
+                        iconRes = R.drawable.ic_chat_bubble,
+                        onClick = {
+                            menuOpen = false
+                            actions.onOpenFeedback()
+                        },
+                    )
+                    if (state.messages.isNotEmpty()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                        ChatMenuItem(
+                            label = "Hapus chat",
+                            iconRes = R.drawable.ic_trash,
+                            tint = MaterialTheme.colorScheme.error,
+                            onClick = {
+                                menuOpen = false
+                                onOpenDialog(ChatDialog.DELETE)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatMenuItem(
+    label: String,
+    iconRes: Int,
+    tint: Color = MaterialTheme.colorScheme.onSurface,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label, style = MaterialTheme.typography.bodyMedium, color = tint) },
+        leadingIcon = {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = tint,
+            )
+        },
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun HeaderCircleButton(
+    iconRes: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            modifier = Modifier.size(42.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.85f),
+            shadowElevation = 6.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = painterResource(iconRes),
+                    contentDescription = contentDescription,
+                    modifier = Modifier.size(20.dp),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+/** Isi obrolan, dari yang paling lama, plus tombol cepat ke bawah. */
+@Composable
+private fun MessageList(
+    state: ChatUiState,
+    actions: ChatActions,
+    topInset: androidx.compose.ui.unit.Dp,
+    modifier: Modifier = Modifier,
+) {
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val showScrollDown by remember { derivedStateOf { listState.canScrollForward } }
     ChatAutoScroll(listState, state)
 
-    LazyColumn(
-        modifier = modifier,
-        state = listState,
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+    Box(modifier = modifier) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = PaddingValues(top = topInset, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            itemsIndexed(state.messages) { index, message ->
+                Box(
+                    Modifier
+                        .animateItem()
+                        .padding(horizontal = 20.dp),
+                ) {
+                    when (message) {
+                        is ChatMessage.FromUser -> QuestionView(message)
+                        is ChatMessage.FromSiPasti -> AnswerView(
+                            answer = message,
+                            onOpenLink = actions.onOpenLink,
+                            onCopy = { actions.onCopyAnswer(message.answer) },
+                            onShare = { actions.onShareAnswer(message.answer) },
+                            onRate = { actions.onRate(index, it) },
+                        )
+                    }
+                }
+            }
+            if (state.messages.isEmpty()) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) { EmptyChatGreeting() }
+                }
+            }
+            if (state.isWorking) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        WorkingView(state.steps, state.writing, actions.onOpenLink)
+                    }
+                }
+            }
+            if (state.error != null) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        MessageBox(
+                            message = state.error.message,
+                            isError = true,
+                            buttonText = state.error.buttonText,
+                            onClick = actions.onRetry,
+                        )
+                    }
+                }
+            }
+            if (state.isKeyMissing && state.error == null) {
+                item {
+                    Box(Modifier.padding(horizontal = 20.dp)) {
+                        MessageBox(messageFor(SiPastiException.MissingKey()), isError = true)
+                    }
+                }
+            }
+        }
+
+        val bg = MaterialTheme.colorScheme.background
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(24.dp)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, bg))),
+        )
+
+        AnimatedVisibility(
+            visible = showScrollDown,
+            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+            exit = fadeOut() + scaleOut(targetScale = 0.85f),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 8.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .clickable(role = Role.Button) {
+                        val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                        scope.launch { listState.animateScrollToItem(lastIndex) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    modifier = Modifier.size(38.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shadowElevation = 6.dp,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_chevron_down),
+                            contentDescription = "Ke pesan terbaru",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyChatGreeting() {
+    Row(
+        modifier = Modifier.padding(end = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Bottom,
     ) {
-        items(state.messages) { message ->
-            when (message) {
-                is ChatMessage.FromUser -> QuestionView(message)
-                is ChatMessage.FromSiPasti -> AnswerView(message, actions.onOpenLink)
-            }
-        }
-        if (state.messages.isEmpty()) {
-            item {
-                Text(
-                    "Share barang dari Tokopedia atau Shopee, terus tanya apa aja. " +
-                        "Bisa sampai tiga barang sekaligus kalau mau dibandingin.",
-                )
-            }
-        }
-        if (state.isWorking) {
-            item { WorkingView(state.steps, state.writing, actions.onOpenLink) }
-        }
-        if (state.error != null) {
-            item {
-                MessageBox(
-                    message = state.error.message,
-                    isError = true,
-                    buttonText = state.error.buttonText,
-                    onClick = actions.onRetry,
-                )
-            }
-        }
-        if (state.isKeyMissing && state.error == null) {
-            item { MessageBox(messageFor(SiPastiException.MissingKey()), isError = true) }
+        Image(
+            painter = painterResource(R.drawable.ic_sipasti_logo),
+            contentDescription = null,
+            modifier = Modifier.size(32.dp),
+        )
+        Surface(
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            shape = SiPastiBubbleShape,
+            shadowElevation = 4.dp,
+        ) {
+            Text(
+                text = "Share barang dari Shopee atau Tokopedia, terus tanya apa aja. " +
+                    "Bisa sampai tiga barang sekaligus kalau mau dibandingin.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            )
         }
     }
 }
@@ -130,6 +513,12 @@ private fun MessageList(state: ChatUiState, actions: ChatActions, modifier: Modi
 @Preview
 @Composable
 private fun ChatScreenEmptyPreview() {
+    SiPastiTheme { ChatScreen(ChatUiState(), input = "", actions = ChatActions()) }
+}
+
+@Preview(fontScale = 2f)
+@Composable
+private fun ChatScreenEmptyLargeFontPreview() {
     SiPastiTheme { ChatScreen(ChatUiState(), input = "", actions = ChatActions()) }
 }
 

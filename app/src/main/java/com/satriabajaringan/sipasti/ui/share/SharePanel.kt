@@ -1,5 +1,6 @@
 package com.satriabajaringan.sipasti.ui.share
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -38,6 +39,7 @@ fun SharePanel(motion: PanelMotion = PanelMotion(), content: @Composable () -> U
         // Di layar pendek, misalnya HP yang diputar, panelnya memakai seluruh tinggi.
         val height = if (maxHeight < 600.dp) 1f else 0.9f
 
+        // Gelapnya 50% sesuai DESIGN.md. copy(alpha) mengganti alpha bawaan scrim (62%), bukan mengalikannya.
         Box(
             motion.dimming
                 .fillMaxSize()
@@ -55,6 +57,7 @@ fun SharePanel(motion: PanelMotion = PanelMotion(), content: @Composable () -> U
                     .fillMaxHeight(height),
                 shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
                 color = MaterialTheme.colorScheme.background,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             ) {
                 Column {
                     Handle(motion.handle.align(Alignment.CenterHorizontally))
@@ -72,7 +75,7 @@ private fun Handle(modifier: Modifier = Modifier) {
         Box(
             Modifier
                 .size(width = 32.dp, height = 4.dp)
-                .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape),
+                .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f), CircleShape),
         )
     }
 }

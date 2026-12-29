@@ -26,7 +26,7 @@ Selesai kalau:
 
 Font di prototipe berformat WOFF2, yang tidak bisa dipakai Android. Ambil TTF-nya dari Google Fonts.
 
-Sesudah ticket ini di-merge, Hazel membuat ikon status bar selalu terang di `MainActivity.kt` dan `ShareActivity.kt`. Tanpa itu ikonnya bisa gelap di atas latar gelap.
+Ikon status bar yang selalu terang di `MainActivity.kt` dan `ShareActivity.kt` dikerjakan Hazel di T-018.
 
 ## T-011 — Layar penjelasan Share
 Selesai kalau:
@@ -39,16 +39,19 @@ Selesai kalau:
 - [ ] Pesan "Kunci API belum diisi" tetap terlihat di Preview yang tanpa kunci.
 
 ## T-013 — Beranda dan baris atas
+Dimulai dari `main` sesudah PR #4 dan T-018 di-merge.
+
 Selesai kalau:
 - [ ] Tiap baris riwayat menampilkan nama barang atau pertanyaan, dan waktunya.
+- [ ] Chat yang disematkan (`HomeChat.isPinned`) diberi ikon `ic_pin` di Riwayat. Urutannya sudah diatur di luar layar ini.
 - [ ] Teks untuk riwayat kosong sesuai `DESIGN.md`.
 - [ ] Tombol yang diganti ikon tetap punya `contentDescription`, supaya dibacakan TalkBack.
 
 ## T-014 — Pertanyaan dan jawaban
 Selesai kalau:
-- [ ] Pertanyaan di kanan dan jawaban di kiri, dalam gelembung sesuai `DESIGN.md`. Tebal, daftar, dan link tetap terbaca.
+- [ ] Pertanyaan di gelembung kanan dan jawaban tanpa gelembung, sesuai `DESIGN.md`. Tebal, daftar, dan link tetap terbaca.
 - [ ] Langkah yang selesai dan yang masih berjalan dibedakan dengan tanda, bukan warna saja.
-- [ ] Kalimat "Bisa salah. Cek lagi di halaman toko sebelum checkout." masih ada.
+- [ ] Kalimat "Jawaban SiPasti bisa salah. Cek lagi di halaman toko sebelum checkout." masih ada.
 
 ## T-015 — Kartu barang
 Selesai kalau:
@@ -62,3 +65,14 @@ Selesai kalau:
 - [ ] Tinggi, sudut, dan pegangan panel sesuai `DESIGN.md`, dan toko di belakangnya tetap terlihat.
 - [ ] Waktu keyboard terbuka dengan dua kartu, kolom ketik dan tombol kirim tetap terlihat. Ini dicek di HP.
 - [ ] Waktu gagal, alasannya dan tombol "Coba lagi" tampil di dalam obrolan.
+
+## T-018 — Tombol di chat berfungsi
+Bukan ticket desain: Hazel yang mengerjakan, dan logikanya ikut berubah (D-027).
+
+Selesai kalau:
+- [ ] "Hapus chat" meminta konfirmasi, menghentikan jawaban, dan menghapus chat dari riwayat di HP.
+- [ ] Nama baru tampil di kepala chat dan Riwayat, juga sesudah bertanya lagi dan aplikasi dimatikan.
+- [ ] Chat yang disematkan ada di atas Riwayat. Batas 20 chat hanya menghitung yang tidak disematkan, jadi yang disematkan tidak pernah dibuang.
+- [ ] Jempol tersimpan di jawabannya dan terkirim ke server. Kalau gagal, kembali seperti semula dan ada pesannya.
+- [ ] "Kirim masukan" yang gagal tidak menghapus ketikan.
+- [ ] Teks yang disalin dan dibagikan tidak memuat tanda Markdown.

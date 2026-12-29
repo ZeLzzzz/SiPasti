@@ -22,12 +22,9 @@ class ShareActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (SHOW_AS_PANEL) {
-            // Ikon status bar selalu putih, karena di belakangnya toko yang digelapkan.
-            enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT))
-        } else {
-            enableEdgeToEdge()
-        }
+        // Ikon status bar dan tombol navigasi selalu terang: di belakangnya toko yang digelapkan, atau panelnya.
+        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
         // Saat layar diputar atau dibuka lagi dari daftar aplikasi terakhir, intent yang sama datang lagi.
         val isOldIntent = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isOldIntent) receive(intent)

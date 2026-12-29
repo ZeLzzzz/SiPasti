@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SiPasti" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.SiPasti" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/sipasti_background</item>
+    </style>
 
     <!-- Untuk ShareActivity: toko di belakangnya tetap terlihat. Panelnya bergerak sendiri, tanpa animasi Activity. -->
     <style name="Theme.SiPasti.Panel" parent="Theme.SiPasti">
