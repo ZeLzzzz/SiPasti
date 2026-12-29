@@ -8,15 +8,22 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.satriabajaringan.sipasti.SiPastiApplication
 import com.satriabajaringan.sipasti.data.model.BasketItem
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.Rating
+import com.satriabajaringan.sipasti.data.model.defaultTitle
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.repository.BasketRepository
 import com.satriabajaringan.sipasti.data.repository.ChatRepository
 import com.satriabajaringan.sipasti.data.repository.ChatState
+import com.satriabajaringan.sipasti.util.feedbackMessageFor
 import com.satriabajaringan.sipasti.util.messageFor
+import java.util.UUID
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * Mengubah isi repository jadi ChatUiState, dan meneruskan ketukan user ke repository.
@@ -29,10 +36,19 @@ class ChatViewModel(
 ) : ViewModel() {
     private val notice = MutableStateFlow<String?>(null)
 
-    val uiState = combine(chat.state, basket.items, notice, ::toUiState).stateIn(
+    private val feedback = MutableStateFlow(newFeedback())
+    private var feedbackJob: Job? = null
+
+    val uiState = combine(chat.state, chat.pendingRatings, basket.items, notice, feedback, ::toUiState).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = toUiState(chat.state.value, basket.items.value, notice.value),
+        initialValue = toUiState(
+            chat.state.value,
+            chat.pendingRatings.value,
+            basket.items.value,
+            notice.value,
+            feedback.value,
+        ),
     )
 
     /** Teks yang datang dari tombol Share. */
@@ -56,15 +72,55 @@ class ChatViewModel(
     fun reloadProduct(url: String) = basket.load(url)
     fun typeProductName(url: String, name: String) = basket.typeName(url, name)
 
+    fun rename(title: String) = chat.rename(title)
+    fun setPinned(isPinned: Boolean) = chat.setPinned(isPinned)
+    fun deleteChat() = chat.delete()
+    fun rate(index: Int, rating: Rating) = chat.rate(index, rating)
+
     fun dismissNotice() {
         notice.value = null
+        chat.dismissRatingFailure()
     }
 
-    private fun toUiState(chat: ChatState, basket: List<BasketItem>, notice: String?): ChatUiState {
+    fun openFeedback() = feedback.update { it.copy(isOpen = true, errorMessage = null) }
+
+    /** Yang sedang dikirim dibatalkan. draftId-nya tetap, jadi kalau dikirim lagi tidak tercatat dua kali. */
+    fun closeFeedback() {
+        feedbackJob?.cancel()
+        feedback.update { it.copy(isOpen = false, isSending = false) }
+    }
+
+    fun sendFeedback(text: String) {
+        val comment = text.trim()
+        if (comment.isEmpty() || feedback.value.isSending) return
+        feedback.update { it.copy(isSending = true, errorMessage = null) }
+        feedbackJob = viewModelScope.launch {
+            try {
+                chat.sendFeedback(feedback.value.draftId, comment)
+                feedback.value = newFeedback()
+                notice.value = "Masukan terkirim. Makasih, ya!"
+            } catch (e: SiPastiException) {
+                feedback.update { it.copy(isSending = false, errorMessage = feedbackMessageFor(e)) }
+            }
+        }
+    }
+
+    private fun newFeedback() = FeedbackUiState(draftId = UUID.randomUUID().toString())
+
+    private fun toUiState(
+        chat: ChatState,
+        pendingRatings: Map<String, Rating>,
+        basket: List<BasketItem>,
+        notice: String?,
+        feedback: FeedbackUiState,
+    ): ChatUiState {
         val askedProducts = chat.messages.filterIsInstance<ChatMessage.FromUser>().flatMap { it.products }
         return ChatUiState(
             productName = askedProducts.firstOrNull()?.title,
-            messages = chat.messages,
+            customTitle = chat.customTitle,
+            savedTitle = chat.customTitle ?: defaultTitle(chat.messages),
+            isPinned = chat.isPinned,
+            messages = chat.messages.withRatings(pendingRatings),
             isWorking = chat.isWorking,
             steps = chat.steps,
             writing = chat.writing,
@@ -76,10 +132,20 @@ class ChatViewModel(
                 else -> FIRST_SUGGESTIONS
             },
             basket = basket,
-            notice = notice,
+            notice = notice ?: "Penilaianmu belum terkirim. Coba lagi, ya.".takeIf { chat.isRatingFailed },
             isKeyMissing = isKeyMissing,
+            feedback = feedback,
         )
     }
+
+    private fun List<ChatMessage>.withRatings(pending: Map<String, Rating>): List<ChatMessage> =
+        if (pending.isEmpty()) this else map { message ->
+            if (message is ChatMessage.FromSiPasti) {
+                message.copy(rating = pending[message.feedbackId.orEmpty()] ?: message.rating)
+            } else {
+                message
+            }
+        }
 
     private fun buttonTextFor(error: SiPastiException) =
         if (error is SiPastiException.SessionExpired) "Mulai ulang" else "Coba lagi"

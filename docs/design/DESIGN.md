@@ -12,7 +12,7 @@ Aplikasinya sudah jalan dengan tampilan polos (T-001). Dokumen ini menjelaskan b
 | Layar | Tujuan | Isi utama | Ticket |
 |---|---|---|---|
 | Panel SiPasti (dari Share) | Bertanya soal barang yang baru dibagikan | Layar chat yang sama di dalam panel dari bawah, dengan toko yang digelapkan di belakangnya (D-011). Tutup kembali ke toko | T-014, T-015, T-016 |
-| Chat | Bertanya dan membaca jawaban | Kepala (logo, "SiPasti", nama barang atau "Cek cocok sebelum beli", "Chat baru", X), isi obrolan, kartu, saran, kolom ketik | T-014, T-015, T-016 |
+| Chat | Bertanya dan membaca jawaban | Kepala (logo, "SiPasti", nama barang atau "Cek cocok sebelum beli", "Chat baru", menu), isi obrolan, kartu, saran, kolom ketik | T-014, T-015, T-016 |
 | Penjelasan Share | Mengajari satu hal: pakai tombol Share | Logo 76dp, "Cek dulu cocoknya, baru checkout.", tiga langkah Share, tombol "Mulai" | T-011 |
 | Beranda | Masuk ke chat dan melihat riwayat | Logo, tombol Pengaturan, "Riwayat cek", tombol "Chat dengan SiPasti" | T-013 |
 | Pengaturan | Melihat lagi cara pakai dan info aplikasi | "Cara pakai Share", "Tentang" | T-012 |
@@ -22,12 +22,14 @@ Teks langkah di layar penjelasan: "Buka barang di Tokopedia atau Shopee" → "Te
 ## Komponen
 - **Panel Share:** tinggi 90% layar di bawah status bar, dan seluruhnya saat HP diputar; sudut atas 28dp; pegangan 32×4dp; toko di belakang digelapkan 50%. Sabri boleh mengubah angkanya. Ditutup dengan digeser ke bawah, ketukan di bagian gelap, "Tutup", atau tombol kembali.
 - **Kartu barang di kolom ketik:** tinggi minimal 64dp, foto 48dp radius 12, nama satu baris, harga + varian, "Tokopedia · nama toko", tombol hapus 48dp.
-- **Gelembung user:** latar `primary`, rata kanan, lebar maksimal 88%. Barang yang ikut terkirim tampil di dalamnya. **Gelembung SiPasti:** latar `primaryContainer`, garis `outlineVariant`, rata kiri, lebar maksimal 92%. Radius 18dp, sudut ke arah pengirim 6dp.
+- **Gelembung user:** latar `primary`, rata kanan, lebar maksimal 88%. Barang yang ikut terkirim tampil di dalamnya. Radius 18dp, sudut kanan bawah 6dp.
+- **Jawaban SiPasti:** tanpa gelembung, selebar layar. Di bawahnya "Salin", "Bagikan", dan dua jempol; jempol yang dipilih ikonnya terisi. Hanya sapaan di chat kosong yang memakai gelembung `primaryContainer`.
+- **Menu chat:** "Bagikan", "Sematkan", "Ganti nama", "Cara pakai", "Kirim masukan", "Hapus chat". Yang butuh isi obrolan tidak tampil di chat kosong.
 - **Kartu di jawaban:** foto 64dp, nama maksimal dua baris, harga, "Varian: …", toko dan "Rating 4,9 (583)", lalu "Buka di Tokopedia", atau "Lihat harga di Shopee" kalau harganya tidak ada. Satu jawaban bisa membawa sampai 10 kartu; semuanya tersusun ke bawah sesuai urutan dari server.
 - **Sumber:** satu baris terlipat, "2 halaman dibuka". Halaman yang sudah punya kartu tidak ada di daftar ini, jadi kalau jawabannya punya kartu, tulisannya "2 halaman lain dibuka".
 - **Saran:** pil 48dp yang bisa digeser ke samping, di atas kolom ketik.
 - **Kolom ketik:** radius 27dp, tombol kirim bulat 44dp dengan area sentuh 48dp, bertambah tinggi sampai 88dp.
-- **Catatan di bawah tiap jawaban**: "Bisa salah. Cek lagi di halaman toko sebelum checkout." 12sp, warna `onSurfaceMuted`.
+- **Catatan di bawah tiap jawaban**: "Jawaban SiPasti bisa salah. Cek lagi di halaman toko sebelum checkout." 12sp, warna `onSurfaceMuted`.
 
 ## State penting
 - **Kartu dimuat:** lingkaran berputar, "Membuka produk…".
@@ -53,7 +55,7 @@ Diambil dari `:root` di `assets/app.css` demo web; isinya sama dengan prototipe 
 | Token Compose | Nilai | Kegunaan |
 |---|---|---|
 | `primary` / `onPrimary` | `#38BDF8` / `#041E2E` | Aksi utama, gelembung user |
-| `primaryContainer` / `onPrimaryContainer` | `#12315A` / `#CFEBFF` | Gelembung SiPasti |
+| `primaryContainer` / `onPrimaryContainer` | `#12315A` / `#CFEBFF` | Gelembung sapaan di chat kosong |
 | `secondaryContainer` / `onSecondaryContainer` | `#0F2F38` / `#BDF4EC` | Aksen kedua |
 | `surface`, `background` / `onSurface`, `onBackground` | `#071021` / `#EAF3FF` | Latar dan teks |
 | `surfaceContainerLowest` | `#0C1730` | Kartu, kolom ketik |

@@ -9,11 +9,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.satriabajaringan.sipasti.data.model.MAX_COMMENT_LENGTH
+import com.satriabajaringan.sipasti.util.plainText
 
 /** Menyambungkan ChatViewModel ke ChatScreen. Tampilannya ada di ChatScreen.kt. */
 @Composable
@@ -25,12 +29,15 @@ fun ChatRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     // rememberSaveable: ketikan tetap ada saat layar diputar.
     var input by rememberSaveable { mutableStateOf("") }
+    var feedbackText by rememberSaveable(state.feedback.draftId) { mutableStateOf("") }
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
 
     ChatScreen(
         state = state,
         input = input,
+        feedbackText = feedbackText,
         closeText = closeText,
         actions = ChatActions(
             onInputChange = { input = it },
@@ -49,6 +56,22 @@ fun ChatRoute(
             onReloadProduct = viewModel::reloadProduct,
             onProductNameChange = viewModel::typeProductName,
             onDismissNotice = viewModel::dismissNotice,
+            onRate = viewModel::rate,
+            onCopyAnswer = { answer ->
+                clipboard.setText(AnnotatedString(plainText(answer)))
+                context.toast("Jawaban disalin")
+            },
+            onShareAnswer = { answer -> context.shareText(plainText(answer)) },
+            onPin = viewModel::setPinned,
+            onRename = viewModel::rename,
+            onDelete = {
+                viewModel.deleteChat()
+                context.toast("Chat dihapus")
+            },
+            onOpenFeedback = viewModel::openFeedback,
+            onCloseFeedback = viewModel::closeFeedback,
+            onFeedbackTextChange = { feedbackText = it.take(MAX_COMMENT_LENGTH) },
+            onSendFeedback = { viewModel.sendFeedback(feedbackText) },
         ),
     )
 }
@@ -58,6 +81,13 @@ private fun Context.openLink(url: String) {
     try {
         startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     } catch (e: ActivityNotFoundException) {
-        Toast.makeText(this, "Tidak ada aplikasi untuk membuka link ini.", Toast.LENGTH_SHORT).show()
+        toast("Tidak ada aplikasi untuk membuka link ini.")
     }
 }
+
+private fun Context.shareText(text: String) {
+    val intent = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    startActivity(Intent.createChooser(intent, "Bagikan jawaban"))
+}
+
+private fun Context.toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_SHORT).show()

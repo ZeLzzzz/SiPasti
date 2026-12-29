@@ -242,7 +242,7 @@ def flow():
     shot("10-jawaban-mengalir")
     wait_answer(1)
     shot("11-jawaban")
-    scroll_to("Bisa salah")
+    scroll_to("bisa salah")
     shot("11-kartu-di-jawaban")
     assert len(chats()[-1]["links"]) == 1
     tap("Tutup")
@@ -256,7 +256,7 @@ def flow():
     wait_answer(2)
     shot("13-perbandingan")
     assert chats()[-1]["session_id"] == "ses_contoh" and len(chats()[-1]["links"]) == 1
-    scroll_to("Bisa salah")
+    scroll_to("bisa salah")
     shot("14-kartu-perbandingan")
 
     # Diputar.
@@ -399,6 +399,7 @@ def share_panel():
     share(SHARE_2)
     time.sleep(3)
     assert len([n for n in nodes() if n[0] == "Hapus"]) == 2
+    wait("Mending yang mana?")  # tetap terlihat walaupun jawaban sebelumnya panjang
     shot("39-dua-kartu")
     write("bedanya apa")
     shot("40-keyboard-dua-kartu")
@@ -439,6 +440,168 @@ def share_panel():
     shell("input keyevent KEYCODE_BACK")
     closed("tombol kembali sesudah proses mati")
     shell("settings put global animator_duration_scale 0")
+
+
+def ask(text):
+    before = fake_server.Handler.answered
+    write(text)
+    tap("Kirim")
+    wait_answer(before + 1)
+
+
+def feedback():
+    return [body for path, body in fake_server.Handler.requests if path.endswith("/feedback")]
+
+
+def is_checked(label):
+    """Jempolnya terpilih. Tandanya ada di tombolnya, dan namanya di ikon di dalam tombol itu."""
+    x, y = wait(label)
+    for checked, *bounds in re.findall(
+        r'checked="(\w+)"[^>]*?bounds="\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]"',
+        shell("cat /sdcard/ui.xml"),
+    ):
+        x1, y1, x2, y2 = map(int, bounds)
+        if checked == "true" and x1 <= x <= x2 and y1 <= y <= y2:
+            return True
+    return False
+
+
+def history():
+    """Isi Riwayat dari atas ke bawah."""
+    wait("Riwayat", exact=True)
+    return [text for text, _, _ in nodes()]
+
+
+def chat_actions():
+    """Menu chat, jempol, dan masukan, di HP bertema terang."""
+    shell(f"pm clear {PACKAGE}")
+    open_app()
+    tap("Mulai")
+    wait("Belum ada riwayat")
+    shot("50-mode-terang-beranda")
+    tap("Mulai chat")
+    wait("Share barang dari")
+    shot("51-mode-terang-chat")
+    tap("Menu chat")
+    wait("Cara pakai")
+    for label in ("Bagikan", "Sematkan", "Ganti nama", "Hapus chat"):
+        gone(label)
+    shot("52-menu-chat-kosong")
+    tap("Cara pakai")
+    wait("Cara pakai SiPasti")
+    shot("53-cara-pakai")
+    tap("Oke")
+
+    # Sematkan dan ganti nama, lalu chat lain yang lebih baru. Kata Inggris, supaya tidak diubah autocorrect keyboard.
+    ask("rice cooker kecil")
+    tap("Menu chat")
+    wait("Hapus chat")
+    shot("54-menu")
+    tap("Sematkan")
+    tap("Menu chat")
+    wait("Lepas sematan")
+    tap("Ganti nama")
+    wait("rice cooker kecil")
+    shot("55-ganti-nama")
+    x, y = next(center for _, kind, center in nodes() if kind == "android.widget.EditText")
+    shell(f"input tap {x} {y}")
+    shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * 30)
+    write("Gift ideas")
+    shot("56-ganti-nama-keyboard")
+    tap("Simpan")
+    wait("Gift ideas", exact=True)
+    ask("any other")
+    wait("Gift ideas", exact=True)
+    shot("57-nama-baru")
+    tap("Chat baru")
+    ask("desk lamp")
+    tap("Kembali")
+    for name in ("58-riwayat-disematkan", "59-riwayat-sesudah-proses-mati"):
+        rows = history()
+        assert rows.index("Gift ideas") < rows.index("desk lamp"), rows
+        shot(name)
+        kill()
+        open_app()
+
+    # Jempol.
+    tap("desk lamp")
+    scroll_to("Jawaban membantu")
+    tap("Jawaban membantu")
+    time.sleep(2)
+    assert is_checked("Jawaban membantu")
+    shot("60-jempol")
+    kill()
+    open_app()
+    scroll_to("Jawaban membantu")
+    assert is_checked("Jawaban membantu"), "Jempolnya hilang sesudah proses mati"
+    fake_server.Handler.feedback_status = 503
+    tap("Jawaban kurang membantu")
+    wait("Penilaianmu belum terkirim")
+    shot("61-jempol-gagal")
+    tap("Oke")
+    scroll_to("Jawaban membantu")
+    assert is_checked("Jawaban membantu") and not is_checked("Jawaban kurang membantu")
+    fake_server.Handler.feedback_status = 204
+    tap("Jawaban membantu")
+    time.sleep(2)
+    assert not is_checked("Jawaban membantu")
+    assert [f["rating"] for f in feedback()] == ["up", "down", "none"], feedback()
+    assert len({f["id"] for f in feedback()}) == 1 and feedback()[0]["question"] == "desk lamp"
+
+    # Bagikan: teksnya bersih.
+    tap("Bagikan jawaban")
+    time.sleep(3)
+    gone("**")
+    shot("62-bagikan")
+    shell("input keyevent KEYCODE_BACK")
+
+    # Masukan: ketikannya tetap ada kalau gagal.
+    tap("Menu chat")
+    tap("Kirim masukan")
+    wait("Apa yang kurang")
+    shot("63-masukan")
+    write("nice cards")
+    shot("64-masukan-keyboard")
+    fake_server.Handler.feedback_status = 503
+    tap("Kirim")
+    wait("Belum terkirim")
+    wait("nice cards")
+    shot("65-masukan-gagal")
+    fake_server.Handler.feedback_status = 204
+    tap("Kirim")
+    wait("Masukan terkirim")
+    shot("66-masukan-terkirim")
+    tap("Oke")
+    failed, sent = feedback()[-2:]
+    assert failed == sent and sent["kind"] == "general" and sent["comment"] == "nice cards", sent
+    assert "rating" not in sent
+
+    # Hapus: dibatalkan dulu, lalu saat menjawab. Letaknya dicatat, karena uiautomator menunggu layar diam.
+    menu = wait("Menu chat")
+    tap("Menu chat")
+    item = wait("Hapus chat", exact=True)
+    tap("Hapus chat")
+    wait("Hapus chat ini?")
+    confirm = wait("Hapus chat", exact=True)
+    shot("67-hapus")
+    tap("Batal")
+    wait("desk lamp")
+    answered = fake_server.Handler.answered
+    write("yakin")
+    shell("input keyevent KEYCODE_BACK")
+    tap("Kirim")
+    for x, y in (menu, item, confirm):
+        shell(f"input tap {x} {y}")
+        time.sleep(1)
+    wait("Share barang dari")
+    shot("68-sesudah-dihapus")
+    time.sleep(25)
+    assert fake_server.Handler.answered == answered, "Jawabannya tidak dihentikan"
+    wait("Share barang dari")
+    tap("Kembali")
+    rows = history()
+    assert "Gift ideas" in rows and "desk lamp" not in rows, rows
+    shot("69-riwayat-sesudah-dihapus")
 
 
 def full_screen():
@@ -497,6 +660,7 @@ if __name__ == "__main__":
         flow()
         error_flow(server)
         share_panel()
+        chat_actions()
         full_screen()
         # Preview tidak bergantung pada versi Android, jadi cukup sekali.
         if SDK == 35:
@@ -508,6 +672,7 @@ if __name__ == "__main__":
     finally:
         SHOTS.mkdir(exist_ok=True)
         (SHOTS / "activities.txt").write_bytes(adb("shell", "dumpsys activity activities", check=False))
+        (SHOTS / "layar-terakhir.xml").write_bytes(adb("shell", "cat /sdcard/ui.xml", check=False))
         (SHOTS / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "3000", check=False))
         (SHOTS / "requests.txt").write_text("\n".join(map(str, fake_server.Handler.requests)))
     print("SEMUA LANGKAH SELESAI")

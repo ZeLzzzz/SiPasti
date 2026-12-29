@@ -21,13 +21,14 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 - Penjelasan Share, Beranda dengan riwayat, dan Pengaturan (T-001, selesai)
 - Desain semua layar (T-002, T-011 sampai T-016)
 - Alur utama di HP dengan toko asli (T-017)
+- Hapus, ganti nama, sematkan, jempol, dan masukan di chat, tanpa login (T-018)
 - APK release, gladi, dan video cadangan (T-010)
 
 ## Di luar scope
 - Tombol mengambang, izin overlay, dan membaca layar.
 - Checkout atau pembayaran, iOS, login/akun.
 - Mengingat hal soal user dari satu chat ke chat lain (D-024). Di dalam satu chat, yang sudah dikatakan user tetap diketahui.
-- Fitur backend baru.
+- Fitur backend baru, selain menerima jempol dan masukan (D-027).
 
 ## Batasan
 - **Deadline:** sekitar 6 Januari 2027, tanggal dan jamnya masih dipastikan (D-020).
@@ -66,7 +67,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-005 | Tanpa checkout, iOS, dan login | Di luar masalah yang diselesaikan | Hazel / 2026-12-27 | scope |
 | D-006 | Desain mengikuti demo web, tanpa mockup baru; onboarding jadi satu layar yang menjelaskan Share | Desain Sabri dengan alur yang sudah dites | Hazel / 2026-12-27 | `DESIGN.md`, F-005 |
 | D-007 | Kotlin + Compose, Material 3 dengan token biru gelap Sabri | Project dan desainnya sudah ada | Hazel / 2026-12-27 | T-002 |
-| D-008 | Backend tidak ditambah fitur; kontraknya `android.md` | Sudah cukup | Hazel / 2026-12-27 | G-003 |
+| D-008 | Backend tidak ditambah fitur, kecuali D-027; kontraknya `android.md` | Sudah cukup | Hazel / 2026-12-27 | G-003 |
 | D-009 | Hazel, Zaki, dan Adit menulis kode; Sabri mendesain | Pembagian tim | Hazel / 2026-12-28 | `BACKLOG.md` |
 | D-010 | Kunci API dibaca dari `local.properties` dan dibagikan lewat chat pribadi | Repo publik | Hazel / 2026-12-27 | G-001 |
 | D-011 | Share membuka panel dari bawah di atas toko; tokonya tetap terlihat dan digelapkan. Dari ikon aplikasi tetap layar penuh | Arahan Hazel sesudah melihat aplikasi dasarnya | Hazel / 2026-12-28 | T-001, T-016, T-017 |
@@ -82,6 +83,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-024 | SiPasti tidak mengingat apa pun soal user antar-chat | Catatan yang disimpan bisa salah, dan waktunya 10 hari | Hazel / 2026-12-28 | scope |
 | D-025 | Aplikasi dibangun lengkap dulu dengan tampilan polos, baru didesain | Logika dan desain bisa dikerjakan terpisah | Hazel / 2026-12-28 | T-001, F-005 |
 | D-026 | MVVM; layar hanya menerima `UiState` dan fungsi, sehingga mendesain tidak pernah menyentuh logika | Sama dengan D-025 | Hazel / 2026-12-28 | F-001, F-005, G-008 |
+| D-027 | Satu tambahan backend: `POST /api/v1/feedback` untuk jempol dan masukan. Hapus, ganti nama, dan sematkan cukup di HP | Tim perlu tahu jawaban mana yang salah, dan semuanya jalan tanpa login | Hazel / 2026-12-29 | T-018, D-008 |
 
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |

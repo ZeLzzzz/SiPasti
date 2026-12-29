@@ -23,6 +23,16 @@ fun parseMarkdown(text: String): List<MarkdownLine> =
         }
     }
 
+/** Untuk disalin dan dibagikan: tanpa tanda Markdown, dan alamat link tetap ikut. */
+fun plainText(markdown: String): String = markdown.trim().lines().joinToString("\n") { line ->
+    parseMarkdown(line).joinToString("") { parsed ->
+        val text = parsed.spans.joinToString("") { span ->
+            if (span.url == null || span.url == span.text) span.text else "${span.text} (${span.url})"
+        }
+        if (parsed.marker == null) text else "${parsed.marker} $text"
+    }
+}
+
 private fun spansOf(text: String, bold: Boolean = false): List<Span> {
     val spans = mutableListOf<Span>()
     var at = 0

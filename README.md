@@ -65,6 +65,7 @@ Semua ada di `app/src/main/java/com/satriabajaringan/sipasti/`.
 | Pengaturan | `ui/settings/SettingsScreen.kt` |
 | Panel di atas toko: tinggi, sudut, pegangan, gelapnya toko | `ui/share/SharePanel.kt` |
 | Susunan layar chat, di panel dan di aplikasi | `ui/chat/ChatScreen.kt` |
+| Dialog dari menu chat | `ui/chat/ChatDialogs.kt` |
 | Gelembung pertanyaan | `ui/chat/QuestionView.kt` |
 | Jawaban, daftar sumber | `ui/chat/AnswerView.kt` |
 | Tampilan waktu SiPasti sedang bekerja | `ui/chat/WorkingView.kt` |

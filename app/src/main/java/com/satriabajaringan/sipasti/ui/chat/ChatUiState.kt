@@ -2,12 +2,18 @@ package com.satriabajaringan.sipasti.ui.chat
 
 import com.satriabajaringan.sipasti.data.model.BasketItem
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Step
 
 /** Semua yang ditampilkan layar chat. */
 data class ChatUiState(
     /** Nama barang pertama di chat ini, untuk baris atas. */
     val productName: String? = null,
+    /** Nama dari "Ganti nama", dipakai menggantikan productName. */
+    val customTitle: String? = null,
+    /** Nama chat ini di Riwayat, untuk isi awal "Ganti nama". */
+    val savedTitle: String = "",
+    val isPinned: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
     /** SiPasti sedang menjawab. */
     val isWorking: Boolean = false,
@@ -23,9 +29,19 @@ data class ChatUiState(
     /** Pemberitahuan sesudah Share, misalnya kalau barangnya sudah tiga. */
     val notice: String? = null,
     val isKeyMissing: Boolean = false,
+    val feedback: FeedbackUiState = FeedbackUiState(),
 ) {
     val canSend get() = !isWorking && basket.all { it.isReady }
 }
+
+/** Dialog "Kirim masukan". Ketikannya sendiri ada di ChatRoute, seperti kolom ketik. */
+data class FeedbackUiState(
+    /** Berganti sesudah masukan terkirim, tanda bahwa ketikannya boleh dikosongkan. */
+    val draftId: String = "",
+    val isOpen: Boolean = false,
+    val isSending: Boolean = false,
+    val errorMessage: String? = null,
+)
 
 data class ChatError(val message: String, val buttonText: String)
 
@@ -42,4 +58,15 @@ data class ChatActions(
     val onReloadProduct: (url: String) -> Unit = {},
     val onProductNameChange: (url: String, name: String) -> Unit = { _, _ -> },
     val onDismissNotice: () -> Unit = {},
+    /** index: urutan jawabannya di messages. */
+    val onRate: (index: Int, rating: Rating) -> Unit = { _, _ -> },
+    val onCopyAnswer: (answer: String) -> Unit = {},
+    val onShareAnswer: (answer: String) -> Unit = {},
+    val onPin: (isPinned: Boolean) -> Unit = {},
+    val onRename: (title: String) -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val onOpenFeedback: () -> Unit = {},
+    val onCloseFeedback: () -> Unit = {},
+    val onFeedbackTextChange: (String) -> Unit = {},
+    val onSendFeedback: () -> Unit = {},
 )
