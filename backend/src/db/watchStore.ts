@@ -75,17 +75,16 @@ export interface WatchStore {
   approve(input: ApproveWatchInput): Promise<ApproveWatchResult>;
   reject(id: string, deviceId: string, now: Date): Promise<void>;
   listByDevice(deviceId: string): Promise<WatchRow[]>;
+  listBySession(sessionId: string): Promise<WatchRow[]>;
   getForDevice(id: string, deviceId: string): Promise<WatchRow | null>;
   getById(id: string): Promise<WatchRow | null>;
   remove(id: string, deviceId: string): Promise<void>;
   claimDue(now: Date, limit?: number, claimMs?: number): Promise<WatchRow[]>;
   releaseClaim(id: string, now: Date): Promise<void>;
   applyCheckResult(id: string, update: WatchCheckUpdate): Promise<WatchRow | null>;
-  deleteExpired(now: Date): Promise<number>;
 }
 
 const PROPOSAL_TTL_MS = 24 * 60 * 60 * 1000;
-const FINISHED_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const INITIAL_RETRY_MS = 60 * 60 * 1000;
 const DEFAULT_CLAIM_MS = 2 * 60 * 1000;
 
@@ -249,6 +248,30 @@ export class PostgresWatchStore implements WatchStore {
       }
 
       if (existing.device_id !== deviceId) return { kind: "not_found" };
+
+      const nextTarget = targetPriceIdr ?? existing.target_price_idr;
+      const nextDays = days ?? existing.days;
+      const changed =
+        existing.status === "active" &&
+        (nextTarget !== existing.target_price_idr || nextDays !== existing.days);
+      if (changed) {
+        const baseTime = (existing.approved_at ?? now).getTime();
+        const endsAt = new Date(baseTime + nextDays * 24 * 60 * 60 * 1000);
+        const claimUntil = new Date(now.getTime() + DEFAULT_CLAIM_MS);
+        const updated = await client.query<RawWatchRow>(
+          `UPDATE price_watches
+           SET target_price_idr = $2,
+               days = $3,
+               ends_at = $4,
+               claim_until = $5,
+               updated_at = $6
+           WHERE id = $1
+           RETURNING *`,
+          [id, nextTarget, nextDays, endsAt, claimUntil, now],
+        );
+        return { kind: "approved", watch: mapRow(updated.rows[0]) };
+      }
+
       return { kind: "existing", watch: existing };
     });
   }
@@ -294,6 +317,16 @@ export class PostgresWatchStore implements WatchStore {
          AND status IN ('active', 'reached', 'unavailable', 'ended')
        ORDER BY (status = 'active') DESC, COALESCE(approved_at, created_at) DESC, created_at DESC`,
       [deviceId],
+    );
+    return rows.map(mapRow);
+  }
+
+  async listBySession(sessionId: string): Promise<WatchRow[]> {
+    const { rows } = await this.db.runQuery<RawWatchRow>(
+      `SELECT * FROM price_watches
+       WHERE session_id = $1
+       ORDER BY created_at ASC`,
+      [sessionId],
     );
     return rows.map(mapRow);
   }
@@ -379,16 +412,5 @@ export class PostgresWatchStore implements WatchStore {
       ],
     );
     return rows[0] ? mapRow(rows[0]) : null;
-  }
-
-  async deleteExpired(now: Date): Promise<number> {
-    const finishedBefore = new Date(now.getTime() - FINISHED_RETENTION_MS);
-    const result = await this.db.runQuery(
-      `DELETE FROM price_watches
-       WHERE (status IN ('proposed', 'rejected') AND expires_at <= $1)
-          OR (status IN ('reached', 'unavailable', 'ended') AND finished_at IS NOT NULL AND finished_at <= $2)`,
-      [now, finishedBefore],
-    );
-    return result.rowCount ?? 0;
   }
 }

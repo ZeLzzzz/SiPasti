@@ -29,6 +29,10 @@ CREATE INDEX IF NOT EXISTS idx_price_watches_device_id
   ON price_watches (device_id)
   WHERE device_id IS NOT NULL;
 
+CREATE INDEX IF NOT EXISTS idx_price_watches_session_id
+  ON price_watches (session_id)
+  WHERE session_id IS NOT NULL;
+
 CREATE INDEX IF NOT EXISTS idx_price_watches_due
   ON price_watches (next_check_at)
   WHERE status = 'active';

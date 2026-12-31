@@ -1,6 +1,7 @@
 import { stepCountIs, streamText, type LanguageModel, type ModelMessage } from "ai";
 import type { AppConfig } from "../config.js";
 import type { ChatState } from "../db/sessionStore.js";
+import type { WatchRow } from "../db/watchStore.js";
 import type { ChatRequest, ChatResponse, ProductCard } from "../schemas.js";
 import { extractUrls } from "../services/links.js";
 import { openPage, rupiah } from "../services/pages.js";
@@ -72,9 +73,10 @@ Kalau user minta dicarikan barang:
 
 Kalau user mau nunggu harga turun atau minta dikabari kalau barangnya lebih murah:
 - Cek dulu harga sekarang. Kalau harga sekarang sudah sama atau di bawah batas yang dia sebut (misalnya dia minta di bawah 500 ribu padahal harganya 373 ribu), jangan panggil ajukan_pantauan sama sekali; cukup jawab langsung bahwa harganya sekarang sudah masuk batasnya.
-- Kalau memang masih di atas batasnya, pakai ajukan_pantauan sekali saja untuk satu barang Tokopedia. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu.
-- Jangan pernah mengajukan pantauan kalau user tidak minta. Kalau harga barang Tokopedia di atas budget user, @SARAN boleh menawarkan "pantau harganya".
-- Pengajuan bukan pemantauan aktif: jangan bilang harganya sudah atau sedang dipantau sebelum user menekan Setujui di kartu.
+- Kalau memang masih di atas batasnya, pakai ajukan_pantauan sekali saja untuk satu barang Tokopedia. Kalau user minta warna, ukuran, atau tipe tertentu yang beda dari varian bawaan link, isi varian sesuai daftar varian di halaman. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu.
+- Jangan pernah mengajukan pantauan kalau user tidak minta. Kalau di [Catatan aplikasi] pantauannya sudah ditolak user, jangan ajukan pantauan yang sama lagi tanpa diminta. Kalau harga barang Tokopedia di atas budget user, @SARAN boleh menawarkan "pantau harganya".
+- Pengajuan baru dari ajukan_pantauan belum berjalan sebelum user menekan Setujui di kartu, jadi jangan bilang pengajuan baru sudah dipantau. Tapi kalau [Catatan aplikasi] sudah mencatat status pantauan di chat ini (misalnya sedang dipantau, ditolak, tercapai, tidak tersedia, atau selesai), ikuti catatan itu untuk menjawab user.
+- Kamu tidak punya alat untuk menyetujui, mengubah, atau menghentikan pantauan. Kalau user minta menghentikan pantauan, jangan pernah bilang sudah kamu hentikan; kalimat pertamanya bilang kamu nggak bisa menghentikannya dari chat, lalu arahkan user untuk menghentikannya sendiri di Beranda SiPasti pada bagian "Pantauan harga".
 
 Tulis seperti teman yang sedang mengetik di HP: santai, kalimat pendek, "aku" dan "kamu". Mulai dari putusannya, lanjut ke alasan yang ikut menentukan, lalu berhenti, tanpa rangkuman atau tawaran bantuan. Kekurangan dan peringatan diucapkan seperti fakta lain: bukan "Yang perlu kamu tahu: baterainya kecil", cukup "Baterainya kecil". Yang sepele cukup satu atau dua kalimat, yang butuh pertimbangan tiga sampai tujuh, lebih panjang cuma kalau user minta rinci. Paragraf biasa; daftar cuma untuk membandingkan tiga hal atau lebih. **Tebal** cuma untuk pilihan utamamu. Kalimat disambung koma atau titik, bukan tanda pisah. Tanpa judul, tabel, dan emoji. Santainya di nada saja: semua aturan di atas tetap berlaku, "belum tentu" tetap "belum tentu", dan harga ditulis lengkap seperti Rp139.000.
 
@@ -152,11 +154,63 @@ function userText(request: ChatRequest, photo: string | null): string {
 /** What the user typed, without the "[...]" blocks that `userText` and the apps put behind it. */
 const typed = (text: string) => text.split("\n\n[")[0];
 
+function formatWib(date: Date): string {
+  const formatted = new Intl.DateTimeFormat("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
+  }).format(date);
+  return `${formatted} WIB`;
+}
+
+function watchStateText(watch: WatchRow, now: Date): string {
+  switch (watch.status) {
+    case "proposed":
+      return watch.expires_at.getTime() <= now.getTime()
+        ? "pengajuan sudah kedaluwarsa (tidak disetujui)"
+        : "menunggu persetujuan user (belum berjalan)";
+    case "rejected":
+      return "ditolak user";
+    case "active":
+      return "sedang dipantau";
+    case "reached":
+      return "target harga tercapai";
+    case "unavailable":
+      return "tidak tersedia (barang dihapus atau gagal dicek)";
+    case "ended":
+      return "selesai (masa pantau habis)";
+  }
+}
+
+/** Current server state of watches linked to this chat. Built fresh per message, never stored in history. */
+export function describeSessionWatches(watches: WatchRow[], now: Date): string {
+  if (watches.length === 0) return "";
+  const lines = watches.map((w) => {
+    const name = `${w.product.title.slice(0, 90)}${w.product.variant ? ` (varian ${w.product.variant})` : ""}`;
+    const details = [
+      `batas ${rupiah(w.target_price_idr)}`,
+      `status: ${watchStateText(w, now)}`,
+      ...(w.last_price_idr != null ? [`harga terakhir ${rupiah(w.last_price_idr)}`] : []),
+      ...(w.last_checked_at != null ? [`cek terakhir ${formatWib(w.last_checked_at)}`] : []),
+    ];
+    return `- ${name}: ${details.join(", ")}`;
+  });
+  return `Status pantauan harga di chat ini (keadaan terbaru di server):\n${lines.join("\n")}`;
+}
+
 /** What the model should not lose when old messages are cut. Not stored: it is rebuilt every time. */
-function reminder(state: ChatState): string {
+function reminder(state: ChatState, watches: WatchRow[], now: Date): string {
   const opened = Object.entries(state.products).filter(([, item]) => item.opened);
-  if (opened.length === 0) return "";
-  return `Barang yang sudah dibuka: ${opened.map(([id, { card }]) => `${id} = ${card.title.slice(0, 90)} (${card.url})`).join("; ")}`;
+  const products =
+    opened.length > 0
+      ? `Barang yang sudah dibuka: ${opened.map(([id, { card }]) => `${id} = ${card.title.slice(0, 90)} (${card.url})`).join("; ")}`
+      : "";
+  const watchNotes = describeSessionWatches(watches, now);
+  return [products, watchNotes].filter(Boolean).join("\n\n");
 }
 
 /** The products to show: those of the line for the app, held against the text, or those the text names. */
@@ -279,13 +333,25 @@ export async function runChat(
     model: LanguageModel;
     config: AppConfig;
     canProposeWatch?: boolean;
+    sessionWatches?: WatchRow[];
+    now?: Date;
     limits?: typeof CHAT_LIMITS;
     /** Aborted when nobody waits for the answer any more. */
     signal?: AbortSignal;
   },
   onEvent: (event: ChatEvent) => void = () => {},
 ): Promise<ChatTurnResult> {
-  const { request, state, model, config, canProposeWatch = false, limits = CHAT_LIMITS, signal } = input;
+  const {
+    request,
+    state,
+    model,
+    config,
+    canProposeWatch = false,
+    sessionWatches = [],
+    now = new Date(),
+    limits = CHAT_LIMITS,
+    signal,
+  } = input;
   const onStep = (event: StepEvent) => onEvent({ type: "step", ...event, message: withoutDashes(event.message) });
   const started = Date.now();
   const log = { steps: 0, input: 0, cached: 0, output: 0, cut: false, rewritten: false };
@@ -304,6 +370,7 @@ export async function runChat(
       config,
       products: { ...state.products },
       opened: new Set(),
+      openedPages: new Map(),
       listed: new Set(),
       found: new Map(),
       sources: new Map(),
@@ -329,7 +396,7 @@ export async function runChat(
     ]);
 
     const text = userText(request, photo);
-    const notes = reminder(state);
+    const notes = reminder(state, sessionWatches, now);
     // The links of the message are already open: the model sees them as its own first tool calls.
     const opened: ModelMessage[] = pages.length === 0 ? [] : [
       {
@@ -360,7 +427,10 @@ export async function runChat(
       const gate = new PriceGate(
         () => turn.products,
         onMistake,
-        () => (turn.proposal ? [turn.proposal.targetPriceIdr] : []),
+        () => [
+          ...(turn.proposal ? [turn.proposal.targetPriceIdr] : []),
+          ...sessionWatches.flatMap((w) => [w.target_price_idr, ...(w.last_price_idr != null ? [w.last_price_idr] : [])]),
+        ],
       );
       const nameOf = (code: string) => (code in turn.products ? shortName(turn.products[code].card) : null);
       let answer = new AnswerText(nameOf);

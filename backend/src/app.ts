@@ -294,6 +294,11 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
       // Loaded again under the lock: another message may have been answered meanwhile.
       const state = await load();
       const watches = resolveWatchStore();
+      const now = watchClock.now();
+      const sessionWatches =
+        request.session_id && watches?.configured
+          ? await watches.listBySession(sessionId).catch(() => [])
+          : [];
       const { response, turn, proposalDraft } = await runChat(
         {
           request,
@@ -301,6 +306,8 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
           model: resolveLanguageModel(config),
           config,
           canProposeWatch: Boolean(watches?.configured),
+          sessionWatches,
+          now,
           signal,
         },
         onEvent,
