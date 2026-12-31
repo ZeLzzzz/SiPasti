@@ -14,9 +14,13 @@ Kotlin/Compose aplikasi SiPasti. Sumber kebenaran: `origin/main` commit **`2c640
 - Skrip verifikasi sementara (di luar repo, tidak di-commit):
   `/tmp/shoot_all.js`, `/tmp/test_flows.js`, `/tmp/test_extra.js`, `/tmp/test_round2.js`,
   `/tmp/test_round3.js`, `/tmp/shot_more.js`
-- Emulator Android tidak tersedia di sesi ini; screenshot Emulator workflow (`preview-*` dan
-  flow) dijalankan lead setelah pekerjaan ini. Semua nilai chrome/inset yang belum bisa
-  dicocokkan dengan emulator dicatat di bagian penyimpangan.
+- Screenshot acuan emulator API 35 (1080×2400 px, 2.625 px/dp ≈ 411.4×914.3dp; API 29 juga
+  tersedia) diberikan lead di `/tmp/emulator-ref/screenshots-35/` (tidak di-commit). Sesi ini
+  tidak menjalankan emulator langsung; verifikasi dilakukan dengan mengukur pixel/bbox
+  screenshot acuan memakai PIL lalu membandingkannya dengan pengukuran DOM Playwright pada
+  prototipe (kanvas 411×891 CSS px; selisih tinggi 23.3dp dijelaskan di bagian 2.5).
+- Pengukuran akhir: `/tmp/final_measure.js` → `/tmp/final_measure.json`; uji trim/clamp:
+  `/tmp/trim_test.js`, `/tmp/trim_test3.js`, `/tmp/clamp_test2.js`.
 
 ## 2. Bukti verifikasi
 
@@ -28,6 +32,8 @@ Kotlin/Compose aplikasi SiPasti. Sumber kebenaran: `origin/main` commit **`2c640
 | Konversi ikon: bandingkan 32 XML `app/src/main/res/drawable/*.xml` vs 32 SVG `assets/icons/*.svg` (viewBox, semua `pathData`, jumlah path) | 32/32 cocok, 0 selisih |
 | Perbandingan byte 5 TTF `app/src/main/res/font/figtree_*.ttf` vs `assets/fonts/` | 5/5 identik byte-per-byte |
 | Pencarian string terlarang (`API_KEY`, secret, `local.properties`, `console.log`, `TODO`, request remote) | Tidak ada rahasia/kunci/request remote; URL hanya contoh `SampleData` (`contoh`, `tokopedia.com/contoh`, `shopee.co.id/contoh`) |
+| Audit border Compose | Semua `border` komponen Compose diganti `box-shadow: inset` (kartu, riwayat, guide, about, foto, field, panel Share); yang tersisa hanya border tooling shell & spinner |
+| Uji `text-box-trim` Chrome 156 | `text-box-trim: trim-both; text-box-edge: text` aktif; `.md-text` 125.31px (= acuan 125.3dp), sapaan kosong 108px (= acuan 108.1dp), kartu about 150px (= acuan 150.4dp) |
 | `git diff --name-only origin/main` setelah commit | Hanya file di `docs/design/prototype/` (lihat bagian 7) |
 
 ### 2.2 Render semua state (Playwright)
@@ -57,6 +63,9 @@ shots 97 unique routes 97
   landscape), Pengaturan (default/key-missing/font200/landscape), ChatScreen semua preview dan
   runtime (basket, notice, error, menu, dialog, sources, rating, toast), SharePanel portrait/
   landscape, dialog preview, komponen preview + font200.
+- Dijalankan ulang penuh setelah perbaikan pasca-screenshot emulator (inset 49/24, trim teks,
+  border inset, preview komponen penuh, dialog 320px, menu/share): tetap `shots 97 unique
+  routes 97`, 0 error, 0 request non-lokal, 0 overflow.
 
 ### 2.3 Uji interaksi otomatis
 
@@ -74,6 +83,79 @@ Total 167 assertion interaksi lulus.
 51/51 fungsi `@Preview` di `app/src/main/java/.../ui/` dipetakan ke route dan dirender (tabel
 bagian 3.2). Daftar fungsi diambil dengan `grep -rn "@Preview" app/src/main/java/.../ui` dan
 diverifikasi satu per satu terhadap elemen prototipe.
+
+### 2.5 Perbandingan geometri dengan screenshot emulator API 35
+
+Screenshot acuan: `/tmp/emulator-ref/screenshots-35/*.png` (1080×2400 px, 2.625 px/dp →
+411.43×914.29dp). Prototipe: 411×891 CSS px (23.29dp lebih pendek). Posisi top-anchored
+dibandingkan langsung; kontrol bottom-anchored diharapkan bergeser −23.29dp; dialog Compose
+dipusatkan di window antara status bar (49dp) dan navigation bar (24dp), sehingga pada
+prototipe bergeser −11.65dp dari acuan.
+
+| Area | Acuan emulator (dp) | Ekspektasi di 411×891 | Prototipe | Selisih |
+|---|---|---|---|---|
+| Insets | portrait 49/24; landscape 24/24 (flow 22/41/70) | sama | `--safe-top/bottom` + `safeInsets()` 49/24; landscape 24/24 | 0 |
+| Onboarding default | card border top 417.9; card 216; step circle 438.9/511.2/583.6; CTA 814.1–865.9 | card top 406.3; CTA 790.8–842.6 | card top 407 h216; step rows 72/72/32; CTA 791–843 | ≤0.8 |
+| Onboarding landscape (flow 22) | card bg top 238.9; logo visible 64–123.8 | (viewport 740×360, inset 24) card top 238 | card top 238 h216; header top 56; button di bawah fold | ≤0.1 |
+| Home empty (flow 02) | icon circle 408.38–472.0; CTA 814.1–865.9 | icon top 396.7; CTA 790.8–842.6 | icon top 397.5 h64; text top 477.5; CTA 791–843 | ≤0.8 |
+| Home history | border top 162.7; row h 79.6 / 59.4 / 79.6 / 59.4; gap 8.3 | top 162.7 | top 163; h 79/59/79/59; gap 8 | ≤0.7 |
+| Pengaturan (flow 03) | GuideRow top 128.8 h≈56; AboutCard top 242.7, bg h 148.6 (border 150.4) | sama | guide 129 h56; about 243 h150 | ≤0.7 |
+| Pengaturan key-missing | MessageBox 128.8–192.8 (h64.4); GuideRow outline top 209.1 | 128.8 / 209.1 | 129 h64; guide 209 | ≤0.5 |
+| Chat kosong (flow 04) | greeting 125.0–233.1 (h108.6); input 821.7–877.7 (h56.4); send 44 | input 798.4–854.4 | greeting 125 h108; input 799 h56; send x341 w44 | ≤0.8 |
+| Chat dua kartu | kartu 609.1–672.8 & 681.1–744.8 (h64, gap8.3); saran 757.3–805.0; input 821.7–877.7 | kartu 585.8/657.8; chip 734.0–781.7; input 798.4–854.4 | kartu 587/659 h64; chip 735 h48; input 799 h56 | ≤1.3 |
+| Chat jawaban | bubble 125.0–266.7; md top 283; card1 border 420.2; card2 border 577.9; input 821.7–877.7 | card1 420.2; card2 577.9; input 798.4 | bubble 125 h142; md 283; card1 420.31 h144; card2 576.31 h144; input 799 | card1 ≤0.2; card2 −1.6; input ≤0.8 |
+| Chat error / key-missing | error box 283.0–391.2 (h108.2); key box 249.5–313.5 (h64.0) | sama | 283 h108; 249 h64 | ≤0.5 |
+| AnswerView komponen | md top 20 h125.3; card1 border 157.33; card2 315.05; card3 472.8; sources bg 600.0–647.6 | sama | md 20 h125.31; card1 157.31 h144; card2 313.31 h144; card3 469.31 h115; sources 596.31 h48 | ≤0.2 lalu drift ≈3.5 |
+| ProductCard komponen | border top 16.0; card h≈145.2 | 16 | top 16 h144; no-price top16 h115 (ref 114.7) | ≤1.2 |
+| BasketCardsReady | kartu 8–71.6 & 80–143.6 (h63.6); foto 48 di (30,16) | same | 8 h64 & 80 h64; foto 30/48 | ≤0.4 |
+| BasketCardsProblem | kartu 8–106.7 (h98.7), 115–178.7 (63.7), 187–266.7 (79.7); field border 203.0–258.7 | same | 8 h99, 115 h64, 187 h80; field y203 h56 | ≤0.4 |
+| MessageBox error/notice | panel 16–106.3 (h90.3) w379; notice button lebar 58 | sama | 16 h90 w379; `text-btn` min-width 58 (notice w58) | ≤0.5 |
+| ChatInput komponen | saran chip h47.6; input1 surface 76.6–132.6; input2 165.3–221.3 | sama | chip 4 h48; input1 76 h56; input2 164 h56 | ≤1.3 |
+| TopBar / ProductImage / Question / Working / Markdown | TopBar bar 68; img 64 di (0,0); bubble (56,16) 339×142; work 20 h44; md top0 h102 | sama | semua cocok: bar 68, img 64, bubble 56/16/339/142, work 44, md 102 | ≤0.2 |
+| Dialog @Preview | lebar 320; h Help 263.6, Rename 221.3, Delete 197.3, Feedback 372.2; pusat window 469.2 | top ≈337.5−11.65=325.9 / 346.8 / 359.0 / 271.4 | w320; h 264/222/198/372; top 326/347/359/272 | ≤0.8 |
+| Dialog runtime (flow 55/67) | panel 358.5–579.8 & 370.7–568.0 (sama dengan preview) | 346.8 / 359.0 | 347 / 359 | ≤0.2 |
+| Share panel portrait | panel top ≈135.5 (border), bg 136.4; greeting 240.0–348.6; input 821.7–877.7; sudut luar `(4,11,23)` | panel top 133.2; greeting 237.7; input 798.4 | panel 133.2 h757.8; greeting 237.2 h108; input 799 h56; sudut `(4,11,23)` | ≤0.8 |
+| Share landscape (flow 41 / preview) | flow 41: panel bg y25.1–409.9; preview file ternyata portrait (metadata diabaikan) | route 891×411: panel y24 h387 | panel y24 h387; content y52 h359 | cocok aturan |
+| Menu (flow 52) | panel y103.6–215.2 (h111.6) x236.2–395.0 (w158.9); item 48; teks bodyMedium | y104 h112 x≤395 | y104 h112, right 395, width 156.6, item 48 | ≤2.3 lebar |
+| Scrim dialog | sudut `(3,6,13)` = 60% hitam atas `#071021` | — | CSS `rgba(0,0,0,0.6)`; Chromium floor piksel `(2,6,13)` | 1/255 R |
+| Font 200% (flow 25/26/70/71/72) | Sistem Android 15 memakai penskalaan non-linear (Onboarding card 360.8) | Kontrak: linear 2× (Compose `fontScale=2f`), card 398–399.2 | card 398; heading 243; dsb. mengikuti 2× linear | sesuai kontrak, bukan artefak OS |
+
+Bukti artefak preview: `cmp` menunjukkan `preview-OnboardingScreenPreview.png` identik dengan
+`preview-OnboardingScreenLargeFontPreview.png` dan `preview-OnboardingScreenLandscapePreview.png`;
+idem untuk Home history (large font/landscape), ProductCard, TopBar, QuestionView,
+MessageBoxError, WorkingViewSteps. `preview-SettingsScreenLargeFontPreview.png` identik dengan
+`preview-SettingsScreenKeyMissingPreview.png`. `preview-SharePanelLandscapePreview.png` dan
+`preview-ChatInputLargeFontPreview.png` berbeda karena isi preview berbeda, tetapi tetap
+dirender 411×891 / font default. Karena itu untuk state font/landscape prototipe mengikuti
+kontrak (`fontScale = 2f` linear dan ukuran preview di anotasi), bukan file PNG emulator tersebut.
+
+### 2.6 Perbaikan pasca-screenshot emulator
+
+1. **Insets & chrome**: `--safe-top/bottom` dan `safeInsets()` → 49/24 portrait, 24/24
+   landscape; padding status bar landscape 5px atas.
+2. **Onboarding**: struktur 3 anak `SpaceBetween` (`Spacer(8)`, kolom header+32+card, kolom
+   tombol); baris langkah non-terakhir 72px (4+48+20), terakhir 32px; kartu 216px tanpa border
+   menambah ukuran; posisi kartu/tombol cocok acuan.
+3. **Trim baris Compose**: `text-box-trim: trim-both; text-box-edge: text` global di
+   `.phone-app`; `.cl-2` dibungkus `.cl-2-inner` (produk, judul riwayat, sumber, alasan error);
+   tombol/chip memakai line-height natural `16.8px×scale`; textarea chat single-line memakai
+   `19.2px×scale` dan multi-line `24px×scale` (diukur ulang setelah font siap).
+4. **Border tidak menambah layout**: semua border Compose (`.ob-card`, `.history-row`,
+   `.guide-row`, `.about-card`, `.product-image`, `.product-card`, `.outlined-field`,
+   `.share-panel`) jadi inset shadow; `OutlinedTextField` memakai padding 16, label cutout,
+   fokus 2px, margin-top 8px sesuai `OutlinedTextFieldTopPadding = BodySmallLineHeight/2`,
+   kontainer single-line 56, multiline 112–212 (+8 = 120–220), cap auto-resize 212.
+5. **Preview komponen/dialog penuh**: scaffold dihapus untuk route komponen; konten mulai y=0
+   di belakang chrome; dialog overlay sudah penuh.
+6. **Dialog**: lebar 320, scrim `rgba(0,0,0,0.6)`, pusat di area aman (padding atas/bawah
+   `var(--safe-top/bottom)`), tombol teks min-width 58 + min-height 48, field 8dp top padding.
+7. **Menu & Share**: menu `right:16px` (bukan 8), teks item tetap `bodyMedium` 15sp sesuai
+   `ChatMenuItem`; backdrop Share netral `#071021` + scrim 50% (bukan gradien).
+8. **Home empty**: padding bawah 4dp judul riwayat hanya untuk daftar berisi, bukan empty
+   (`HistoryTitle()` di `EmptyHistory` tanpa modifier padding), sehingga ikon/teks kembali ke
+   posisi acuan.
+9. **Verifikasi ulang**: `shoot_all.js` → 97/97 route, 0 error/request/overflow; 4 suite
+   interaksi → 167 assertion PASS, 0 FAIL.
 
 ## 3. Matriks audit 1:1
 
@@ -421,11 +503,13 @@ Temuan yang diperbaiki:
   `.menu-icon-box` + durasi/scale disesuaikan dari sumber Material3 1.3.1.
 - **MEDIUM** `AlertDialog` M3 1.3.1 tidak memakai shadowElevation (Surface default 0), padding
   24/16/24, tombol dismiss lalu confirm, jarak 8; lebar min 280/max 560. → shadow dihapus,
-  padding/urutan tombol diverifikasi; lebar & scrim tetap pendekatan (lihat penyimpangan).
+  padding/urutan tombol diverifikasi; lebar & scrim awalnya pendekatan (diselesaikan pada
+  putaran 4: lebar 320px, scrim 60%, pusat area aman).
 - **MEDIUM** `OutlinedTextField` multiline: label kosong tidak berada di tengah, melainkan di
   `topPadding` (16dp); ukuran padding/textarea perlu agar total tinggi min 120/max 220 tanpa
-  kehilangan area scroll. → aturan CSS `.is-multiline` label + padding 15/border 1, textarea
-  118/218, `autoResizeFeedback` cap 218; diverifikasi screenshot dialog feedback error.
+  kehilangan area scroll. → awalnya aturan CSS `.is-multiline` label + padding 15/border 1,
+  textarea 118/218, cap 218; disempurnakan pada putaran 4 menjadi padding 16 + inset border,
+  container 112–212 + top padding 8 M3, cap 212.
 - **MEDIUM** Share saat panel masih terbuka tidak merender perubahan (toolbar `simulateShare`
   early-return). → cabang `screen==='share'` menambah barang/notice lalu render; diuji
   (`test_round3` kartu ke-3/4).
@@ -451,65 +535,142 @@ Temuan yang diperbaiki:
 **Verdict putaran 3:** APPROVE dengan catatan penyimpangan terdokumentasi; tidak ada
 BLOCKER/HIGH/MEDIUM yang belum diperbaiki.
 
+### Putaran 4 — penyesuaian setelah screenshot emulator API 35
+
+Sumber temuan: screenshot `preview-*` dan alur nyata `/tmp/emulator-ref/screenshots-35/`
+(diberikan lead; tidak di-commit), pengukuran PIL, dan pemeriksaan ulang sumber Compose/M3
+(`OnboardingScreen.kt`, `HomeScreen.kt`, `ChatScreen.kt`, `ProductCardView.kt`, `SharePanel.kt`,
+`AlertDialog.kt`, `OutlinedTextField.kt`, `Menu.kt`, `Surface.kt`).
+
+Temuan yang diperbaiki:
+
+- **BLOCKER** Onboarding memakai struktur 2 anak sehingga ruang kosong hanya di atas tombol
+  (kartu menempel header), padahal `OnboardingScreen.kt` memakai `SpaceBetween` dengan 3 anak
+  (`Spacer(8)`, kolom header+32+card, kolom tombol). → struktur `.onboarding-middle` + tinggi
+  baris 72/72/32 + kartu 216; kartu di y407 (acuan 417.9 − 11.65 = 406.3), tombol y791–843.
+- **BLOCKER** `fontScale=2f`/landscape preview emulator yang diabaikan `PreviewActivity`
+  sempat dianggap bukti bahwa kontrak font 2× salah; verifikasi `cmp` membuktikan file
+  `LargeFont`/`Landscape` identik dengan default dan flow `font_scale=2.0` memakai penskalaan
+  non-linear Android 15. → tetap mengikuti kontrak linear 2×/ukuran preview; dicatat di
+  penyimpangan.
+- **HIGH** Insets chrome salah (52/28, landscape 32/20). → 49/24 portrait, 24/24 landscape di
+  CSS dan `safeInsets()`; padding status bar landscape disesuaikan; semua posisi top-anchored
+  cocok (chat greeting 125, answer 283, card 420.3, dsb.).
+- **HIGH** Tinggi teks Compose tidak dipangkas (half-leading baris pertama/terakhir), membuat
+  sapaan 112→108, markdown 146.6→125.3, about card 162→150, dsb. → `text-box-trim` global,
+  `.cl-2` dibungkus `.cl-2-inner`, tombol/chip line-height natural, textarea chat single-line
+  19.2×scale; semua target acuan cocok.
+- **HIGH** Border Compose menambah ukuran layout (kartu/foto/field/panel). → semua border
+  Compose jadi inset shadow; `OutlinedTextField` 56/112–212 (+8 top padding=64/120–220), label
+  cutout, fokus 2px; tinggi dialog/field/basket cocok acuan.
+- **HIGH** Preview komponen masih dibungkus scaffold ber-inset sehingga konten mulai di y49/24.
+  → scaffold dihapus untuk route komponen; konten mulai y=0 (ProductCard top16, AnswerView md
+  top20, Markdown/TopBar/Question/Working/ChatInput top0), di belakang chrome.
+- **HIGH** AlertDialog salah lebar (363), scrim 50% navy, tidak dipusatkan di area aman window
+  Dialog; tombol tidak punya min-width 58; field tidak punya top padding 8dp M3. → lebar 320,
+  scrim `rgba(0,0,0,0.6)`, overlay padding safe-top/bottom, `text-btn` min 58×48, field
+  margin-top 8 + container 56/112–212; tinggi panel 264/222/198/372 dan posisi cocok
+  (≤0.8dp).
+- **MEDIUM** Menu `right:8` (acuan 16) dan `top` mengikuti inset baru; lebar intrinsik 156.6
+  vs acuan 158.9; teks item diverifikasi tetap `bodyMedium` 15sp sesuai `ChatMenuItem`.
+- **MEDIUM** Home empty terkena padding-bottom 4dp judul riwayat yang hanya dipakai daftar
+  berisi; ikon/teks bergeser ~2–4dp. → selector `.history-list .history-title`; ikon kembali
+  ke 397.5 (ekspektasi 396.7).
+- **MEDIUM** Backdrop Share memakai gradien terang (sudut `(11,15,24)`), padahal acuan
+  preview `(4,11,23)` = `#071021` + scrim 50% `#01050E`. → backdrop netral `#071021`;
+  sudut cocok persis; posisi/tinggi panel portrait/landscape cocok acuan.
+- **MEDIUM** Textarea chat font 200% terlalu tinggi (80 vs 70.4dp) karena line-height ikut
+  baris tanpa trim. → `is-single-line` memakai 19.2×scale; surface font200 jadi 70dp
+  (Compose 70.4); multi-line tetap 24×scale dan diukur ulang setelah font siap.
+- **LOW** Chrome membulatkan piksel scrim sudut ke `(2,6,13)` vs Android `(3,6,13)`; border
+  bawah panel Share ikut tergambar (acuan flow 41 bg sampai 409.9); selisih ini dicatat, bukan
+  bug logika.
+
+Skeptis review mandiri (`skeptical-review`): scope hanya `docs/design/prototype/`; seluruh
+syarat 1–8 terpenuhi; `node --check` lulus; 97 route + 167 assertion lulus ulang; tidak ada
+BLOCKER/HIGH/MEDIUM tersisa. Sisa selisih bersifat pembulatan density perangkat/browser dan
+artefak preview (bagian 5).
+
+**Verdict putaran 4:** APPROVE dengan catatan penyimpangan terdokumentasi.
+
 ## 5. Penyimpangan / perkiraan yang diketahui
 
-1. **Inset & chrome perangkat (perkiraan, belum divalidasi emulator):** status bar atas 52px
-   dan gesture bawah 28px portrait (dari shell prototipe lama); landscape 32/20px. Tinggi
-   aktual `WindowInsets.systemBars` pada emulator Pixel 6 dapat berbeda; sesuaikan variabel
-   `--safe-top`/`--safe-bottom` (dan konstanta `safeInsets()` di JS) setelah screenshot
-   emulator tersedia.
-2. **Ukuran & scrim AlertDialog:** lebar `min(100%, 560px)` di dalam padding overlay 24px
-   (portrait 363px; landscape maks. 560px) dan scrim `rgba(1,5,14,0.5)`. Compose memakai lebar
-   default window platform (`DialogProperties.usePlatformDefaultWidth = true`) dan dim amount
-   tema dialog; belum dicocokkan dengan screenshot emulator. Transisi keluar dialog instan
-   (transisi masuk scale/fade 160ms).
-3. **Posisi & transisi keluar DropdownMenu:** diposisikan `right: 8px`, `top: safeTop + 55px`
-   di bawah pil menu; posisi clamp popup Android aktual bisa bergeser beberapa px. Transisi
-   masuk 120ms/scale 0.8 sesuai `Menu.kt`; transisi keluar 75ms tidak dianimasikan (elemen
-   langsung hilang saat state berubah).
-4. **Animasi sumber, item pesan, tombol gulir, spinner, ripple, shadow:** pendekatan CSS dari
-   parameter Compose (`animateFloatAsState` spring, `AnimatedVisibility`, `animateItem`,
-   elevation Android). Nilai/shadow bisa sedikit berbeda dari render Skia.
-5. **Preview komponen & dialog:** dirender di area konten ber-inset perangkat dan latar gelap
-   (`#071021`), padahal `PreviewActivity`/Android Studio dapat menampilkan latar/inset berbeda.
-6. **Tanpa keyboard Android:** sesuai kontrak tidak ada keyboard tiruan; `imePadding()` dan
-   perubahan `isVeryShort`/tinggi keranjang saat keyboard terbuka tidak disimulasikan.
-7. **State ViewModel panel Share vs MainActivity:** prototipe memakai satu state aplikasi
-   in-memory; notice `ChatViewModel` (mis. notice Share) dapat terbawa setelah panel ditutup,
-   sedangkan di Android ShareActivity dan MainActivity punya ViewModel terpisah dengan
-   repository bersama.
-8. **Tutup panel Share lewat Back browser:** langsung kembali ke layar sebelumnya tanpa animasi
-   turun 300ms; Tutup/gestur/tap scrim memakai animasi 300ms.
-9. **Toast `ChatRoute` fallback** `"Tidak ada aplikasi untuk membuka link ini."` dan chooser
-   `"Bagikan jawaban"` tidak dapat/tidak disimulasikan di web; link membuka tab baru dan
-   bagikan memakai `navigator.share`/salin + toast. Toast teks mengikuti `--font-scale` dan
-   posisinya (`bottom: 96px`) adalah pendekatan posisi Toast Android.
-10. **`retryAfterSeconds`** untuk simulasi 429 memakai nilai default klien Kotlin (60 detik).
-11. **Timer detik WorkingView:** tidak ada, mengikuti `WorkingView.kt` (bukan `DESIGN.md`),
-    sesuai jawaban lead.
-12. **`isKeyMissing`** adalah flag global simulasi (tanpa `local.properties`); semua kegagalan
+1. **Chrome perangkat / SystemUI:** jam `14.05`, ikon status, punch-hole, dan gesture bar
+   adalah dekorasi shell CSS. Insets sudah dicocokkan dengan screenshot emulator API 35
+   (portrait 49/24dp, landscape 24/24dp) dan dipakai bersama oleh CSS dan `safeInsets()`,
+   tetapi rendering SystemUI Android bukan bagian prototipe.
+2. **Metrik teks & pembulatan density:** Compose memangkas half-leading baris pertama/terakhir
+   (`tinggi = 1.2em + (baris - 1) × lineHeight`). Prototipe memakai `text-box-trim: trim-both;
+   text-box-edge: text`, `.cl-2-inner`, dan line-height natural pada tombol/chip. Emulator
+   merender pada density 2.625 px/dp sehingga padding/gap/line-height dibulatkan ke piksel
+   perangkat; pada prototipe 1dp=1px perbedaan ini terakumulasi ~0.6–1.5dp per kartu produk
+   (kartu ketiga AnswerView ~3.5dp lebih tinggi di acuan). Teks membungkus di kata yang sama
+   pada semua preview yang diperiksa; selisih sub-pixel Chrome vs Skia tetap mungkin.
+3. **Textarea multiline font 200%:** `<textarea>` tidak ikut `text-box-trim`; padding atas
+   dikoreksi agar baris pertama sejajar, tetapi leading baris dalam pada 200% memakai
+   pendekatan line-height 24sp×2. Pada 100% semua tinggi field/dialog cocok acuan
+   (feedback 112+8=120, max 220).
+4. **Artefak screenshot PreviewActivity:** `preview-*LargeFontPreview` dan
+   `preview-*LandscapePreview` di emulator identik byte-per-byte dengan default untuk sebagian
+   besar komponen karena `PreviewActivity` mengabaikan metadata `fontScale`/`widthDp`/
+   `heightDp` (dibuktikan `cmp`; `SettingsScreenLargeFontPreview` = key-missing default;
+   `SharePanelLandscapePreview` tetap 411×891). Screenshot alur dengan `font_scale=2.0`
+   memakai penskalaan non-linear Android 15. Prototipe mengikuti kontrak: linear 2× seperti
+   `fontScale = 2f` dan viewport preview 740×360 / 891×411.
+5. **AlertDialog:** lebar 320px dan tinggi 263.6/221.3/197.3/372.2dp cocok acuan; dipusatkan
+   di antara inset status/navigation (seperti window Dialog Compose), scrim hitam 60%.
+   Chromium membulatkan piksel sudut scrim ke `(2,6,13)` (Android `(3,6,13)`). Transisi keluar
+   dialog instan; transisi masuk scale/fade 160ms.
+6. **Preview komponen/dialog:** dirender penuh mulai y=0 di belakang chrome shell dan
+   berlatar `#071021`; `PreviewActivity` Android menampilkan status bar sistem yang didekati
+   shell.
+7. **DropdownMenu:** posisi `top: safeTop+55px`, `right:16px`, item 48dp bodyMedium, lebar
+   intrinsik 156.6 vs acuan 158.9dp (~2.3dp lebih sempit). Animasi masuk 120ms
+   `cubic-bezier(0,0,0.2,1)` scale 0.8→1; keluar instan (tidak dianimasikan 75ms).
+8. **Panel Share:** backdrop netral `#071021` + scrim 50% (`#01050E`), tanpa halaman
+   Tokopedia/Shopee palsu; sudut luar `(4,11,23)` cocok preview emulator. Tinggi 90%/100%
+   (`<600dp`) dan border inset cocok flow 32/41. `preview-SharePanelLandscapePreview`
+   emulator sebenarnya portrait karena metadata diabaikan; route landscape tetap 891×411.
+9. **Animasi & efek:** sumber, tombol gulir, item pesan, spinner, streaming, shadow elevasi,
+   dan ripple adalah pendekatan CSS dari parameter Compose/Skia. Spinner bisa tertangkap pada
+   fase animasi berbeda dari screenshot emulator (yang tertangkap sebagai titik).
+10. **Tanpa keyboard Android:** sesuai kontrak tidak ada keyboard tiruan; `imePadding()` dan
+    perubahan `isVeryShort`/tinggi keranjang saat keyboard terbuka tidak disimulasikan.
+11. **State ViewModel panel Share vs MainActivity:** prototipe memakai satu state aplikasi
+    in-memory; notice `ChatViewModel` bisa terbawa setelah panel ditutup, sedangkan di Android
+    ShareActivity dan MainActivity punya ViewModel terpisah dengan repository bersama.
+12. **Tutup panel Share lewat Back browser:** langsung kembali tanpa animasi turun 300ms;
+    Tutup/gestur/tap scrim memakai animasi 300ms.
+13. **Toast/chooser Android:** fallback `"Tidak ada aplikasi untuk membuka link ini."` dan
+    chooser `"Bagikan jawaban"` tidak disimulasikan; link membuka tab baru dan bagikan memakai
+    `navigator.share`/salin + toast. Toast teks mengikuti `--font-scale`; posisinya pendekatan.
+14. **`retryAfterSeconds`** untuk simulasi 429 memakai default klien Kotlin (60 detik).
+15. **Timer detik WorkingView:** tidak ada, mengikuti `WorkingView.kt` (bukan `DESIGN.md`),
+    sesuai keputusan lead.
+16. **`isKeyMissing`** adalah flag global simulasi (tanpa `local.properties`); kegagalan
     jaringan/server lainnya deterministik lewat kontrol toolbar, bukan acak.
-13. **Kedalaman dialog/field:** label multiline, padding, dan ukuran textarea mengikuti sumber
-    Material3 1.3.1; posisi sub-pixel label mengambang dapat berbeda 1px.
-14. **Font rendering & baris:** Figtree TTF sama persis, tetapi metrik baris/antialiasing CSS
-    Chrome dapat berbeda tipis dari Compose/Skia; teks panjang dapat membungkus di kata yang
-    sedikit berbeda.
-15. **Status bar time** tetap `14.05`; waktu riwayat chat live memakai jam lokal nyata sesuai
-    `timeText`, sehingga satu-satunya data non-konstan adalah waktu pembuatan chat live.
-16. **Hover/focus keyboard** adalah tambahan web untuk aksesibilitas; ripple/state layer
-    Compose didekati dengan overlay CSS.
+17. **Font rendering/antialiasing:** Figtree TTF sama persis byte-per-byte; antialiasing CSS
+    Chrome vs Skia dapat berbeda tipis; status bar time tetap `14.05`, waktu riwayat chat live
+    memakai jam lokal nyata sesuai `timeText`.
+18. **Hover/focus keyboard** adalah tambahan web untuk aksesibilitas; state layer/ripple
+    Compose didekati overlay CSS.
 
 ## 6. Risiko sisa / belum terverifikasi
 
-- Perbandingan pixel dengan screenshot emulator `preview-*` dan alur nyata belum dilakukan
-  (lead akan menjalankannya). Prioritas penyesuaian bila berbeda: inset status/gesture, lebar &
-  scrim dialog, posisi menu, tinggi panel Share vs `@Preview`, dan chrome landscape.
+- Selisih akumulatif pembulatan density pada AnswerView (~3.5dp di kartu ketiga) dan lebar
+  menu (~2.3dp) sudah diukur dan didokumentasikan; bukan kegagalan kontrak tetapi dapat
+  terlihat pada diff piksel otomatis yang membandingkan posisi absolut.
+- Textarea feedback pada font 200% dengan >2 baris memakai pendekatan leading; 100% dan
+  dialog error sudah cocok.
 - Perilaku sentuh multi-jari/nested scroll panel Share di perangkat sentuh nyata tidak diuji
-  (diuji dengan pointer mouse/Playwright).
-- Rendering Firefox/Safari tidak dijamin pixel-match (target utama Chrome desktop).
+  (diuji dengan pointer mouse/Playwright). Screenshot alur dengan keyboard Android (34/40/42/56/
+  64) tidak dapat direplikasi karena kontrak tidak menyertakan keyboard tiruan.
+- Rendering Firefox/Safari tidak dijamin pixel-match (target utama Chrome desktop);
+  `text-box-trim` memerlukan Chrome 133+/Chromium modern.
 - `navigator.share` tidak tersedia di Chromium headless sehingga jalur share asli tidak diuji
   otomatis; jalur fallback salin + toast diuji.
 - Teks Toast sistem Android dan chooser share tidak dapat diverifikasi di web.
+- Screenshot API 29 tidak diukur terpisah; asumsi inset/warna sama dengan API 35.
 
 ## 7. File yang diubah / dibuat
 

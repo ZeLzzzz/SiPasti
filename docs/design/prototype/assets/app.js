@@ -1227,7 +1227,7 @@
   }
 
   function safeInsets() {
-    return session.landscape ? { top: 32, bottom: 20 } : { top: 52, bottom: 28 };
+    return session.landscape ? { top: 24, bottom: 24 } : { top: 49, bottom: 24 };
   }
 
   function chatLayoutMetrics() {
@@ -1520,9 +1520,9 @@
       '<div class="product-card-top">' +
       renderProductImage(p, 64, interactive) +
       '<div class="product-info">' +
-      '<div class="product-title t-title-small cl-2">' +
+      '<div class="product-title t-title-small cl-2"><span class="cl-2-inner">' +
       esc(p.title || '') +
-      '</div>' +
+      '</span></div>' +
       price +
       variant +
       meta +
@@ -1592,9 +1592,9 @@
             ? ' data-action="open-link" data-url="' + esc(s.url) + '"'
             : '') +
           '>' +
-          '<span class="source-title t-body-small cl-2">' +
+          '<span class="source-title t-body-small cl-2"><span class="cl-2-inner">' +
           esc(s.title) +
-          '</span>' +
+          '</span></span>' +
           icon('external_link', 16, 'source-icon') +
           '</button>'
       )
@@ -1751,9 +1751,9 @@
           content =
             '<div class="basket-error">' +
             '<div class="basket-error-title t-title-small">Produk belum bisa dibuka</div>' +
-            '<div class="basket-error-reason t-body-small cl-2">' +
+            '<div class="basket-error-reason t-body-small cl-2"><span class="cl-2-inner">' +
             esc(item.errorMessage) +
-            '</div>' +
+            '</span></div>' +
             '<button type="button" class="text-btn pressable"' +
             (interactive
               ? ' data-action="reload-product" data-url="' + esc(item.url) + '"'
@@ -2319,8 +2319,8 @@
     return (
       '<div class="app-screen onboarding-screen" data-screen="onboarding"><div class="scaffold-inner">' +
       '<div class="onboarding-scroll" data-scroll-key="onboarding"><div class="onboarding-inner">' +
-      '<div class="onboarding-top">' +
       '<div class="ob-spacer-8"></div>' +
+      '<div class="onboarding-middle">' +
       '<div class="ob-header' +
       headerCls +
       '">' +
@@ -2367,9 +2367,9 @@
             '<button type="button" class="history-row pressable" data-action="home-open-chat" data-id="' +
             esc(c.id) +
             '"><div class="history-row-text">' +
-            '<div class="history-row-title t-title-small cl-2">' +
+            '<div class="history-row-title t-title-small cl-2"><span class="cl-2-inner">' +
             esc(title) +
-            '</div>' +
+            '</span></div>' +
             '<div class="history-row-time t-body-small">' +
             esc(c.time) +
             '</div></div>' +
@@ -2598,10 +2598,10 @@
       inner = renderMarkdownText(SAMPLE.markdown, false, false);
     }
     return (
-      '<div class="app-screen component-screen" data-screen="component"><div class="scaffold-inner">' +
+      '<div class="app-screen component-screen" data-screen="component">' +
       '<div class="component-surface">' +
       inner +
-      '</div></div></div>'
+      '</div></div>'
     );
   }
 
@@ -2734,8 +2734,26 @@
       }
     });
   }
+  let MEASURE_CANVAS_CTX = null;
+  function measureTextWidth(text, fontPx) {
+    if (!MEASURE_CANVAS_CTX) {
+      const c = document.createElement('canvas');
+      MEASURE_CANVAS_CTX = c.getContext('2d');
+    }
+    MEASURE_CANVAS_CTX.font = '400 ' + fontPx + 'px Figtree, sans-serif';
+    return MEASURE_CANVAS_CTX.measureText(text).width;
+  }
   function autoResizeTextarea(el) {
     if (!el) return;
+    const scale = parseFloat(getComputedStyle(el).getPropertyValue('--font-scale')) || 1;
+    const value = el.value || '';
+    const shown = value || el.getAttribute('placeholder') || '';
+    const avail = el.clientWidth || 0;
+    const single =
+      shown.indexOf('\n') === -1 &&
+      avail > 0 &&
+      measureTextWidth(shown, 16 * scale) <= avail + 0.5;
+    el.classList.toggle('is-single-line', single);
     el.style.height = 'auto';
     const h = el.scrollHeight;
     el.style.height = Math.max(h, 0) + 'px';
@@ -2744,7 +2762,7 @@
     if (!el) return;
     el.style.height = 'auto';
     const h = el.scrollHeight;
-    const max = 218;
+    const max = 212;
     el.style.height = Math.min(h, max) + 'px';
     el.style.overflowY = h > max ? 'auto' : 'hidden';
   }

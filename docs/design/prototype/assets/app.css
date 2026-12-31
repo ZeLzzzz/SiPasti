@@ -276,13 +276,13 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   background: var(--phone-screen-bg);
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.05);
   /* Device chrome / system bar insets (approx, lihat README) */
-  --safe-top: 52px;
-  --safe-bottom: 28px;
+  --safe-top: 49px;
+  --safe-bottom: 24px;
   --font-scale: 1;
 }
 .phone-screen[data-landscape="true"] {
-  --safe-top: 32px;
-  --safe-bottom: 20px;
+  --safe-top: 24px;
+  --safe-bottom: 24px;
 }
 .phone-screen[data-font200="true"] {
   --font-scale: 2;
@@ -323,7 +323,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .status-icons .wifi { width: 15px; height: 12px; }
 .status-icons .cellular { width: 14px; height: 12px; }
 .status-icons .battery { width: 9px; height: 14px; }
-.phone-screen[data-landscape="true"] .status-bar { padding: 8px 19px 0; }
+.phone-screen[data-landscape="true"] .status-bar { padding: 5px 19px 0; }
 .phone-screen[data-landscape="true"] .status-time { font-size: 12px; }
 .phone-screen[data-landscape="true"] .status-icons { transform: scale(.86); transform-origin: right top; }
 
@@ -366,6 +366,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   font-size: 16px;
   line-height: 24px;
   --font-scale: inherit;
+}
+/* Compose Text memangkas half-leading baris pertama/terakhir:
+   tinggi = 1.2em + (jumlah baris - 1) * lineHeight. */
+.phone-app, .phone-app * {
+  text-box-trim: trim-both;
+  text-box-edge: text;
 }
 .phone-screen[data-font200="true"] .phone-app { --font-scale: 2; }
 
@@ -463,6 +469,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 
 .cl-1 { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cl-2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-overflow: ellipsis; }
+.cl-2-inner { display: block; }
 .pre-line { white-space: pre-line; }
 .pre-wrap { white-space: pre-wrap; overflow-wrap: break-word; }
 
@@ -512,7 +519,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   color: var(--on-primary);
   font-weight: 600;
   font-size: calc(14px * var(--font-scale));
-  line-height: calc(20px * var(--font-scale));
+  line-height: calc(16.8px * var(--font-scale));
   text-align: center;
   position: relative;
   overflow: hidden;
@@ -534,13 +541,14 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 58px;
   min-height: 48px;
   padding: 0 12px;
   border-radius: 999px;
   color: var(--primary);
   font-weight: 600;
   font-size: calc(14px * var(--font-scale));
-  line-height: calc(20px * var(--font-scale));
+  line-height: calc(16.8px * var(--font-scale));
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -654,7 +662,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   justify-content: space-between;
   align-items: center;
 }
-.onboarding-top { width: 100%; display: flex; flex-direction: column; align-items: center; }
+.onboarding-middle { width: 100%; display: flex; flex-direction: column; align-items: center; }
 .ob-spacer-8 { height: 8px; flex: none; }
 .ob-header {
   width: 100%;
@@ -677,7 +685,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .ob-card {
   width: 100%;
   background: var(--surface-container-lowest);
-  border: 1px solid var(--outline-variant);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   border-radius: 20px;
   padding: 20px;
 }
@@ -722,7 +730,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   min-width: 0;
   padding-top: 4px;
   padding-bottom: 20px;
-  min-height: 48px;
+  min-height: 72px;
   color: var(--on-surface);
 }
 .ob-step:last-child .ob-step-text { padding-bottom: 0; min-height: 0; }
@@ -804,7 +812,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   gap: 8px;
 }
 .history-list::-webkit-scrollbar { display: none; }
-.history-title { padding-bottom: 4px; }
+.history-list .history-title { padding-bottom: 4px; }
 .history-row {
   width: 100%;
   display: flex;
@@ -814,7 +822,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   border-radius: 16px;
   background: var(--surface-container-lowest);
   color: var(--on-surface);
-  border: 1px solid var(--outline-variant);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   text-align: left;
   flex: none;
 }
@@ -845,7 +853,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   padding: 12px 16px;
   border-radius: 20px;
   background: var(--surface-container-lowest);
-  border: 1px solid var(--outline-variant);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   color: var(--on-surface);
   text-align: left;
 }
@@ -855,7 +863,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   width: 100%;
   border-radius: 20px;
   background: var(--surface-container-lowest);
-  border: 1px solid var(--outline-variant);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   color: var(--on-surface-variant);
   padding: 16px;
   display: flex;
@@ -1027,7 +1035,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   position: absolute;
   z-index: 60;
   top: var(--menu-top);
-  right: 8px;
+  right: 16px;
   min-width: 112px;
   max-width: 280px;
   max-height: calc(100% - var(--safe-top) - 70px);
@@ -1120,7 +1128,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .product-image {
   border-radius: 12px;
   background: var(--surface-container);
-  border: 1px solid var(--outline-variant);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1158,7 +1166,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   width: 100%;
   border-radius: 20px;
   background: var(--surface-container-lowest);
-  border: 1px solid var(--outline-variant);
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   color: var(--on-surface);
   padding: 12px;
   display: flex;
@@ -1328,24 +1336,24 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   position: relative;
   width: 100%;
   min-height: 56px;
+  margin-top: 8px;
   border-radius: 12px;
-  border: 1px solid var(--outline-variant);
   background: transparent;
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   display: flex;
-  align-items: flex-start;
-  padding: 15px;
+  align-items: center;
+  padding: 16px;
 }
 .outlined-field:focus-within {
-  border-color: var(--primary);
-  box-shadow: inset 0 0 0 1px var(--primary);
+  box-shadow: inset 0 0 0 2px var(--primary);
 }
 .outlined-field.is-disabled {
-  border-color: rgba(234, 243, 255, 0.12);
+  box-shadow: inset 0 0 0 1px rgba(234, 243, 255, 0.12);
 }
-.outlined-field.is-multiline { min-height: 120px; max-height: 220px; padding: 0; }
+.outlined-field.is-multiline { min-height: 112px; max-height: 212px; padding: 0; align-items: flex-start; }
 .outlined-field-label {
   position: absolute;
-  left: 15px;
+  left: 16px;
   top: 50%;
   transform: translateY(-50%);
   font-weight: 400;
@@ -1362,7 +1370,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .outlined-field.has-value .outlined-field-label,
 .outlined-field:focus-within .outlined-field-label {
   top: 0;
-  left: 11px;
+  left: 12px;
   transform: translateY(-50%);
   padding: 0 4px;
   background: var(--surface-container-lowest);
@@ -1372,10 +1380,11 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 }
 .outlined-field:focus-within .outlined-field-label { color: var(--primary); }
 .outlined-field.is-disabled .outlined-field-label { color: rgba(234, 243, 255, 0.38); }
-.outlined-field:focus-within.is-disabled { box-shadow: none; border-color: rgba(234, 243, 255, 0.12); }
+.outlined-field:focus-within.is-disabled { box-shadow: inset 0 0 0 1px rgba(234, 243, 255, 0.12); }
 .outlined-field:focus-within.is-disabled .outlined-field-label { color: rgba(234, 243, 255, 0.38); }
 .outlined-field-input {
   width: 100%;
+  height: calc(19.2px * var(--font-scale));
   background: transparent;
   border: 0;
   outline: none;
@@ -1384,22 +1393,24 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   color: var(--on-surface);
   font-weight: 400;
   font-size: calc(16px * var(--font-scale));
-  line-height: calc(24px * var(--font-scale));
+  line-height: calc(19.2px * var(--font-scale));
   caret-color: var(--primary);
   resize: none;
 }
 .outlined-field-input::placeholder { color: transparent; }
 .outlined-field.is-disabled .outlined-field-input { color: rgba(234, 243, 255, 0.38); }
 .outlined-field.is-multiline .outlined-field-input {
-  min-height: 118px;
-  max-height: 218px;
-  padding: 15px;
+  min-height: 112px;
+  max-height: 212px;
+  height: auto;
+  padding: calc(16px - 2.4px * var(--font-scale)) 16px 16px 16px;
+  line-height: calc(24px * var(--font-scale));
   overflow-y: auto;
   scrollbar-width: none;
 }
 .outlined-field.is-multiline .outlined-field-label {
-  top: 15px;
-  left: 15px;
+  top: 16px;
+  left: 16px;
   transform: none;
   padding: 0;
   background: transparent;
@@ -1410,7 +1421,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .outlined-field.is-multiline.has-value .outlined-field-label,
 .outlined-field.is-multiline:focus-within .outlined-field-label {
   top: 0;
-  left: 11px;
+  left: 12px;
   transform: translateY(-50%);
   padding: 0 4px;
   background: var(--surface-container-lowest);
@@ -1446,6 +1457,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   align-items: center;
   justify-content: center;
   text-align: center;
+  line-height: calc(16.8px * var(--font-scale));
   white-space: nowrap;
   overflow: hidden;
   position: relative;
@@ -1510,6 +1522,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   caret-color: var(--primary);
   display: block;
 }
+.chat-textarea.is-single-line { line-height: calc(19.2px * var(--font-scale)); }
 .chat-textarea::placeholder { color: var(--on-surface-muted); opacity: 1; }
 .send-btn-area {
   width: 48px;
@@ -1547,13 +1560,12 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--safe-top) 0 var(--safe-bottom);
 }
-.dialog-scrim { position: absolute; inset: 0; background: rgba(1, 5, 14, 0.5); }
+.dialog-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.6); }
 .dialog-panel {
   position: relative;
-  width: min(100%, 560px);
-  min-width: 280px;
+  width: min(320px, calc(100% - 48px));
   max-height: 100%;
   overflow-y: auto;
   scrollbar-width: none;
@@ -1582,20 +1594,15 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
 .dialog-buttons.no-title-pad { margin-top: 0; }
 .dialog-feedback-error { color: var(--error); }
 .dialog-feedback-helper { color: var(--on-surface-muted); }
-.dialog-feedback-textfield { min-height: 120px; max-height: 220px; }
-.dialog-feedback-textfield .outlined-field-input { min-height: 118px; max-height: 218px; overflow-y: auto; scrollbar-width: none; }
+.dialog-feedback-textfield { min-height: 112px; max-height: 212px; }
+.dialog-feedback-textfield .outlined-field-input { min-height: 112px; max-height: 212px; overflow-y: auto; scrollbar-width: none; }
 .dialog-feedback-textfield .outlined-field-input::-webkit-scrollbar { display: none; }
 
 /* ==========================================================================
    SharePanel.kt + SharePanelRoute.kt
    ========================================================================== */
-.share-screen { position: absolute; inset: 0; background: #12161f; overflow: hidden; }
-.share-backdrop {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(120% 85% at 50% 0%, #1b2230 0%, #12161f 55%, #0c1017 100%);
-}
+.share-screen { position: absolute; inset: 0; background: var(--background); overflow: hidden; }
+.share-backdrop { position: absolute; inset: 0; background: var(--background); }
 .share-dimming {
   position: absolute;
   inset: 0;
@@ -1619,8 +1626,7 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0
   height: calc(100% * var(--panel-frac, 0.9));
   border-radius: 28px 28px 0 0;
   background: var(--background);
-  border: 1px solid var(--outline-variant);
-  border-bottom: 0;
+  box-shadow: inset 0 0 0 1px var(--outline-variant);
   display: flex;
   flex-direction: column;
   overflow: hidden;

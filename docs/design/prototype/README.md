@@ -62,7 +62,9 @@ sebagai state akhir yang tenang (settled) untuk screenshot.
   diketuk di scrim/pegangan, tombol Tutup, atau Back browser.
 - **Shell HP**: markup/CSS handset dari prototipe lama dipakai ulang (frame, tombol samping,
   punch-hole, status bar transparan ikon terang, gesture bar, scaling pada viewport pendek,
-  collapse penuh di viewport < 480px). Konten aplikasi di-inset seperti Compose edge-to-edge.
+  collapse penuh di viewport < 480px). Insets mengikuti screenshot emulator API 35: portrait
+  atas 49px / bawah 24px; landscape 24px / 24px. Konten aplikasi di-inset seperti Compose
+  edge-to-edge; komponen & dialog `@Preview` dirender penuh mulai y=0 di belakang chrome.
 - **Motion**: animasi masuk onboarding bertahap (header 0–300ms, tombol 300–600ms, langkah
   800/1650/2500ms, 300ms, easing `cubic-bezier(0.2, 0, 0, 1)`; logo pulse/tilt 2800–3170ms),
   panel Share 300ms, pesan masuk (`animateItem`), tombol gulir fade+scale, sumber buka + chevron
@@ -283,29 +285,42 @@ Daftar lengkap seluruh state yang tercantum di toolbar:
 
 ## Penyimpangan / perkiraan yang diketahui
 
-Daftar lengkap ada di [`VERIFICATION.md`](VERIFICATION.md#penyimpangan--perkiraan-yang-diketahui).
+Daftar lengkap ada di [`VERIFICATION.md`](VERIFICATION.md#5-penyimpangan--perkiraan-yang-diketahui).
 Ringkasnya:
 
-1. Insets status bar/gesture dan chrome HP diperkirakan dari shell prototipe lama (portrait
-   52/28px; landscape 32/20px). Perlu dicocokkan dengan screenshot emulator Preview/flow yang
-   dijalankan lead.
-2. Lebar dan scrim `AlertDialog` serta posisi `DropdownMenu` (di bawah pil kanan) adalah
-   pendekatan; transisi keluar dialog/menu instan (transisi masuk dianimasikan).
-3. Preview komponen/dialog dirender di dalam area konten ber-inset perangkat dan latar gelap;
-   `PreviewActivity`/Android Studio bisa menampilkan latar/inset sedikit berbeda.
-4. Animasi CSS (sumber, tombol gulir, item pesan, spinner, shadow elevasi, ripple) adalah
-   pendekatan dari spesifikasi Compose, bukan Skia/Compose runtime.
-5. Tanpa keyboard Android tiruan; `imePadding()` dan perubahan tinggi karena keyboard tidak
-   disimulasikan (sesuai kontrak). Perhitungan `isVeryShort`/batas tinggi keranjang memakai
-   tinggi viewport.
-6. Panel Share dan MainActivity berbagi satu state aplikasi in-memory; notice yang
-   ViewModel-scoped di Android bisa terbawa saat panel ditutup (di aplikasi asli ShareActivity
-   dan MainActivity punya ViewModel terpisah dengan repository bersama).
-7. Menutup panel Share lewat tombol Back browser langsung kembali tanpa animasi turun 300ms
-   (tombol Tutup/gestur/tap scrim tetap beranimasi 300ms).
-8. Angka `retryAfterSeconds` untuk simulasi 429 memakai default klien Kotlin (60 detik).
-9. `WorkingView.kt` tidak punya timer detik (berbeda dari `DESIGN.md`); sesuai keputusan lead
-   dan sumber kebenaran Kotlin, tidak ada timer detik.
+1. **Chrome perangkat** (jam `14.05`, ikon status, punch-hole, gesture bar) adalah dekorasi
+   shell CSS; inset 49/24 portrait dan 24/24 landscape sudah dicocokkan dengan screenshot
+   emulator API 35, tetapi bukan render SystemUI Android.
+2. **Metrik teks**: Compose memangkas half-leading baris pertama/terakhir
+   (`tinggi = 1.2em + (baris - 1) × lineHeight`). Prototipe memakai
+   `text-box-trim: trim-both; text-box-edge: text` dan membungkus teks `cl-2` dalam blok
+   dalam. Pembulatan piksel Compose pada density 2.625 px/dp membuat kartu panjang berbeda
+   ~0.6–1.5dp per kartu (akumulasi ~3dp di kartu ketiga AnswerView). Textarea multiline
+   (feedback) pada font 200% memakai pendekatan leading karena textarea CSS tidak ikut
+   `text-box-trim`.
+3. **Artefak screenshot PreviewActivity**: sebagian besar file `preview-*LargeFontPreview`
+   dan `preview-*LandscapePreview` di emulator identik byte-per-byte dengan preview default
+   karena `PreviewActivity` mengabaikan metadata `fontScale`/`widthDp`/`heightDp`. Screenshot
+   alur dengan `font_scale=2.0` memakai penskalaan non-linear Android 15. Prototipe mengikuti
+   kontrak: font 200% = linear 2× seperti Compose `fontScale = 2f`, dan landscape persis
+   ukuran preview (740×360, 891×411).
+4. **Dialog**: lebar 320px, tinggi panel 263.6/221.3/197.3/372.2dp (help/rename/delete/
+   feedback error) sesuai emulator, dipusatkan di antara inset status/navigation seperti
+   window Dialog Compose, scrim hitam 60%. Chromium membulatkan piksel sudut scrim ke
+   `(2,6,13)` sedangkan Android `(3,6,13)`; transisi keluar dialog instan (masuk 160ms).
+5. **Preview komponen & dialog** kini penuh mulai y=0 di belakang chrome perangkat dan
+   berlatar `#071021`; status bar sistem Android didekati dengan chrome shell.
+6. **Menu**: posisi `top: safeTop + 55px`, `right: 16px`, item `bodyMedium` 48dp, lebar
+   intrinsik ~2px lebih sempit dari emulator (156.6 vs 158.9dp); animasi masuk 120ms
+   scale 0.8→1, keluar instan.
+7. **Panel Share**: backdrop netral `#071021` + scrim 50% (sudut preview emulator cocok
+   `(4,11,23)`), tanpa halaman Tokopedia/Shopee palsu. `preview-SharePanelLandscapePreview`
+   emulator sebenarnya portrait karena metadata diabaikan; route landscape prototipe tetap
+   891×411.
+8. Animasi CSS (sumber, tombol gulir, item pesan, spinner, shadow elevasi, ripple) adalah
+   pendekatan; tanpa keyboard Android tiruan; ViewModel panel Share disatukan; tutup panel
+   lewat Back langsung tanpa animasi; fallback Toast/chooser Android tidak disimulasikan;
+   `retryAfterSeconds` 60 detik; `WorkingView` tanpa timer detik sesuai Kotlin.
 
 ## Verifikasi
 
