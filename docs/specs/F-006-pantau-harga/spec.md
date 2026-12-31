@@ -33,7 +33,7 @@
 - [ ] **AC-3 (disetujui):** Ketika user menyetujui, dengan atau tanpa mengubah batas harga dan lamanya, maka harganya langsung dicek sekali dan jadwal berikutnya tersimpan. Menyetujui dua kali tidak membuat dua pantauan.
 - [ ] **AC-4 (tercapai):** Ketika harga varian yang sama sudah di batas atau di bawahnya dan stoknya ada, maka statusnya `reached` dan pengecekan berhenti.
 - [ ] **AC-5 (halaman bermasalah):** Ketika halamannya gagal dibuka, maka dicoba lagi satu jam kemudian. Ketika barangnya sudah dihapus, atau gagal 8 kali berturut-turut, maka statusnya `unavailable`.
-- [ ] **AC-6 (milik siapa):** Ketika HP lain mencoba melihat, menyetujui, mengecek, atau menghentikan sebuah pantauan, maka server menjawab tidak ketemu.
+- [ ] **AC-6 (milik siapa):** Ketika HP lain mencoba melihat, menyetujui, mengecek, atau menghentikan sebuah pantauan, maka isinya tidak terlihat dan pantauannya tidak berubah.
 - [ ] **AC-7 (tidak perlu dipantau):** Ketika batas harganya tidak di bawah harga sekarang, atau barangnya dari Shopee, maka tidak ada pengajuan dan SiPasti menjelaskan alasannya.
 - [ ] **AC-8 (restart):** Ketika server dinyalakan ulang, maka pantauan yang sudah disetujui tetap dicek sesuai jadwalnya.
 

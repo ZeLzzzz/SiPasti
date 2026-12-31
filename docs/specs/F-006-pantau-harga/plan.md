@@ -32,21 +32,27 @@ Semua endpoint di bawah butuh `X-API-Key` dan `X-Device-Id` (UUID). Waktu dituli
 | Endpoint | Body | Jawaban |
 |---|---|---|
 | `POST /api/v1/watches/{id}/approve` | `{ "target_price_idr": 340000, "days": 14 }`, dua-duanya boleh tidak ada | `200` pantauan, sesudah cek pertama |
-| `POST /api/v1/watches/{id}/reject` | — | `204` |
+| `POST /api/v1/watches/{id}/reject` | — | `204`, selalu |
 | `GET /api/v1/watches` | — | `200` `{ "watches": [ … ] }`, yang aktif dulu, lalu yang terbaru |
 | `POST /api/v1/watches/{id}/check` | — | `200` pantauan. Kurang dari satu menit sejak cek terakhir: keadaan terakhir, tanpa membuka toko lagi |
-| `DELETE /api/v1/watches/{id}` | — | `204`, juga kalau sudah tidak ada |
+| `DELETE /api/v1/watches/{id}` | — | `204`, selalu |
 
 `target_price_idr` 1 sampai 2.000.000.000, `days` 7, 14, atau 30. Isi yang salah dijawab `422` seperti endpoint lain.
 
 | Status | `code` | Kapan |
 |---|---|---|
 | `400` | `DEVICE_ID_REQUIRED` | `X-Device-Id` tidak ada atau bukan UUID |
-| `404` | `WATCH_NOT_FOUND` | Tidak dikenal, sudah ditolak, lewat 24 jam, atau milik HP lain |
+| `404` | `WATCH_NOT_FOUND` | `approve` dan `check`: tidak dikenal, sudah ditolak, lewat 24 jam, atau milik HP lain |
 | `409` | `WATCH_LIMIT` | Sudah ada 5 pantauan aktif di HP itu |
 | `503` | `DATABASE_UNAVAILABLE` | Sama dengan endpoint lain |
 
-Menyetujui ulang dari HP yang sama menjawab pantauan yang sama. Pengajuan terikat ke HP pertama yang menyetujui atau menolaknya.
+Pengajuan terikat ke HP pertama yang menyetujui atau menolaknya.
+
+Semua tombol aman ditekan ulang, karena jawaban server bisa hilang di jalan:
+- Menyetujui ulang dari HP yang sama menjawab pantauan yang sama.
+- `reject` dan `DELETE` menjawab `204` juga untuk pantauan yang sudah tidak ada atau milik HP lain, tanpa mengubah punya HP lain.
+- `reject` dari HP yang sama menghentikan pantauan yang ternyata sudah aktif. Pilihan terakhir user yang berlaku.
+- Kalau daftar pantauan memuat id pengajuan yang masih menunggu, aplikasi menampilkan kartunya sebagai "Dipantau".
 
 ### Pantauan
 ```json
