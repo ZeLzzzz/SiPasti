@@ -44,6 +44,30 @@ import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import com.satriabajaringan.sipasti.ui.theme.sipastiColors
 import com.satriabajaringan.sipasti.util.rupiah
 
+/** Teks tombol dan dialog konfirmasi saat menghentikan atau menghapus pantauan dari Beranda. */
+internal data class WatchRemoveCopy(
+    val buttonLabel: String,
+    val busyLabel: String,
+    val dialogTitle: String,
+    val dialogConfirm: String,
+)
+
+internal fun watchRemoveCopy(watch: PriceWatch): WatchRemoveCopy = if (watch.isActive) {
+    WatchRemoveCopy(
+        buttonLabel = "Berhenti",
+        busyLabel = "Menghentikan…",
+        dialogTitle = "Hentikan pantauan?",
+        dialogConfirm = "Berhenti",
+    )
+} else {
+    WatchRemoveCopy(
+        buttonLabel = "Hapus",
+        busyLabel = "Menghapus…",
+        dialogTitle = "Hapus dari daftar?",
+        dialogConfirm = "Hapus",
+    )
+}
+
 /** Bagian "Pantauan harga" di Beranda, di atas "Riwayat cek". */
 @Composable
 fun WatchList(
@@ -88,7 +112,7 @@ fun WatchList(
 
     if (pendingStopWatch != null) {
         StopWatchDialog(
-            productTitle = pendingStopWatch.product.title,
+            watch = pendingStopWatch,
             onConfirm = {
                 val id = pendingStopWatch.id
                 pendingStopId = null
@@ -207,6 +231,7 @@ private fun WatchItemCard(
                 )
             }
 
+            val removeCopy = watchRemoveCopy(watch)
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -227,7 +252,7 @@ private fun WatchItemCard(
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
-                        text = if (item.isStopping) "Menghentikan…" else "Berhenti",
+                        text = if (item.isStopping) removeCopy.busyLabel else removeCopy.buttonLabel,
                         color = if (!isBusy) MaterialTheme.colorScheme.error else Color.Unspecified,
                     )
                 }
@@ -266,26 +291,32 @@ private fun WatchStatusLine(watch: PriceWatch) {
 
 @Composable
 internal fun StopWatchDialog(
-    productTitle: String?,
+    watch: PriceWatch,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val name = productTitle?.takeIf { it.isNotBlank() } ?: "barang ini"
+    val copy = watchRemoveCopy(watch)
+    val name = watch.product.title?.takeIf { it.isNotBlank() } ?: "barang ini"
+    val body = if (watch.isActive) {
+        "SiPasti tidak akan memantau harga $name lagi."
+    } else {
+        "$name akan dihapus dari daftar Pantauan harga."
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        title = { Text("Hentikan pantauan?", style = MaterialTheme.typography.titleMedium) },
+        title = { Text(copy.dialogTitle, style = MaterialTheme.typography.titleMedium) },
         text = {
             Text(
-                text = "SiPasti tidak akan memantau harga $name lagi.",
+                text = body,
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("Berhenti", color = MaterialTheme.colorScheme.error)
+                Text(copy.dialogConfirm, color = MaterialTheme.colorScheme.error)
             }
         },
         dismissButton = {
@@ -358,7 +389,19 @@ private fun WatchListBusyAndErrorPreview() {
 private fun StopWatchDialogPreview() {
     SiPastiTheme {
         StopWatchDialog(
-            productTitle = SampleData.mouse.title,
+            watch = SampleData.activeWatch,
+            onConfirm = {},
+            onDismiss = {},
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun RemoveFinishedWatchDialogPreview() {
+    SiPastiTheme {
+        StopWatchDialog(
+            watch = SampleData.reachedWatch,
             onConfirm = {},
             onDismiss = {},
         )

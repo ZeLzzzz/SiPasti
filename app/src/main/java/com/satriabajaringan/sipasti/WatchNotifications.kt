@@ -92,7 +92,7 @@ fun showWatchNotification(context: Context, watch: PriceWatch) {
     )
 
     val notification = Notification.Builder(context, WATCH_NOTIFICATION_CHANNEL_ID)
-        .setSmallIcon(R.drawable.ic_launcher_foreground)
+        .setSmallIcon(R.drawable.ic_notification)
         .setContentTitle(title)
         .setContentText(body)
         .setStyle(Notification.BigTextStyle().bigText(body))

@@ -35,6 +35,7 @@ class SiPastiClient(
     private val baseUrl: String,
     private val apiKey: String,
     private val deviceId: String = "",
+    internal val watchActionTimeoutMillis: Long = DEFAULT_WATCH_ACTION_TIMEOUT_MS,
 ) {
     internal val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
@@ -51,7 +52,7 @@ class SiPastiClient(
     /** Mengirim jempol atau masukan. Selesai tanpa exception berarti sudah diterima server. */
     suspend fun sendFeedback(request: FeedbackRequest) = executeEmpty(
         request = post("/api/v1/feedback", SiPastiJson.encodeToString(FeedbackRequest.serializer(), request)),
-        timeoutSeconds = 20,
+        timeoutMillis = 20_000L,
     )
 
     /** Menyetujui pengajuan pantauan, opsional dengan batas harga dan lama baru. */
@@ -67,41 +68,43 @@ class SiPastiClient(
         return executeJson(
             request = post("/api/v1/watches/$id/approve", body, withDeviceId = true),
             serializer = PriceWatch.serializer(),
+            timeoutMillis = watchActionTimeoutMillis,
         )
     }
 
     /** Menolak pengajuan pantauan. */
     suspend fun rejectWatch(id: String) = executeEmpty(
         request = postEmpty("/api/v1/watches/$id/reject", withDeviceId = true),
-        timeoutSeconds = 20,
+        timeoutMillis = 20_000L,
     )
 
     /** Daftar pantauan milik HP ini, yang aktif dulu lalu yang terbaru. */
     suspend fun listWatches(): List<PriceWatch> = executeJson(
         request = get("/api/v1/watches", withDeviceId = true),
         serializer = WatchListResponse.serializer(),
-        timeoutSeconds = 20,
+        timeoutMillis = 20_000L,
     ).watches
 
     /** Mengecek harga sebuah pantauan sekarang. */
     suspend fun checkWatch(id: String): PriceWatch = executeJson(
         request = postEmpty("/api/v1/watches/$id/check", withDeviceId = true),
         serializer = PriceWatch.serializer(),
+        timeoutMillis = watchActionTimeoutMillis,
     )
 
     /** Menghentikan dan menghapus pantauan dari HP ini. */
     suspend fun deleteWatch(id: String) = executeEmpty(
         request = delete("/api/v1/watches/$id", withDeviceId = true),
-        timeoutSeconds = 20,
+        timeoutMillis = 20_000L,
     )
 
     private suspend fun <T> executeJson(
         request: Request,
         serializer: KSerializer<T>,
-        timeoutSeconds: Long? = null,
+        timeoutMillis: Long? = null,
     ): T = withContext(Dispatchers.IO) {
         val call = http.newCall(request)
-        if (timeoutSeconds != null) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
+        if (timeoutMillis != null) call.timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
         try {
             call.await().use { response ->
                 if (!response.isSuccessful) throw response.toException()
@@ -116,10 +119,10 @@ class SiPastiClient(
 
     private suspend fun executeEmpty(
         request: Request,
-        timeoutSeconds: Long? = null,
+        timeoutMillis: Long? = null,
     ) = withContext(Dispatchers.IO) {
         val call = http.newCall(request)
-        if (timeoutSeconds != null) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
+        if (timeoutMillis != null) call.timeout().timeout(timeoutMillis, TimeUnit.MILLISECONDS)
         try {
             call.await().use { response -> if (!response.isSuccessful) throw response.toException() }
         } catch (e: IOException) {
@@ -159,7 +162,8 @@ class SiPastiClient(
             .delete()
             .build()
 
-    private companion object {
+    internal companion object {
+        const val DEFAULT_WATCH_ACTION_TIMEOUT_MS = 30_000L
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
         val EMPTY_BODY = ByteArray(0).toRequestBody(null)
     }
