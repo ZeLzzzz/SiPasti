@@ -48,6 +48,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -363,6 +364,30 @@ private fun HeaderCircleButton(
     }
 }
 
+internal val SCROLL_DOWN_MIN_HIDDEN = 200.dp
+
+/**
+ * Menentukan apakah tombol "Ke pesan terbaru" perlu tampil.
+ * Dihitung dari sisa tinggi item isi terakhir (sebelum penanda `chat-bottom`) di bawah viewport,
+ * supaya tidak menutupi tombol kartu saat yang tertinggal hanya baris aksi dan catatan kaki,
+ * dan tidak bergantung jumlah pesan sebelumnya.
+ */
+internal fun shouldShowScrollDown(
+    canScrollForward: Boolean,
+    totalItemsCount: Int,
+    lastVisibleIndex: Int,
+    lastVisibleEndOffset: Int,
+    viewportEndOffset: Int,
+    minHiddenPx: Int,
+): Boolean {
+    if (!canScrollForward || totalItemsCount <= 1 || lastVisibleIndex < 0) return false
+    val lastIndex = totalItemsCount - 1
+    if (lastVisibleIndex >= lastIndex) return false
+    val lastContentIndex = lastIndex - 1
+    if (lastVisibleIndex < lastContentIndex) return true
+    return (lastVisibleEndOffset - viewportEndOffset) > minHiddenPx
+}
+
 /** Isi obrolan, dari yang paling lama, plus tombol cepat ke bawah. */
 @Composable
 private fun MessageList(
@@ -375,7 +400,22 @@ private fun MessageList(
     val scope = rememberCoroutineScope()
     val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
     var follow by remember(lastQuestion) { mutableStateOf(ScrollFollow.QUESTION) }
-    val showScrollDown by remember { derivedStateOf { listState.canScrollForward } }
+    val density = LocalDensity.current
+    val minHiddenPx = with(density) { SCROLL_DOWN_MIN_HIDDEN.roundToPx() }
+    val showScrollDown by remember(minHiddenPx) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()
+            shouldShowScrollDown(
+                canScrollForward = listState.canScrollForward,
+                totalItemsCount = layoutInfo.totalItemsCount,
+                lastVisibleIndex = lastVisible?.index ?: -1,
+                lastVisibleEndOffset = lastVisible?.let { it.offset + it.size } ?: 0,
+                viewportEndOffset = layoutInfo.viewportEndOffset,
+                minHiddenPx = minHiddenPx,
+            )
+        }
+    }
     ChatAutoScroll(
         listState = listState,
         state = state,
