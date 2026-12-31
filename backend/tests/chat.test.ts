@@ -231,6 +231,25 @@ describe("price comparisons", () => {
     );
   });
 
+  it("stops a wrong measure comparison, rewrites with the right order, and explains on a second mistake", async () => {
+    const wrongWeight = "Pebble 2 cocok buat perpus. Pebble 2 juga lebih ringan, 76 gram lawan 70,5 gram.\n@KARTU: BRG1";
+    const fixedWeight = "Pebble 2 cocok buat perpus. B170 lebih ringan, 70,5 gram dibanding 76 gram.\n@KARTU: BRG1";
+    const llm = stubLlm({ web, steps: [wrongWeight, fixedWeight] });
+    const res = await send("/api/v1/chat/stream", { message: `mending mana? ${TOKOPEDIA_URL}` });
+    const text = await res.text();
+    expect(text).not.toContain("76 gram lawan 70,5 gram");
+    expect(text).toContain("event: reset");
+    const done = JSON.parse(text.trim().split("\ndata: ").at(-1)!);
+    expect(done.answer).toBe("Pebble 2 cocok buat perpus. B170 lebih ringan, 70,5 gram dibanding 76 gram.");
+    expect(llm.requests).toHaveLength(2);
+    expect(JSON.stringify(llm.requests[1].messages)).toContain("76 gram itu lebih berat dari 70,5 gram");
+
+    stubLlm({ web, steps: [wrongWeight, wrongWeight] });
+    expect((await chat({ message: TOKOPEDIA_URL })).answer).toBe(
+      "Pebble 2 cocok buat perpus. Pebble 2 juga lebih ringan, 76 gram lawan 70,5 gram. (Hitungan yang benar: 76 gram itu lebih berat dari 70,5 gram.)",
+    );
+  });
+
   it("gives the model the order, the differences and what is left of the user's budget", async () => {
     const other = "https://www.tokopedia.com/toko/kompor";
     const llm = stubLlm({
