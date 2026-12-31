@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Untuk JobScheduler pantauan harga dengan syarat jaringan (wajib di Android 14+). -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Untuk AnswerService. Tidak pernah ditanyakan ke user. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Untuk JobScheduler pantauan harga supaya tetap jalan sesudah HP dinyalakan ulang. -->
