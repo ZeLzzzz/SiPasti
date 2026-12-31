@@ -22,6 +22,14 @@ PROPOSAL_PRODUCT = {
     "shop": "Logitech Official Store",
     "url": "https://www.tokopedia.com/contoh/logitech-pebble-2",
 }
+PROPOSAL_OTHER_PRODUCT = {
+    "title": "Logitech M331 Silent Plus Wireless Mouse - Black",
+    "price_idr": 249000,
+    "variant": "Black",
+    "marketplace": "Tokopedia",
+    "shop": "Logitech Store Alternatif",
+    "url": "https://www.tokopedia.com/contoh/logitech-m331",
+}
 
 
 def iso_utc(dt=None):
@@ -312,7 +320,7 @@ class Handler(BaseHTTPRequestHandler):
         done_payload = {
             "session_id": "ses_pantau",
             "answer": answer,
-            "cards": [],
+            "cards": [dict(PROPOSAL_PRODUCT), dict(PROPOSAL_OTHER_PRODUCT)],
             "sources": [],
             "suggestions": [],
             "proposal": proposal,

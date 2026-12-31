@@ -77,6 +77,17 @@ def scroll_to(text):
     sys.exit(f"Tidak menemukan {text!r} sesudah digulung")
 
 
+def scroll_up_to(text):
+    """Menggulung obrolan ke atas sampai teksnya terlihat."""
+    for _ in range(8):
+        if any(text in n[0] for n in nodes()):
+            return
+        shell("input swipe 540 700 540 1300 400")
+        time.sleep(1)
+    shot("GAGAL")
+    sys.exit(f"Tidak menemukan {text!r} sesudah digulung ke atas")
+
+
 def gone(text):
     assert not any(text in n[0] for n in nodes()), f"{text!r} seharusnya tidak ada"
 
@@ -239,6 +250,11 @@ def in_other_modes(name, last):
         shot(f"{name}-{mode}")
         for _ in range(4):
             shell("input swipe 540 650 540 300 400")
+        for _ in range(6):
+            if any(last in n[0] for n in nodes()):
+                break
+            shell("input swipe 540 650 540 300 400")
+            time.sleep(0.5)
         time.sleep(1)
         wait(last)
         shot(f"{name}-{mode}-bawah")
@@ -706,19 +722,28 @@ def price_watch():
     tap("Chat dengan SiPasti")
     wait("Share barang dari")
 
-    # Pengajuan muncul di bawah jawaban, lalu cek saat diputar dan font 200%.
+    # Pengajuan muncul langsung di bawah jawaban, sebelum kartu barang lain; barang yang diajukan tidak diulang.
     ask("kabarin kalau di bawah 350 ribu")
-    scroll_to("Nggak usah")
     wait("Harga sekarang Rp373.000")
     wait("Kabari kalau Rp350.000 atau kurang")
     wait("Dicek tiap 6 jam selama 14 hari")
     wait("Setujui", exact=True)
     wait("Ubah", exact=True)
+    wait("Nggak usah", exact=True)
     shot("80-pantau-kartu-pengajuan")
-    in_other_modes("81-pantau-kartu", "Nggak usah")
+    scroll_to("Buka di Tokopedia")
+    seen = nodes()
+    m331_ys = [c[1] for t, _, c in seen if "Logitech M331" in t]
+    assert m331_ys, [t for t, _, _ in seen if t]
+    setujui_ys = [c[1] for t, _, c in seen if t == "Setujui"]
+    if setujui_ys:
+        assert setujui_ys[0] < m331_ys[0], "Kartu pengajuan harus di atas kartu barang lain"
+    gone("Logitech Official Store")
+    scroll_up_to("Harga sekarang Rp373.000")
+    in_other_modes("81-pantau-kartu", "bisa salah")
 
     # Ubah batas harga dan lama pantauan sebelum disetujui.
-    scroll_to("Ubah")
+    scroll_up_to("Ubah")
     tap("Ubah")
     wait("Ubah pantauan harga")
     clear_watch_price()
@@ -739,9 +764,10 @@ def price_watch():
         wait("Allow", seconds=20, exact=True)
         shot("83-pantau-izin-notifikasi")
         tap("Allow")
-    scroll_to("Dipantau")
+    wait("Dipantau")
     wait("Cek pertama Rp373.000")
     wait("Rp340.000")
+    wait("Dicek barusan")
     shot("84-pantau-disetujui")
 
     # Beranda: Pantauan harga di atas Riwayat cek, lalu diputar & font 200%, lalu Cek sekarang.
@@ -750,6 +776,7 @@ def price_watch():
     wait("Logitech Pebble 2")
     wait("Harga terakhir Rp373.000")
     wait("Batas Rp340.000")
+    wait("Dicek barusan")
     wait("Cek sekarang", exact=True)
     wait("Berhenti", exact=True)
     rows = [text for text, _, _ in nodes()]
@@ -761,6 +788,7 @@ def price_watch():
     fake_server.Handler.set_next_check_price(365000)
     tap("Cek sekarang")
     wait("Harga terakhir Rp365.000")
+    wait("Dicek barusan")
     shot("87-pantau-cek-sekarang")
 
     # Aplikasi ditutup, harga mencapai target di server, JobScheduler memunculkan notifikasi.
@@ -793,6 +821,7 @@ def price_watch():
     tap("Lanjutkan chat")
     scroll_to("Harga tercapai")
     wait("Harga terakhir Rp335.000")
+    wait("Dicek barusan")
     gone("Cek pertama")
     shot("90-pantau-chat-tercapai")
     tap("Kembali")
@@ -813,13 +842,19 @@ def price_watch():
     wait("Tutup panel")
     wait("Moondrop")
     ask("kabarin kalau turun")
-    scroll_to("Nggak usah")
+    for _ in range(4):
+        if any(t == "Nggak usah" for t, _, _ in nodes()):
+            break
+        shell("input swipe 540 1300 540 1000 400")
+        time.sleep(1)
     wait("Harga sekarang Rp373.000")
     wait("Setujui", exact=True)
     wait("Ubah", exact=True)
+    wait("Nggak usah", exact=True)
     shot("93-pantau-panel-share")
     tap("Setujui")
-    scroll_to("Dipantau")
+    wait("Dipantau")
+    wait("Dicek barusan")
     tap("Tutup")
     closed("tombol Tutup sesudah pengajuan di panel Share")
 
@@ -841,7 +876,7 @@ def price_watch():
     ask("kabarin sekali lagi")
     scroll_to("Nggak usah")
     tap("Nggak usah")
-    scroll_to("Nggak dipantau")
+    wait("Nggak dipantau")
     shot("96-pantau-ditolak")
 
 
