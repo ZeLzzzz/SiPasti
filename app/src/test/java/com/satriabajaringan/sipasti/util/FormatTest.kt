@@ -11,6 +11,8 @@ class FormatTest {
         assertEquals("Rp565.000", rupiah(565_000))
         assertEquals("4,9 (7.632)", ratingText(4.9, 7632))
         assertEquals("28 Des, 07.05", timeText(1_798_441_500_000, ZoneOffset.UTC))
+        assertEquals("1 Jan, 10.05", isoTimeText("2027-01-01T10:05:01Z", ZoneOffset.UTC))
+        assertNull(isoTimeText("bukan waktu", ZoneOffset.UTC))
     }
 
     @Test
