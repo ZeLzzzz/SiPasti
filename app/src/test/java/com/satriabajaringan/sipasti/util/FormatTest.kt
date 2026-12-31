@@ -29,4 +29,20 @@ class FormatTest {
         assertEquals("https://a.id/x", findLink("(lihat https://a.id/x)."))
         assertNull(findLink("tidak ada link"))
     }
+
+    @Test
+    fun `pengingat varian hanya muncul untuk produk Tokopedia yang punya varian`() {
+        assertEquals(
+            "Di Tokopedia, pilih varian DSP USB Type C",
+            variantReminder("https://www.tokopedia.com/urbangeeks/moondrop", "DSP USB Type C", "Tokopedia"),
+        )
+        assertEquals(
+            "Di Tokopedia, pilih varian White",
+            variantReminder("https://www.tokopedia.com/contoh/mouse", "White", null),
+        )
+        assertNull(variantReminder("https://www.tokopedia.com/contoh/mouse", null, "Tokopedia"))
+        assertNull(variantReminder("https://www.tokopedia.com/contoh/mouse", "   ", "Tokopedia"))
+        assertNull(variantReminder("https://shopee.co.id/product/1", "Putih", "Shopee"))
+        assertNull(variantReminder("https://tokopedia.com.example.com/item", "Putih", null))
+    }
 }
