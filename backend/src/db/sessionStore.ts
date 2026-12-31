@@ -5,7 +5,9 @@ import type { FeedbackRequest, ProductCard } from "../schemas.js";
 import { runMigrations } from "./migrate.js";
 
 export const SESSION_TTL_DAYS = 7;
+export const FINISHED_WATCH_RETENTION_DAYS = 30;
 const CLEANUP_EVERY_MS = 30 * 60 * 1000;
+const FINISHED_WATCH_RETENTION_MS = FINISHED_WATCH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 export interface ShelfItem {
   card: ProductCard;
@@ -37,7 +39,7 @@ export interface SessionStore {
   withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T>;
   /** Adds feedback, or replaces what was stored under the same id. Throws DatabaseUnavailableError. */
   saveFeedback(feedback: FeedbackRequest): Promise<void>;
-  deleteExpired(): Promise<number>;
+  deleteExpired(now?: Date): Promise<number>;
   close(): Promise<void>;
 }
 
@@ -152,14 +154,15 @@ export class PostgresSessionStore implements SessionStore {
     }
   }
 
-  async deleteExpired(): Promise<number> {
+  async deleteExpired(now: Date = new Date()): Promise<number> {
     try {
-      const sessions = (await this.query("DELETE FROM chat_sessions WHERE expires_at <= NOW()", [])).rowCount ?? 0;
+      const sessions = (await this.query("DELETE FROM chat_sessions WHERE expires_at <= $1", [now])).rowCount ?? 0;
+      const finishedBefore = new Date(now.getTime() - FINISHED_WATCH_RETENTION_MS);
       await this.query(
         `DELETE FROM price_watches
-         WHERE (status IN ('proposed', 'rejected') AND expires_at <= NOW())
-            OR (status IN ('reached', 'unavailable', 'ended') AND finished_at IS NOT NULL AND finished_at <= NOW() - INTERVAL '30 days')`,
-        [],
+         WHERE (status IN ('proposed', 'rejected') AND expires_at <= $1)
+            OR (status IN ('reached', 'unavailable', 'ended') AND finished_at IS NOT NULL AND finished_at <= $2)`,
+        [now, finishedBefore],
       );
       return sessions;
     } catch (error) {

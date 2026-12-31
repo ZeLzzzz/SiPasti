@@ -15,7 +15,6 @@ export const MANUAL_CHECK_COOLDOWN_MS = 60_000;
 export const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
 export const MAX_CONSECUTIVE_FAILURES = 8;
 export const SCHEDULER_INTERVAL_MS = 60_000;
-const CLAIM_BATCH_SIZE = 10;
 
 export interface WatchClock {
   now(): Date;
@@ -243,12 +242,16 @@ export class PriceWatchService {
 
   private runFirstCheck(approved: WatchRow): Promise<Watch> {
     return this.withWatchLock(approved.id, async () => {
-      const outcome = await this.readAndEvaluate(approved, this.firstCheckTimeoutMs);
+      const current = (await this.store.getById(approved.id)) ?? approved;
+      if (current.status !== "active") {
+        return toWatch(current.status === "proposed" || current.status === "rejected" ? approved : current);
+      }
+      const outcome = await this.readAndEvaluate(current, this.firstCheckTimeoutMs);
       const updated = await this.store.applyCheckResult(
-        approved.id,
-        computeCheckUpdate(approved, outcome, this.clock.now()),
+        current.id,
+        computeCheckUpdate(current, outcome, this.clock.now()),
       );
-      return toWatch(updated ?? approved);
+      return toWatch(updated ?? current);
     });
   }
 
@@ -275,6 +278,10 @@ export class PriceWatchService {
       }
 
       const outcome = await this.readAndEvaluate(current, this.firstCheckTimeoutMs);
+      if (outcome.kind === "failed") {
+        // Manual checks never count towards the 8-failure limit and never move the schedule.
+        return { kind: "ok", watch: toWatch(current) };
+      }
       const updated = await this.store.applyCheckResult(
         current.id,
         computeCheckUpdate(current, outcome, this.clock.now()),
@@ -283,12 +290,20 @@ export class PriceWatchService {
     });
   }
 
-  /** Claims due active watches atomically and checks them one by one as their own shop-queue caller. */
-  async runScheduledTick(limit = CLAIM_BATCH_SIZE): Promise<number> {
-    const claimed = await this.store.claimDue(this.clock.now(), limit);
+  /** Claims due active watches one at a time so shutdown stops right after the current check. */
+  async runScheduledTick(shouldStop: () => boolean = () => false): Promise<number> {
     let processed = 0;
+    const seen = new Set<string>();
 
-    for (const row of claimed) {
+    while (!shouldStop()) {
+      const [row] = await this.store.claimDue(this.clock.now(), 1);
+      if (!row) break;
+      if (seen.has(row.id)) {
+        await this.store.releaseClaim(row.id, this.clock.now()).catch(() => undefined);
+        break;
+      }
+      seen.add(row.id);
+
       try {
         const didCheck = await this.withWatchLock(row.id, async () => {
           const current = await this.store.getById(row.id);
@@ -374,7 +389,7 @@ export class WatchScheduler {
     if (this.stopped) return Promise.resolve();
     if (this.running) return this.running;
     const job = this.service
-      .runScheduledTick()
+      .runScheduledTick(() => this.stopped)
       .then(() => undefined)
       .catch((error) => {
         console.warn(`[SiPasti] Watch scheduler tick failed: ${error instanceof Error ? error.message.slice(0, 120) : "unknown error"}`);
