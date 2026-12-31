@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PriceGate, comparePrices, findAmounts, findMeasureMistake, findPriceMistake } from "../src/agent/prices.js";
+import { findMeasureMistake } from "../src/agent/measures.js";
+import { PriceGate, comparePrices, findAmounts, findPriceMistake } from "../src/agent/prices.js";
 import type { ShelfItem } from "../src/db/sessionStore.js";
 
 const item = (title: string, price_idr: number | null, range: [number, number] | null = null): ShelfItem => ({

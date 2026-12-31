@@ -2,8 +2,6 @@ import type { ShelfItem } from "../db/sessionStore.js";
 import { rupiah } from "../services/pages.js";
 import { findMeasureMistake } from "./measures.js";
 
-export { findMeasureMistake };
-
 interface Amount {
   value: number;
   /** "kg" for "Rp12.000 per kg"; null for a plain price. */
