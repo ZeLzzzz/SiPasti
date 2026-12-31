@@ -31,7 +31,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 - Fitur backend baru, selain menerima jempol dan masukan (D-027).
 
 ## Batasan
-- **Deadline:** sekitar 6 Januari 2027, tanggal dan jamnya masih dipastikan (D-020).
+- **Deadline:** 6 Januari 2027 pukul 23.59 WIB, diunggah lewat Dashboard Peserta (D-020). Telat satu menit ditolak, dan sesudah itu kode, arsitektur, dan fitur inti tidak boleh diubah.
 - **Stack:** Kotlin + Jetpack Compose, minSdk 26, package `com.satriabajaringan.sipasti`. UI berbahasa Indonesia santai.
 - **API:** `https://sipasti-api.zelzz.dev`, kontraknya hanya `backend/docs/android.md`.
 - **Batas permintaan:** 15 per menit untuk satu Wi-Fi. Membuka kartu juga dihitung, jadi satu alur dua barang memakai minimal 3 permintaan.
@@ -40,6 +40,22 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 - **Jawaban bisa salah:** UI tidak boleh menampilkannya sebagai kepastian.
 - **Isi jawaban:** biasanya 2–5 kartu barang, sampai 10 kalau user minta. Link barang hanya ada di kartu.
 - **Shopee:** harga dan isi ulasan tidak terbaca.
+
+## Syarat lomba
+[Tech League 2026](https://league.gdgocipb.com), cabang Software Development. Aturan lengkapnya di [guidebook](https://league.gdgocipb.com/league/guidebook/software-development.pdf).
+
+| Yang dikumpulkan | Ketentuan utama |
+|---|---|
+| Proposal teknis | PDF, maksimal 10 halaman isi, pakai template sampul dari panitia |
+| Poster | 1080 × 1350 piksel, dengan QR code ke karya |
+| Surat Pernyataan Orisinalitas | Template dari panitia, tanda tangan ketua dan meterai. Pemakaian AI wajib disebutkan |
+| Repositori | Publik, dan README memuat sembilan bagian yang diminta guidebook |
+| Aplikasi | APK di GitHub Release, dengan cara pasang di README |
+| Video | 90 detik sampai 3 menit, minimal 720p, satu rekaman tanpa potongan: alur utama, kerja agent, lalu persetujuan user |
+
+- **Agent AI** harus memakai tool, menyusun langkahnya sendiri, dan menunggu persetujuan user sebelum aksi penting. Yang terakhir belum ada (D-028).
+- Aplikasi, server, dan semua link harus hidup sampai 19 Januari 2027.
+- Finalis diumumkan 11 Januari. Final 17 Januari lewat Zoom: 10 menit presentasi dan demo langsung, lalu 10 menit tanya jawab. Semua yang presentasi harus bisa menjelaskan kodenya.
 
 ## Yang sudah dan belum dites
 | Yang dites | Hasil |
@@ -79,6 +95,8 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-017 | Pembagian dan jadwal seperti di `BACKLOG.md`; fitur dibekukan 4 Januari 2027 pukul 20.00 | Ada waktu untuk gladi | Hazel / 2026-12-28 | semua |
 | D-018 | Kalau desainnya telat, yang dilepas duluan T-012, lalu T-013, lalu T-011 | Layarnya tetap jalan dengan warna dan font dari T-002 | Hazel / 2026-12-28 | `BACKLOG.md` |
 | D-019 | Hazel yang me-merge PR dan memegang kunci tanda tangan APK, disimpan di luar repo | Satu penanggung jawab | Hazel / 2026-12-28 | T-010 |
+| D-020 | Karya dikumpulkan 6 Januari 2027 pukul 23.59 WIB | Guidebook panitia | Hazel / 2027-01-01 | jadwal |
+| D-021 | Yang dikumpulkan: proposal, poster, surat orisinalitas, repositori, APK di GitHub Release, dan video. Demo langsung hanya di final | Guidebook panitia | Hazel / 2027-01-01 | T-010 |
 | D-023 | Backend masuk `main` lewat [PR #1](https://github.com/ZeLzzzz/SiPasti/pull/1), sebelum 5 Januari | Tidak menghambat desain | Hazel / 2026-12-28 | `backend/` |
 | D-024 | SiPasti tidak mengingat apa pun soal user antar-chat | Catatan yang disimpan bisa salah, dan waktunya 10 hari | Hazel / 2026-12-28 | scope |
 | D-025 | Aplikasi dibangun lengkap dulu dengan tampilan polos, baru didesain | Logika dan desain bisa dikerjakan terpisah | Hazel / 2026-12-28 | T-001, F-005 |
@@ -88,6 +106,5 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |
 |---|---|---|---|---|
-| D-020 | Tanggal dan jam pasti deadline | Tanya panitia | Hazel | jadwal |
-| D-021 | Yang dikumpulkan: APK, video, atau demo langsung? | Siapkan ketiganya sampai ada kepastian | Hazel | T-010 |
 | D-022 | HP apa yang dipakai untuk demo? | Dua HP beda merek dan versi Android | Hazel | T-010 |
+| D-028 | Aksi apa yang menunggu persetujuan user? | Pantau harga: SiPasti mengajukan, user menyetujui, server yang mengecek | Hazel | Ya, syarat wajib lomba |
