@@ -26,6 +26,8 @@ Teks langkah di layar penjelasan: "Buka barang di Tokopedia atau Shopee" → "Te
 - **Jawaban SiPasti:** tanpa gelembung, selebar layar. Di bawahnya "Salin", "Bagikan", dan dua jempol; jempol yang dipilih ikonnya terisi. Hanya sapaan di chat kosong yang memakai gelembung `primaryContainer`.
 - **Menu chat:** "Bagikan", "Sematkan", "Ganti nama", "Cara pakai", "Kirim masukan", "Hapus chat". Yang butuh isi obrolan tidak tampil di chat kosong.
 - **Kartu di jawaban:** foto 64dp, nama maksimal dua baris, harga, "Varian: …", toko dan "Rating 4,9 (583)", lalu "Buka di Tokopedia", atau "Lihat harga di Shopee" kalau harganya tidak ada. Satu jawaban bisa membawa sampai 10 kartu; semuanya tersusun ke bawah sesuai urutan dari server.
+- **Kartu pengajuan pantauan:** di bawah jawaban saat SiPasti mengajukan pantauan harga; foto dan nama barang, harga sekarang, batas harga, jadwal cek, tombol "Setujui", "Ubah", dan "Nggak usah", lalu berubah jadi "Dipantau" dengan hasil cek pertama atau "Nggak dipantau".
+- **Pantauan harga di Beranda:** di atas "Riwayat cek", hanya tampil kalau ada pantauan; tiap kartu memuat nama barang, harga terakhir, batas harga, status, waktu cek terakhir, "Cek sekarang", dan "Berhenti".
 - **Sumber:** satu baris terlipat, "2 halaman dibuka". Halaman yang sudah punya kartu tidak ada di daftar ini, jadi kalau jawabannya punya kartu, tulisannya "2 halaman lain dibuka".
 - **Saran:** pil 48dp yang bisa digeser ke samping, di atas kolom ketik.
 - **Kolom ketik:** radius 27dp, tombol kirim bulat 44dp dengan area sentuh 48dp, bertambah tinggi sampai 88dp.
