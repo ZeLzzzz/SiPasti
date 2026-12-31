@@ -33,6 +33,8 @@ data class ChatResponse(
     /** Halaman lain yang dibuka. Sering kosong. */
     val sources: List<Source> = emptyList(),
     val suggestions: List<String> = emptyList(),
+    /** Pengajuan pantauan harga. null kalau tidak ada. */
+    val proposal: PriceWatchProposal? = null,
 )
 
 /** Barang di jawaban, atau hasil /preview. */

@@ -4,6 +4,7 @@ import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
 
 private val INDONESIA: Locale = Locale.forLanguageTag("id-ID")
@@ -20,3 +21,10 @@ fun ratingText(rating: Double, count: Int?): String {
 /** Waktu dalam milidetik menjadi "28 Des, 14.05". */
 fun timeText(millis: Long, zone: ZoneId = ZoneId.systemDefault()): String =
     DateTimeFormatter.ofPattern("d MMM, HH.mm", INDONESIA).format(Instant.ofEpochMilli(millis).atZone(zone))
+
+/** Waktu ISO 8601 UTC dari server menjadi "28 Des, 14.05", atau null kalau tidak terbaca. */
+fun isoTimeText(iso: String, zone: ZoneId = ZoneId.systemDefault()): String? = try {
+    timeText(Instant.parse(iso).toEpochMilli(), zone)
+} catch (_: DateTimeParseException) {
+    null
+}

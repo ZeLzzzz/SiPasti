@@ -1,7 +1,10 @@
 package com.satriabajaringan.sipasti.data.remote
 
 import com.satriabajaringan.sipasti.data.model.FeedbackRequest
+import com.satriabajaringan.sipasti.data.model.PriceWatch
 import com.satriabajaringan.sipasti.data.model.ProductCard
+import com.satriabajaringan.sipasti.data.model.WatchApproveRequest
+import com.satriabajaringan.sipasti.data.model.WatchListResponse
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.util.concurrent.TimeUnit
@@ -9,6 +12,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -27,7 +31,11 @@ val SiPastiJson = Json {
 }
 
 /** Satu-satunya tempat yang bicara dengan server. Jawaban chat ada di SiPastiStream.kt. */
-class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
+class SiPastiClient(
+    private val baseUrl: String,
+    private val apiKey: String,
+    private val deviceId: String = "",
+) {
     internal val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         // Satu jawaban bisa sampai 75 detik; bawaan OkHttp cuma 10.
@@ -35,12 +43,69 @@ class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
         .build()
 
     /** Nama, foto, dan harga untuk kartu barang. Biasanya sekitar satu detik. */
-    suspend fun preview(url: String): ProductCard = withContext(Dispatchers.IO) {
-        val body = SiPastiJson.encodeToString(PreviewRequest.serializer(), PreviewRequest(url))
+    suspend fun preview(url: String): ProductCard = executeJson(
+        request = post("/api/v1/preview", SiPastiJson.encodeToString(PreviewRequest.serializer(), PreviewRequest(url))),
+        serializer = ProductCard.serializer(),
+    )
+
+    /** Mengirim jempol atau masukan. Selesai tanpa exception berarti sudah diterima server. */
+    suspend fun sendFeedback(request: FeedbackRequest) = executeEmpty(
+        request = post("/api/v1/feedback", SiPastiJson.encodeToString(FeedbackRequest.serializer(), request)),
+        timeoutSeconds = 20,
+    )
+
+    /** Menyetujui pengajuan pantauan, opsional dengan batas harga dan lama baru. */
+    suspend fun approveWatch(
+        id: String,
+        targetPriceIdr: Long? = null,
+        days: Int? = null,
+    ): PriceWatch {
+        val body = SiPastiJson.encodeToString(
+            WatchApproveRequest.serializer(),
+            WatchApproveRequest(targetPriceIdr = targetPriceIdr, days = days),
+        )
+        return executeJson(
+            request = post("/api/v1/watches/$id/approve", body, withDeviceId = true),
+            serializer = PriceWatch.serializer(),
+        )
+    }
+
+    /** Menolak pengajuan pantauan. */
+    suspend fun rejectWatch(id: String) = executeEmpty(
+        request = postEmpty("/api/v1/watches/$id/reject", withDeviceId = true),
+        timeoutSeconds = 20,
+    )
+
+    /** Daftar pantauan milik HP ini, yang aktif dulu lalu yang terbaru. */
+    suspend fun listWatches(): List<PriceWatch> = executeJson(
+        request = get("/api/v1/watches", withDeviceId = true),
+        serializer = WatchListResponse.serializer(),
+        timeoutSeconds = 20,
+    ).watches
+
+    /** Mengecek harga sebuah pantauan sekarang. */
+    suspend fun checkWatch(id: String): PriceWatch = executeJson(
+        request = postEmpty("/api/v1/watches/$id/check", withDeviceId = true),
+        serializer = PriceWatch.serializer(),
+    )
+
+    /** Menghentikan dan menghapus pantauan dari HP ini. */
+    suspend fun deleteWatch(id: String) = executeEmpty(
+        request = delete("/api/v1/watches/$id", withDeviceId = true),
+        timeoutSeconds = 20,
+    )
+
+    private suspend fun <T> executeJson(
+        request: Request,
+        serializer: KSerializer<T>,
+        timeoutSeconds: Long? = null,
+    ): T = withContext(Dispatchers.IO) {
+        val call = http.newCall(request)
+        if (timeoutSeconds != null) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
         try {
-            http.newCall(post("/api/v1/preview", body)).await().use { response ->
+            call.await().use { response ->
                 if (!response.isSuccessful) throw response.toException()
-                SiPastiJson.decodeFromString(ProductCard.serializer(), response.body!!.string())
+                SiPastiJson.decodeFromString(serializer, response.body!!.string())
             }
         } catch (e: IOException) {
             throw e.toSiPasti()
@@ -49,12 +114,12 @@ class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
         }
     }
 
-    /** Mengirim jempol atau masukan. Selesai tanpa exception berarti sudah diterima server. */
-    suspend fun sendFeedback(request: FeedbackRequest) = withContext(Dispatchers.IO) {
-        val body = SiPastiJson.encodeToString(FeedbackRequest.serializer(), request)
-        val call = http.newCall(post("/api/v1/feedback", body))
-        // Tidak menunggu model AI, jadi tidak perlu menunggu selama chat.
-        call.timeout().timeout(20, TimeUnit.SECONDS)
+    private suspend fun executeEmpty(
+        request: Request,
+        timeoutSeconds: Long? = null,
+    ) = withContext(Dispatchers.IO) {
+        val call = http.newCall(request)
+        if (timeoutSeconds != null) call.timeout().timeout(timeoutSeconds, TimeUnit.SECONDS)
         try {
             call.await().use { response -> if (!response.isSuccessful) throw response.toException() }
         } catch (e: IOException) {
@@ -62,13 +127,41 @@ class SiPastiClient(private val baseUrl: String, private val apiKey: String) {
         }
     }
 
-    internal fun post(path: String, json: String): Request {
+    private fun requestBuilder(path: String, withDeviceId: Boolean): Request.Builder {
         if (apiKey.isBlank()) throw SiPastiException.MissingKey()
         return Request.Builder()
             .url(baseUrl + path)
             .header("X-API-Key", apiKey)
-            .post(json.toRequestBody("application/json".toMediaType()))
+            .apply {
+                if (withDeviceId && deviceId.isNotBlank()) {
+                    header("X-Device-Id", deviceId)
+                }
+            }
+    }
+
+    internal fun post(path: String, json: String, withDeviceId: Boolean = false): Request =
+        requestBuilder(path, withDeviceId)
+            .post(json.toRequestBody(JSON_MEDIA_TYPE))
             .build()
+
+    internal fun postEmpty(path: String, withDeviceId: Boolean = false): Request =
+        requestBuilder(path, withDeviceId)
+            .post(EMPTY_BODY)
+            .build()
+
+    internal fun get(path: String, withDeviceId: Boolean = false): Request =
+        requestBuilder(path, withDeviceId)
+            .get()
+            .build()
+
+    internal fun delete(path: String, withDeviceId: Boolean = false): Request =
+        requestBuilder(path, withDeviceId)
+            .delete()
+            .build()
+
+    private companion object {
+        val JSON_MEDIA_TYPE = "application/json".toMediaType()
+        val EMPTY_BODY = ByteArray(0).toRequestBody(null)
     }
 }
 
@@ -107,6 +200,8 @@ internal fun Response.toException(): SiPastiException {
 
 internal fun errorFor(body: ErrorBody?, status: Int? = null): SiPastiException = when (body?.code) {
     "SESSION_NOT_FOUND" -> SiPastiException.SessionExpired()
+    "WATCH_NOT_FOUND" -> SiPastiException.WatchNotFound()
+    "WATCH_LIMIT" -> SiPastiException.WatchLimitReached()
     "DATABASE_UNAVAILABLE" -> SiPastiException.StorageDown()
     else -> SiPastiException.ServerError(body?.detail ?: body?.error ?: "HTTP $status")
 }
