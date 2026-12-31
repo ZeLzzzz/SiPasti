@@ -2,10 +2,11 @@ package com.satriabajaringan.sipasti.data.repository
 
 import com.satriabajaringan.sipasti.data.local.JsonFile
 import com.satriabajaringan.sipasti.data.model.BasketItem
+import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.remote.SiPastiClient
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.util.findLink
-import com.satriabajaringan.sipasti.util.messageFor
+import com.satriabajaringan.sipasti.util.previewMessageFor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -45,15 +46,45 @@ class BasketRepository(
     }
 
     fun load(url: String) {
+        val rawText = items.value.find { it.url == url }?.sharedText?.takeIf { it.isNotBlank() }
         change(url) { it.copy(preview = null, errorMessage = null) }
         scope.launch {
             try {
-                val preview = client.preview(url)
-                change(url) { it.copy(preview = preview) }
+                val preview = client.preview(url = url, rawText = rawText)
+                applyPreview(url, preview)
             } catch (e: SiPastiException) {
-                change(url) { it.copy(errorMessage = messageFor(e)) }
+                change(url) { it.copy(errorMessage = previewMessageFor(e)) }
             }
         }
+    }
+
+    /**
+     * Memasang hasil preview ke kartu. Kalau link aslinya sama dengan kartu lain yang lebih dulu ada
+     * di keranjang (misalnya dua link pendek untuk barang yang sama), kartu yang lebih lama disimpan
+     * dan yang baru dibuang.
+     */
+    private fun applyPreview(url: String, preview: ProductCard) {
+        val current = items.value
+        val index = current.indexOfFirst { it.url == url }
+        if (index < 0) return
+        val canonical = preview.url?.takeIf { it.isNotBlank() }
+        if (canonical != null) {
+            val hasOlderDuplicate = current.take(index).any { (it.preview?.url ?: it.url) == canonical }
+            if (hasOlderDuplicate) {
+                set(current.filterNot { it.url == url })
+                return
+            }
+            val updated = current.mapIndexedNotNull { i, item ->
+                when {
+                    i == index -> item.copy(preview = preview, errorMessage = null)
+                    i > index && (item.preview?.url ?: item.url) == canonical -> null
+                    else -> item
+                }
+            }
+            set(updated)
+            return
+        }
+        change(url) { it.copy(preview = preview, errorMessage = null) }
     }
 
     fun typeName(url: String, name: String) = change(url) { it.copy(typedName = name) }

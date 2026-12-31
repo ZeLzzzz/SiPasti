@@ -13,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -36,17 +37,24 @@ class SiPastiClient(
     private val apiKey: String,
     private val deviceId: String = "",
     internal val watchActionTimeoutMillis: Long = DEFAULT_WATCH_ACTION_TIMEOUT_MS,
+    internal val previewTimeoutMillis: Long = DEFAULT_PREVIEW_TIMEOUT_MS,
 ) {
     internal val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         // Satu jawaban bisa sampai 75 detik; bawaan OkHttp cuma 10.
         .readTimeout(120, TimeUnit.SECONDS)
+        // Deteksi sambungan HTTP/2 yang mati saat HP berpindah jaringan, tanpa mengganggu stream jawaban.
+        .pingInterval(PING_INTERVAL_SECONDS, TimeUnit.SECONDS)
         .build()
 
-    /** Nama, foto, dan harga untuk kartu barang. Biasanya sekitar satu detik. */
-    suspend fun preview(url: String): ProductCard = executeJson(
-        request = post("/api/v1/preview", SiPastiJson.encodeToString(PreviewRequest.serializer(), PreviewRequest(url))),
+    /** Nama, foto, dan harga untuk kartu barang. Dibatasi 25 detik supaya kartu tidak macet lama. */
+    suspend fun preview(url: String, rawText: String? = null): ProductCard = executeJson(
+        request = post(
+            "/api/v1/preview",
+            SiPastiJson.encodeToString(PreviewRequest.serializer(), PreviewRequest(url = url, rawText = rawText)),
+        ),
         serializer = ProductCard.serializer(),
+        timeoutMillis = previewTimeoutMillis,
     )
 
     /** Mengirim jempol atau masukan. Selesai tanpa exception berarti sudah diterima server. */
@@ -164,13 +172,18 @@ class SiPastiClient(
 
     internal companion object {
         const val DEFAULT_WATCH_ACTION_TIMEOUT_MS = 30_000L
+        const val DEFAULT_PREVIEW_TIMEOUT_MS = 25_000L
+        const val PING_INTERVAL_SECONDS = 20L
         val JSON_MEDIA_TYPE = "application/json".toMediaType()
         val EMPTY_BODY = ByteArray(0).toRequestBody(null)
     }
 }
 
 @Serializable
-private data class PreviewRequest(val url: String)
+private data class PreviewRequest(
+    val url: String,
+    @SerialName("raw_text") val rawText: String? = null,
+)
 
 /** Bentuk error dari server. */
 @Serializable
