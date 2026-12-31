@@ -141,7 +141,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path == "/api/v1/preview":
             time.sleep(1)
-            name = "preview-tokopedia-1.json" if "ZStLt9VgT" in body["url"] else "preview-tokopedia-2.json"
+            name = (
+                "preview-tokopedia-1.json"
+                if "ZStLt9VgT" in body["url"] or "DUPLIKAT1" in body["url"]
+                else "preview-tokopedia-2.json"
+            )
             return self.reply(200, (FIXTURES / name).read_bytes())
         if self.path == "/api/v1/feedback":
             if Handler.feedback_status == 204:
@@ -153,7 +157,10 @@ class Handler(BaseHTTPRequestHandler):
         if watch_match:
             return self.handle_watch_post(watch_match.group(1), watch_match.group(2), body)
 
-        if "kabarin" in body.get("message", "").lower():
+        message = body.get("message", "").lower()
+        if "superpanjang" in message:
+            return self.stream_long(pause_mid="mengalir" in message)
+        if "kabarin" in message:
             return self.stream_proposal()
         self.stream("stream-banding.txt" if body.get("session_id") or "panjang" in body["message"] else "stream-tanya.txt")
 
@@ -248,6 +255,39 @@ class Handler(BaseHTTPRequestHandler):
 
     def reply_json(self, status, payload):
         self.reply(status, json.dumps(payload).encode())
+
+    def stream_long(self, pause_mid=False):
+        paragraphs = [
+            f"Paragraf {i}: perbandingan detail kualitas suara, kenyamanan kabel, dan daya tahan produk untuk pemakaian harian supaya melampaui tinggi satu layar penuh."
+            for i in range(1, 17)
+        ]
+        paragraphs.append("Selesai, ini bagian paling bawah.")
+        full_answer = "\n\n".join(paragraphs)
+        done_payload = {
+            "session_id": "ses_panjang",
+            "answer": full_answer,
+            "cards": [],
+            "sources": [],
+            "suggestions": [],
+            "proposal": None,
+        }
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        self.wfile.write(b'event: step\ndata: {"id":1,"status":"running","message":"Menyusun perbandingan"}\n\n')
+        self.wfile.flush()
+        time.sleep(0.2)
+        for idx, paragraph in enumerate(paragraphs):
+            chunk = paragraph if idx == 0 else "\n\n" + paragraph
+            self.wfile.write(f'event: text\ndata: {json.dumps({"delta": chunk})}\n\n'.encode())
+            self.wfile.flush()
+            if pause_mid and idx == 11:
+                time.sleep(4.5)
+            else:
+                time.sleep(0.05)
+        self.wfile.write(f"event: done\ndata: {json.dumps(done_payload)}\n\n".encode())
+        self.wfile.flush()
+        Handler.answered += 1
 
     def stream_proposal(self):
         now = datetime.now(timezone.utc)

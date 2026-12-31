@@ -845,6 +845,51 @@ def price_watch():
     shot("96-pantau-ditolak")
 
 
+def phone_test_fixes():
+    """Cek T-023: tombol ke bawah di jawaban panjang (selesai & saat mengalir), dan dua link pendek ke barang sama."""
+    tap("Chat baru")
+    wait("Share barang dari")
+    ask("jawaban superpanjang")
+    wait("Ke pesan terbaru")
+    gone("Selesai, ini bagian paling bawah.")
+    shot("97-ke-bawah-sebelum")
+    tap("Ke pesan terbaru")
+    time.sleep(1)
+    wait("Selesai, ini bagian paling bawah.")
+    gone("Ke pesan terbaru")
+    shot("98-ke-bawah-sesudah")
+
+    # Tekan tombol ke bawah saat jawaban masih mengalir: tetap sampai ujung bawah dan tombol hilang.
+    tap("Chat baru")
+    wait("Share barang dari")
+    before = fake_server.Handler.answered
+    write("jawaban superpanjang mengalir")
+    tap("Kirim")
+    tap("Ke pesan terbaru")
+    wait_answer(before + 1)
+    wait("Selesai, ini bagian paling bawah.")
+    gone("Ke pesan terbaru")
+    shot("99-ke-bawah-mengalir")
+
+    # Dua link pendek berbeda ke barang yang sama tetap satu kartu.
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 1
+    share("Cek barang sama https://tk.tokopedia.com/DUPLIKAT1/")
+    time.sleep(3)
+    wait("Moondrop")
+    gone("Maksimal tiga barang")
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 1, "Link pendek kedua ke barang sama seharusnya dibuang"
+    shot("100-duplikat-tetap-satu")
+    share(SHARE_2)
+    wait("Handsfree")
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 2
+    tap("Tutup")
+    closed("tombol Tutup sesudah cek duplikat")
+
+
 def full_screen():
     """SHOW_AS_PANEL = false di ShareActivity: jalan mundur kalau panelnya bermasalah."""
     adb("install", "-r", str(ROOT / "layar-penuh.apk"))
@@ -912,6 +957,7 @@ if __name__ == "__main__":
         share_panel()
         chat_actions()
         price_watch()
+        phone_test_fixes()
         full_screen()
         # Preview tidak bergantung pada versi Android, jadi cukup sekali.
         if SDK == 35:
