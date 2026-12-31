@@ -412,6 +412,11 @@
         notice: app.chat ? app.chat.notice : null,
         feedback: mainFb,
         feedbackText: app.feedbackText,
+        input: app.input || '',
+        dialog: app.dialog || null,
+        menuOpen: !!app.menuOpen,
+        renameText: app.renameText || '',
+        sourcesOpen: clone(app.sourcesOpen || {}),
       };
     }
     if (ACTIVE_FEEDBACK_TIMER) {
@@ -428,16 +433,16 @@
       clearTimeout(ACTIVE_FEEDBACK_TIMER);
       ACTIVE_FEEDBACK_TIMER = null;
     }
-    if (app.mainVm) {
-      if (app.chat) app.chat.notice = app.mainVm.notice;
-      app.feedback = app.mainVm.feedback || emptyFeedback();
-      app.feedbackText = app.mainVm.feedbackText || '';
-      app.mainVm = null;
-    } else {
-      if (app.chat) app.chat.notice = null;
-      app.feedback = emptyFeedback();
-      app.feedbackText = '';
-    }
+    const vm = app.mainVm;
+    if (app.chat) app.chat.notice = vm ? vm.notice : null;
+    app.feedback = vm && vm.feedback ? vm.feedback : emptyFeedback();
+    app.feedbackText = vm ? vm.feedbackText || '' : '';
+    app.input = vm ? vm.input || '' : '';
+    app.dialog = vm ? vm.dialog || null : null;
+    app.menuOpen = vm ? !!vm.menuOpen : false;
+    app.renameText = vm ? vm.renameText || '' : '';
+    app.sourcesOpen = vm && vm.sourcesOpen ? clone(vm.sourcesOpen) : {};
+    app.mainVm = null;
   }
   function makeSession(overrides) {
     const base = {

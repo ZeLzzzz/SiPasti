@@ -13,7 +13,8 @@ Kotlin/Compose aplikasi SiPasti. Sumber kebenaran: `origin/main` commit **`2c640
 - Screenshot verifikasi (di luar repo, tidak di-commit): `/tmp/sipasti-shots/`
 - Skrip verifikasi sementara (di luar repo, tidak di-commit):
   `/tmp/shoot_all.js`, `/tmp/test_flows.js`, `/tmp/test_extra.js`, `/tmp/test_round2.js`,
-  `/tmp/test_round3.js`, `/tmp/test_review.js`, `/tmp/shot_more.js`
+  `/tmp/test_round3.js`, `/tmp/test_review.js`, `/tmp/test_main_restore.js`,
+  `/tmp/share_border_shot.js`, `/tmp/shot_more.js`
 - Laporan review independen (di luar repo, tidak di-commit):
   `/tmp/sipasti-independent-review.md` (commit `9649426`; temuan ditindaklanjuti di putaran 5).
 - Screenshot acuan emulator API 35 (1080×2400 px, 2.625 px/dp ≈ 411.4×914.3dp; API 29 juga
@@ -34,7 +35,7 @@ Kotlin/Compose aplikasi SiPasti. Sumber kebenaran: `origin/main` commit **`2c640
 | Konversi ikon: bandingkan 32 XML `app/src/main/res/drawable/*.xml` vs 32 SVG `assets/icons/*.svg` (viewBox, semua `pathData`, jumlah path) | 32/32 cocok, 0 selisih |
 | Perbandingan byte 5 TTF `app/src/main/res/font/figtree_*.ttf` vs `assets/fonts/` | 5/5 identik byte-per-byte |
 | Pencarian string terlarang (`API_KEY`, secret, `local.properties`, `console.log`, `TODO`, request remote) | Tidak ada rahasia/kunci/request remote; URL hanya contoh `SampleData` (`contoh`, `tokopedia.com/contoh`, `shopee.co.id/contoh`) |
-| Audit border Compose | Semua `border` komponen Compose diganti `box-shadow: inset` (kartu, riwayat, guide, about, foto, field, panel Share); yang tersisa hanya border tooling shell & spinner |
+| Audit border Compose | Semua `border` komponen Compose diganti `box-shadow: inset` (kartu, riwayat, guide, about, foto, field); panel Share memakai overlay `.share-panel::after` `border:1px solid var(--outline-variant)` di atas konten (diperbaiki putaran 6); yang tersisa hanya border tooling shell & spinner |
 | Uji `text-box-trim` Chrome 156 | `text-box-trim: trim-both; text-box-edge: text` aktif; `.md-text` 125.31px (= acuan 125.3dp), sapaan kosong 108px (= acuan 108.1dp), kartu about 150px (= acuan 150.4dp) |
 | `git diff --name-only origin/main` setelah commit | Hanya file di `docs/design/prototype/` (lihat bagian 7) |
 
@@ -78,9 +79,10 @@ shots 96 unique routes 96
 | `/tmp/test_extra.js` | Clipboard `plainText`, focus ring, pertumbuhan textarea & cap, rating UP awal, sources buka/tutup, popup link produk, menu Bagikan, Back browser mempertahankan data, Back dari Share, drag panel (kecil/besar), dialog Share full-screen, timing animasi onboarding, dimensi landscape, collapse narrow | **PASS 34 · FAIL 0**, errors `[]`, bad `[]` |
 | `/tmp/test_round2.js` | Reset memutar ulang animasi, animasi buka Share, jawaban selesai saat panel ditutup, tap handle, kunci API hilang dari Pengaturan→Home→Chat, label `Mulai ulang`, notice penuh/tanpa link, tombol gulir, animasi pesan baru, perubahan hash langsung | **PASS 25 · FAIL 0**, errors `[]` |
 | `/tmp/test_round3.js` | Share saat panel terbuka (kartu ke-3/ke-4 + notice penuh), bentuk jawaban sumber saja/teks saja, saran pada Home waiting setelah dibuka ke chat | **PASS 11 · FAIL 0**, errors `[]` |
-| `/tmp/test_review.js` | Temuan review independen: Batal/scrim/Escape dialog (Help/Rename/Delete/Feedback, Main & Share), Back menutup popup dulu (menu/dialog/feedback, Share), overlay rating DOWN/NONE, saran saat buka riwayat dengan keranjang, ikon link sources muted, `TextButton` ≥58, retry mempertahankan notice, key-missing + fixture memuat, state orphan dihapus, timer job dibatalkan saat buka chat lain, reset input/dialog/menu saat keluar Chat/buka Share, scoping notice Share vs Main, padding judul Home & border panel Share | **PASS 86 · FAIL 0**, errors `[]` |
+| `/tmp/test_review.js` | Temuan review independen: Batal/scrim/Escape dialog (Help/Rename/Delete/Feedback, Main & Share), Back menutup popup dulu (menu/dialog/feedback, Share), overlay rating DOWN/NONE, saran saat buka riwayat dengan keranjang, ikon link sources muted, `TextButton` ≥58, retry mempertahankan notice, key-missing + fixture memuat, state orphan dihapus, timer job dibatalkan saat buka chat lain, Share fresh tanpa bocor dialog/menu/input, restore dialog/input Main saat Share ditutup, padding judul Home & `::after` border panel Share | **PASS 88 · FAIL 0**, errors `[]` |
+| `/tmp/test_main_restore.js` | State lokal Main di-snapshot/dipulihkan melintasi panel Share: draft input, dialog rename + teks, menu, sources, notice; Share tetap fresh (input kosong/tanpa dialog/menu/sources); Home tetap reset; Share dari Home kembali ke `home/waiting/1` | **PASS 33 · FAIL 0**, errors `[]` |
 
-Total 253 assertion interaksi lulus (167 suite lama + 86 suite review).
+Total 288 assertion interaksi lulus (167 suite lama + 88 suite review + 33 suite restore Main).
 
 ### 2.4 Pemeriksaan cakupan preview
 
@@ -118,7 +120,8 @@ prototipe bergeser −11.65dp dari acuan.
 | TopBar / ProductImage / Question / Working / Markdown | TopBar bar 68; img 64 di (0,0); bubble (56,16) 339×142; work 20 h44; md top0 h102 | sama | semua cocok: bar 68, img 64, bubble 56/16/339/142, work 44, md 102 | ≤0.2 |
 | Dialog @Preview | lebar 320; h Help 263.6, Rename 221.3, Delete 197.3, Feedback 372.2; pusat window 469.2 | top ≈337.5−11.65=325.9 / 346.8 / 359.0 / 271.4 | w320; h 264/222/198/372; top 326/347/359/272 | ≤0.8 |
 | Dialog runtime (flow 55/67) | panel 358.5–579.8 & 370.7–568.0 (sama dengan preview) | 346.8 / 359.0 | 347 / 359 | ≤0.2 |
-| Share panel portrait | panel top ≈135.5 (border), bg 136.4; greeting 240.0–348.6; input 821.7–877.7; sudut luar `(4,11,23)` | panel top 133.2; greeting 237.7; input 798.4 | panel 133.2 h757.8; greeting 237.2 h108; input 799 h56; sudut `(4,11,23)` | ≤0.8 |
+| Share panel portrait | panel top ≈135.5 (border), bg 136.4; greeting 240.0–348.6; input 821.7–877.7; sudut luar `(4,11,23)`; border 1dp outlineVariant tampak di 4 sisi (px kiri/kanan/atas/bawah = `[36,58,99]`) | panel top 133.2; greeting 237.7; input 798.4 | panel 133.2 h757.8; greeting 237.2 h108; input 799 h56; sudut `(4,11,23)`; piksel border: tengah-kiri/kanan `(36,58,99)`, baris bawah 891 x100/x206 `(36,58,99)`, baris atas x206 `(36,58,99)`, sudut kiri-atas membulat radius 28 | ≤0.8 |
+| Share panel landscape | flow 41: border atas/bawah `outlineVariant` tampak; panel y24–411 | route 891×411: panel y24 h387; piksel kiri x0 / kanan x890 / bawah x445 = `(36,58,99)` | panel y24 h387; border 4 sisi `(36,58,99)`; sudut atas radius 28, bawah persegi | cocok |
 | Share landscape (flow 41 / preview) | flow 41: panel bg y25.1–409.9; preview file ternyata portrait (metadata diabaikan) | route 891×411: panel y24 h387 | panel y24 h387; content y52 h359 | cocok aturan |
 | Menu (flow 52) | panel y103.6–215.2 (h111.6) x236.2–395.0 (w158.9); item 48; teks bodyMedium | y104 h112 x≤395 | y104 h112, right 395, width 156.6, item 48 | ≤2.3 lebar |
 | Scrim dialog | sudut `(3,6,13)` = 60% hitam atas `#071021` | — | CSS `rgba(0,0,0,0.6)`; Chromium floor piksel `(2,6,13)` | 1/255 R |
@@ -145,8 +148,9 @@ kontrak (`fontScale = 2f` linear dan ukuran preview di anotasi), bukan file PNG 
    tombol/chip memakai line-height natural `16.8px×scale`; textarea chat single-line memakai
    `19.2px×scale` dan multi-line `24px×scale` (diukur ulang setelah font siap).
 4. **Border tidak menambah layout**: semua border Compose (`.ob-card`, `.history-row`,
-   `.guide-row`, `.about-card`, `.product-image`, `.product-card`, `.outlined-field`,
-   `.share-panel`) jadi inset shadow; `OutlinedTextField` memakai padding 16, label cutout,
+   `.guide-row`, `.about-card`, `.product-image`, `.product-card`, `.outlined-field`) jadi
+   inset shadow; `.share-panel` memakai overlay `::after` di atas konten (bukan inset shadow)
+   agar border 1dp terlihat di keempat sisi; `OutlinedTextField` memakai padding 16, label cutout,
    fokus 2px, margin-top 8px sesuai `OutlinedTextFieldTopPadding = BodySmallLineHeight/2`,
    kontainer single-line 56, multiline 112–212 (+8 = 120–220), cap auto-resize 212.
 5. **Preview komponen/dialog penuh**: scaffold dihapus untuk route komponen; konten mulai y=0
@@ -177,7 +181,7 @@ kontrak (`fontScale = 2f` linear dan ukuran preview di anotasi), bukan file PNG 
 | `ui/home/HomeUiState.kt` | `HomeUiState`, `HomeChat` | model app `archive.chats`, `basket.length`, `currentId` | ✅ |
 | `ui/home/HomeViewModel.kt` | Urut pinned dulu, `hasOpenChat`, `waitingProducts`, `timeText` | sorting pinned stabil, currentId, basket length, `timeText()` | ✅ Test pinned/renamed/waiting |
 | `ui/settings/SettingsScreen.kt` + `SettingsUiState.kt` | TopBar, MessageBox kunci hilang, GuideRow, Tentang, versi, preview 4 | `renderSettings()`, `renderMessageBox()` | ✅ Preview + flow |
-| `ui/share/SharePanel.kt` | Scrim 50%, tinggi 90%/penuh <600dp, sudut 28, handle 32×4, border, preview 2 | `renderShareScreen()`, `.share-*`, `chatLayoutMetrics()` | ✅ Preview + flow; tinggi mengikuti rumus Kotlin |
+| `ui/share/SharePanel.kt` | Scrim 50%, tinggi 90%/penuh <600dp, sudut 28, handle 32×4, border 1dp 4 sisi, preview 2 | `renderShareScreen()`, `.share-*`, `.share-panel::after`, `chatLayoutMetrics()` | ✅ Preview + flow; tinggi mengikuti rumus Kotlin; border `::after` di atas konten diverifikasi piksel |
 | `ui/share/SharePanelRoute.kt` | Buka/tutup 300ms, drag/velocity 800, dimming, tap scrim/handle, nested scroll, BackHandler | `openSharePanel()`, `closeSharePanel()`, `finishCloseShare()`, `bindShareDrag()` | ✅ Test drag kecil/besar, scrim, handle, header, Back; catatan animasi Back |
 | `ui/chat/ChatScreen.kt` | Scaffold, header gradien, menu kondisional, daftar pesan, sapaan, notice, keranjang, saran, input, batas tinggi, `isVeryShort`, preview 9 | `renderChatScreen()`, `renderFloatingHeader()`, `renderChatMenu()`, `chatLayoutMetrics()` | ✅ Preview + runtime; test semua |
 | `ui/chat/ChatUiState.kt` | Field `ChatUiState`, `FeedbackUiState`, `ChatActions`, `canSend` | model `chat`/`app`, `canSendNow()`, `recalcSuggestions()` | ✅ |
@@ -275,7 +279,7 @@ Catatan: `util` dan `data` tidak diubah; prototipe hanya meniru perilaku UI yang
 | Riwayat: pinned dulu, buka chat, rename/pin/delete memperbarui riwayat | `HomeViewModel.kt`, `ChatRepository.kt` | sort pinned stabil, `openChatFromList`, `updateSavedInPlace`, `deleteCurrentChat` | test_flows |
 | Mapping baris riwayat (sesuai keputusan lead): baris 1 → `chatAnswer`; baris 2–4 → chat kosong berjudul baris; saran dihitung ulang dari keranjang + pertanyaan | keputusan lead, `ChatViewModel.kt:128-133` | `openChatFromList()` + `recalcSuggestions()` | test_flows, test_review |
 | Settings `Cara pakai Share` → onboarding; `Kembali` → Home; versi 1.0.0; key missing | `SettingsScreen.kt` | `renderSettings()`, `openGuide()`, `settingsBack()` | test_flows, test_round2 |
-| Share panel: scrim 50%, tinggi 90%/penuh (<600dp), radius 28, handle 32×4, border | `SharePanel.kt` | `.share-*`, `renderShareScreen()`, `chatLayoutMetrics()` | shoot_all, screenshot |
+| Share panel: scrim 50%, tinggi 90%/penuh (<600dp), radius 28, handle 32×4, border 1dp outlineVariant di 4 sisi | `SharePanel.kt` | `.share-*`, `.share-panel::after` (inset 0, border 1px, radius 28 28 0 0, z-index 40, pointer-events none), `renderShareScreen()`, `chatLayoutMetrics()` | shoot_all, screenshot, pixel check |
 | Share buka/tutup 300ms, drag+velocity 800, dimming, tap scrim/handle/Tutup, Back | `SharePanelRoute.kt` | `openSharePanel`, `closeSharePanel`, `finishCloseShare`, `bindShareDrag` | test_extra, test_round2 |
 | Share saat panel terbuka (barang ke-2/3/4, notice penuh/tanpa link) | `ShareActivity.onNewIntent`, `BasketRepository.add` | `simulateShare()` cabang `session.screen==='share'` | test_round3 |
 | Chat header gradien/title/subtitle/back/Chat baru/menu; menu kondisional | `ChatScreen.kt` | `renderFloatingHeader()`, `renderChatMenu()` | test_flows, screenshot |
@@ -296,7 +300,7 @@ Catatan: `util` dan `data` tidak diubah; prototipe hanya meniru perilaku UI yang
 | Hapus chat → chat & riwayat terhapus, toast `"Chat dihapus"` | `ChatRepository.kt`, `ChatRoute.kt` | `deleteCurrentChat()`, `showToast()` | test_flows |
 | Feedback: `Mengirim…`, error `"Belum terkirim. "`, draft dipertahankan, sukses → notice `"Masukan terkirim. Makasih, ya!"` | `ChatDialogs.kt`, `ChatViewModel.kt`, `ChatRoute.kt` | `sendFeedbackNow()`, `renderDialogPanel('feedback')`, `FEEDBACK_SENT_NOTICE` | test_flows |
 | Chat baru reset chat/currentId, keranjang tetap, notice & draft feedback ViewModel dipertahankan | `ChatViewModel.kt`, `ChatRepository.kt` | `newChat()` | test_flows, inspeksi kode |
-| State lokal `ChatRoute`/`ChatScreen` (input, dialog, menu, rename, sources, feedbackText) reset saat keluar Chat atau buka Share; `notice`/`feedback` ViewModel dipisah Main vs Share, `isRatingFailed` dibagi lewat repository; buka chat lain membatalkan timer job | `ChatRoute.kt`, `ChatScreen.kt`, `AppNavigation.kt`, `ChatRepository.kt` | `resetChatLocalUi()`, `enterShareViewModel()`, `restoreMainViewModel()`, `clearJobTimers()` di `openChatFromList()` | test_review |
+| State lokal `ChatRoute`/`ChatScreen` (input, dialog, menu, rename, sources, feedbackText) di-snapshot saat membuka Share dari Main dan dipulihkan saat kembali; Share mulai fresh; keluar Chat ke Home reset lokal; `notice`/`feedback` ViewModel dipisah Main vs Share, `isRatingFailed` dibagi lewat repository; buka chat lain membatalkan timer job | `ChatRoute.kt`, `ChatScreen.kt`, `AppNavigation.kt`, `ChatRepository.kt` | `enterShareViewModel()` (snapshot lokal+ViewModel), `resetChatLocalUi()`, `restoreMainViewModel()`, `clearJobTimers()` di `openChatFromList()` | test_review, test_main_restore |
 | Sumber buka/tutup, chevron berputar, label `N halaman dibuka` / `N halaman lain dibuka`, buka tab baru | `AnswerView.kt` | `renderSources()`, `toggleSources()` | test_extra |
 | Tombol gulir ke pesan terbaru hanya saat bisa gulir maju, fade+scale, klik ke bawah | `ChatScreen.kt`, `ChatAutoScroll.kt` | `updateScrollLatestButton()`, `scroll-latest` | test_round2 |
 | Produk/markdown/sumber membuka tab baru hanya saat diklik | `ChatRoute.kt` | `openLink()`, `<a target="_blank" rel="noopener noreferrer">` | test_extra (popup) |
@@ -569,7 +573,8 @@ Temuan yang diperbaiki:
   `.cl-2` dibungkus `.cl-2-inner`, tombol/chip line-height natural, textarea chat single-line
   19.2×scale; semua target acuan cocok.
 - **HIGH** Border Compose menambah ukuran layout (kartu/foto/field/panel). → semua border
-  Compose jadi inset shadow; `OutlinedTextField` 56/112–212 (+8 top padding=64/120–220), label
+  komponen jadi inset shadow; panel Share awalnya inset shadow lalu dikoreksi menjadi overlay
+  `::after` pada putaran 6; `OutlinedTextField` 56/112–212 (+8 top padding=64/120–220), label
   cutout, fokus 2px; tinggi dialog/field/basket cocok acuan.
 - **HIGH** Preview komponen masih dibungkus scaffold ber-inset sehingga konten mulai di y49/24.
   → scaffold dihapus untuk route komponen; konten mulai y=0 (ProductCard top16, AnswerView md
@@ -648,10 +653,15 @@ Sumber: laporan reviewer independen pada commit `9649426` (1 BLOCKER, 1 HIGH, 2 
   Share, Back/Forward, dan Home CTA; `enterShareViewModel()`/`restoreMainViewModel()` memisahkan
   `notice` dan `feedback` Main vs Share (repository/archive/basket/messages/rating-failure tetap
   bersama seperti Kotlin). Diuji input/dialog/menu tidak bocor ke Share dan notice Share tidak
-  bocor ke Main (`test_review`).
-- **LOW-8** Judul Home empty tanpa padding 4dp dan border bawah panel Share 1dp sudah
-  diselesaikan pada commit `1772053` (selector `.history-list .history-title` dan inset shadow
-  semua sisi); diverifikasi ulang computed padding/box-shadow (`test_review`).
+  bocor ke Main (`test_review`). **Koreksi setelah verifikasi lead (putaran 6):** snapshot juga
+  harus mencakup state lokal Main (input/dialog/menu/sources/feedbackText) agar Main yang tetap
+  hidup di belakang ShareActivity tidak kehilangan state saat kembali; sudah diperbaiki dan
+  diuji (`test_main_restore`).
+- **LOW-8** Judul Home empty tanpa padding 4dp sudah diselesaikan pada commit `1772053`
+  (selector `.history-list .history-title`). **Koreksi setelah verifikasi lead (putaran 6):**
+  border panel Share 1dp dengan `box-shadow: inset` ternyata tertutup cat background child
+  `.chat-screen` sehingga tidak terlihat di piksel; sudah diganti overlay `.share-panel::after`
+  di atas konten dan diverifikasi piksel 4 sisi (`test_main_restore` + `share_border_shot`).
 - **LOW-9** Dokumentasi: alias `--surface-dim`/`--surface-bright` ditambahkan ke CSS dan tabel
   token; klaim VERIFICATION/README dikoreksi (rating, Back popup, jumlah route 96, durasi menu
   M3 scale 120ms/alpha 30ms masuk dan 74ms/75ms keluar, scoping notice/feedback, overview
@@ -664,6 +674,46 @@ overflow; `test_flows` 97, `test_extra` 34, `test_round2` 25, `test_round3` 11, 
 **Verdict putaran 5:** APPROVE — seluruh BLOCKER/HIGH/MEDIUM temuan review independen dan
 LOW yang disyaratkan sudah diperbaiki dan diuji; sisa penyimpangan terdokumentasi di bagian 5
 (keterbatasan platform web, pembulatan density, artefak preview/emulator).
+
+### Putaran 6 — verifikasi lead atas commit `0b55c68`
+
+Dua celah 1:1 ditemukan lead dan diperbaiki:
+
+- **Share panel border tidak terlihat (LOW-8 belum tuntas visual).** `box-shadow: inset` pada
+  `.share-panel` tertutup background `.chat-screen`; `borderBottomWidth` 0px dan piksel
+  kiri/kanan/bawah tidak `[36,58,99]`. → `.share-panel` dibuat `position: relative` tanpa inset
+  shadow; ditambah `.share-panel::after { position:absolute; inset:0; border:1px solid
+  var(--outline-variant); border-radius:28px 28px 0 0; pointer-events:none; z-index:40; }`
+  sehingga border berada di atas konten, tetap di dalam radius atas, sudut bawah persegi, dan
+  tidak mengganggu drag/tap (pointer-events none; z-index di bawah dialog z90 dan menu z60).
+  Bukti piksel dari screenshot elemen `#phone-screen` (deviceScaleFactor 1):
+  portrait 412×892 hasil crop elemen — tengah-kiri kolom x1 `(36,58,99)`, tengah-kanan x410/
+  x411 `(36,58,99)`, baris bawah 891 x100/x206 `(36,58,99)`, baris atas 134 x206 `(36,58,99)`;
+  landscape 891×412 — kiri x0 `(36,58,99)`, kanan x890 `(36,58,99)`, bawah baris 411 x445
+  `(36,58,99)`, atas baris 25 `(36,58,99)`; sudut atas radius 28 membulat, sudut bawah mengikuti
+  rounding shell. Computed `::after`: `border: 1px solid rgb(36,58,99)`, radius
+  `28px 28px 0px 0px`, `pointer-events: none`, `z-index: 40`. Drag/close/tap dan flow Share
+  diuji ulang (`test_extra`, `test_round2`, `test_round3`, `test_review`, `test_main_restore`).
+- **State lokal Main hilang saat Share dibuka/ditutup.** `enterShareViewModel()` hanya
+  menyimpan `notice`/`feedback`, sementara `resetChatLocalUi()` menghapus input/dialog/menu/
+  sources/rename/feedbackText Main dan tidak dipulihkan. → snapshot `mainVm` kini mencakup
+  `input`, `dialog`, `menuOpen`, `renameText`, `feedbackText`, `sourcesOpen` selain
+  `notice`/`feedback`; `restoreMainViewModel()` memulihkan semuanya saat kembali (via tombol/
+  handle panel maupun Back browser), termasuk hash overlay (`/chat/answer/rename`, `/menu`,
+  `/sources-open`) dan dialog/teksnya. Share tetap fresh (input kosong/tanpa dialog/menu/
+  sources). Keluar Chat ke Home tetap me-reset state lokal. Diuji 33 assertion
+  (`test_main_restore`): draft input bertahan, dialog rename+teks bertahan, menu bertahan,
+  sources terbuka bertahan, feedback dialog+teks bertahan, Back browser memulihkan, Home
+  mereset, Share-dari-Home kembali ke `home/waiting/1`.
+
+Verifikasi ulang putaran 6: `node --check` lulus; `shoot_all` 96/96 route, 0 error/request/
+overflow; suite `test_flows` 97, `test_extra` 34, `test_round2` 25, `test_round3` 11,
+`test_review` 88, `test_main_restore` 33 assertion **PASS**, 0 FAIL; diff hanya
+`docs/design/prototype/` (README, VERIFICATION, app.css, app.js).
+
+**Verdict putaran 6:** APPROVE — kedua celah verifikasi lead sudah diperbaiki dan diuji;
+border Share kini terlihat di 4 sisi dan state lokal/ViewModel Main bertahan melintasi panel
+Share, sementara Share tetap fresh dan Home tetap me-reset ChatRoute/ChatScreen.
 
 ## 5. Penyimpangan / perkiraan yang diketahui
 
@@ -703,21 +753,29 @@ LOW yang disyaratkan sudah diperbaiki dan diuji; sisa penyimpangan terdokumentas
    instan.
 8. **Panel Share:** backdrop netral `#071021` + scrim 50% (`#01050E`), tanpa halaman
    Tokopedia/Shopee palsu; sudut luar `(4,11,23)` cocok preview emulator. Tinggi 90%/100%
-   (`<600dp`) dan border inset cocok flow 32/41. `preview-SharePanelLandscapePreview`
+   (`<600dp`) cocok flow 32/41. Border 1dp `outlineVariant` digambar oleh `.share-panel::after`
+   di atas konten (bukan inset shadow yang tertutup child) sehingga tampak di semua sisi dengan
+   piksel `(36,58,99)`: portrait tengah-kiri/kanan, baris bawah 891, baris atas; landscape kiri
+   x0/kanan x890/bawah baris 411. Sudut bawah mengikuti radius shell phone-screen (referensi
+   emulator tampak penuh sampai tepi); top radius 28 tetap. `preview-SharePanelLandscapePreview`
    emulator sebenarnya portrait karena metadata diabaikan; route landscape tetap 891×411.
 9. **Animasi & efek:** sumber, tombol gulir, item pesan, spinner, streaming, shadow elevasi,
    dan ripple adalah pendekatan CSS dari parameter Compose/Skia. Spinner bisa tertangkap pada
    fase animasi berbeda dari screenshot emulator (yang tertangkap sebagai titik).
 10. **Tanpa keyboard Android:** sesuai kontrak tidak ada keyboard tiruan; `imePadding()` dan
     perubahan `isVeryShort`/tinggi keranjang saat keyboard terbuka tidak disimulasikan.
-11. **State ViewModel panel Share vs MainActivity:** prototipe memakai satu objek app
-    in-memory, tetapi `notice` dan `feedback` ViewModel kini dipisah saat masuk/keluar Share
-    (`enterShareViewModel()`/`restoreMainViewModel()`) sehingga notice Share tidak terbawa ke
-    Main dan draft Main dipulihkan saat kembali. `isRatingFailed` tetap dibagi bersama seperti
-    `ChatState` repository Kotlin. State lokal `ChatRoute`/`ChatScreen` (input, dialog, menu,
-    feedbackText, sources) di-reset saat pindah Share/Main/Home, sehingga draft teks lokal Main
-    yang masih diketik tidak dipertahankan kembali setelah menutup Share (di Android
-    `ChatRoute` Main tetap hidup di belakang ShareActivity).
+11. **State ViewModel + lokal panel Share vs MainActivity:** prototipe memakai satu objek app
+    in-memory, tetapi saat masuk Share dari Main, `enterShareViewModel()` men-snapshot state
+    lokal `ChatRoute`/`ChatScreen` Main (input, dialog, menuOpen, renameText, feedbackText,
+    sourcesOpen) beserta `notice`/`feedback` ViewModel, lalu Share mendapat state lokal/ViewModel
+    segar; `restoreMainViewModel()` memulihkan semuanya saat kembali ke Main (termasuk dialog/
+    menu/sumber yang masih terbuka, draft input, dan teks feedback). Ini meniru MainActivity
+    yang tetap hidup di belakang ShareActivity; ShareActivity tetap fresh. `isRatingFailed`
+    tetap dibagi bersama seperti `ChatState` repository Kotlin. Meninggalkan Chat ke Home tetap
+    me-reset state lokal (`AppNavigation` melepas `ChatRoute`). Satu-satunya pengecualian kecil:
+    bila feedback Main sedang `isSending` saat Share dibuka lewat toolbar, timer tunggal
+    prototipe menormalkan `isSending` menjadi `false` lalu memulihkan draft/error saat kembali
+    (di Android job ViewModel Main tetap berjalan di belakang).
 12. **Tutup panel Share lewat Back browser:** langsung kembali tanpa animasi turun 300ms;
     Tutup/gestur/tap scrim memakai animasi 300ms. Jika dialog/menu Share terbuka, Back pertama
     menutup popup dan tetap di panel; Back berikutnya menutup panel.
@@ -742,10 +800,6 @@ LOW yang disyaratkan sudah diperbaiki dan diuji; sisa penyimpangan terdokumentas
   terlihat pada diff piksel otomatis yang membandingkan posisi absolut.
 - Textarea feedback pada font 200% dengan >2 baris memakai pendekatan leading; 100% dan
   dialog error sudah cocok.
-- Saat berpindah Share↔Main, draft input/feedback lokal Main tidak dipulihkan (hanya
-  `notice`/`feedback` ViewModel yang dipulihkan); di Android `ChatRoute` Main tetap hidup di
-  belakang ShareActivity. Ini penyimpangan platform web yang didokumentasikan, bukan alur
-  utama kontrak.
 - Perilaku sentuh multi-jari/nested scroll panel Share di perangkat sentuh nyata tidak diuji
   (diuji dengan pointer mouse/Playwright). Screenshot alur dengan keyboard Android (34/40/42/56/
   64) tidak dapat direplikasi karena kontrak tidak menyertakan keyboard tiruan.

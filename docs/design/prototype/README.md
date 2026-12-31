@@ -58,8 +58,10 @@ sebagai state akhir yang tenang (settled) untuk screenshot.
   tab baru.
 - **Panel Share**: backdrop netral gelap + scrim 50% (`scrim` alpha 0.5), tinggi panel mengikuti
   `SharePanel.kt` (90% ruang di bawah status bar, atau penuh bila tinggi viewport < 600dp), sudut
-  atas 28dp, pegangan 32×4dp, border 1dp `outlineVariant`. Buka/tutup 300ms tween; bisa digeser,
-  diketuk di scrim/pegangan, tombol Tutup, atau Back browser.
+  atas 28dp, pegangan 32×4dp, border 1dp `outlineVariant` digambar overlay `::after` di atas
+  konten pada keempat sisi (kiri/kanan/atas/bawah, radius atas 28dp, sudut bawah persegi).
+  Buka/tutup 300ms tween; bisa digeser, diketuk di scrim/pegangan, tombol Tutup, atau Back
+  browser.
 - **Shell HP**: markup/CSS handset dari prototipe lama dipakai ulang (frame, tombol samping,
   punch-hole, status bar transparan ikon terang, gesture bar, scaling pada viewport pendek,
   collapse penuh di viewport < 480px). Insets mengikuti screenshot emulator API 35: portrait
@@ -271,10 +273,12 @@ Daftar lengkap seluruh state yang tercantum di toolbar:
   Browser Back saat dialog/menu/feedback terbuka menutup popup terlebih dahulu dan tetap di
   layar saat ini (hash ikut bersih); Back berikutnya baru pindah layar / menutup panel Share.
   Batal, klik scrim, Escape, dan Back sama-sama menutup dialog lalu me-render ulang layar.
-  Input, dialog, menu, rename, sources, dan `feedbackText` (state lokal `ChatRoute`/`ChatScreen`)
-  di-reset saat meninggalkan Chat ke Home atau membuka Share; `notice` dan `feedback` ViewModel
-  dipisah antara Main dan Share, sedangkan `isRatingFailed` tetap dibagi lewat repository
-  seperti `ChatState` di Kotlin.
+  Saat membuka Share dari Main, state lokal `ChatRoute`/`ChatScreen` Main (input, dialog, menu,
+  rename, `feedbackText`, sources) beserta `notice`/`feedback` ViewModel di-snapshot dan Share
+  mendapat state lokal/ViewModel baru; saat kembali ke Main snapshot lokal dan ViewModel itu
+  dipulihkan (termasuk dialog/menu/sumber yang masih terbuka dan draft input). Saat meninggalkan
+  Chat ke Home, state lokal di-reset karena `AppNavigation` melepas `ChatRoute`;
+  `isRatingFailed` tetap dibagi lewat repository seperti `ChatState` di Kotlin.
 - Tidak ada `fetch`/XHR/gambar remote/font remote. Satu-satunya aktivitas jaringan adalah tab baru
   saat pengguna mengeklik link produk/markdown/sumber (URL `SampleData`).
 - `navigator.share` dipakai bila tersedia; jika tidak, jawaban disalin ke clipboard dan toast
@@ -329,12 +333,14 @@ Ringkasnya:
    pendekatan; tanpa keyboard Android tiruan; tutup panel Share lewat Back/gestur langsung
    tanpa menunggu animasi (kecuali tombol/pegangan yang memutar 300ms); fallback Toast/chooser
    Android tidak disimulasikan; `retryAfterSeconds` 60 detik; `WorkingView` tanpa timer detik
-   sesuai Kotlin. `notice`/`feedback` sudah dipisah Main vs Share; `isRatingFailed` tetap
-   dibagi bersama karena di Kotlin berada di `ChatState` repository. Saat berpindah Share↔Main,
-   draft teks `feedbackText`/input/dialog/menu lokal tidak dipertahankan (di Android
-   `ChatRoute` Main tetap hidup di belakang ShareActivity).
+   sesuai Kotlin. `notice`/`feedback` ViewModel sudah dipisah Main vs Share; state lokal
+   `ChatRoute`/`ChatScreen` Main di-snapshot saat membuka Share dan dipulihkan saat kembali
+   (Share sendiri selalu mulai fresh), dan `isRatingFailed` tetap dibagi bersama karena di
+   Kotlin berada di `ChatState` repository. Jika feedback Main sedang dalam status
+   `isSending` saat Share dibuka lewat toolbar, prototipe menormalkan `isSending` Main menjadi
+   `false` (timer tunggal) lalu memulihkan draft/teks saat kembali.
 
 ## Verifikasi
 
 Lihat [`VERIFICATION.md`](VERIFICATION.md) untuk matriks audit 1:1 lengkap, hasil perintah
-verifikasi, dan status review skeptis (4 putaran visual + putaran review independen).
+verifikasi, dan status review skeptis (putaran visual, review independen, dan verifikasi lead).
