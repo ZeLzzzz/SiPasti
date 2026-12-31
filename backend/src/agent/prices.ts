@@ -48,6 +48,12 @@ export function describePrices(products: Products, userAmounts: number[]): strin
       priced.slice(i + 1).forEach(([other, { card }]) =>
         lines.push(`${id} dibanding ${other}: ${difference(item.card.price_idr!, card.price_idr!)}.`)));
   }
+  const ranged = Object.entries(products).filter(
+    ([, item]) => item.opened && item.card.price_idr == null && item.card.price_min_idr != null && item.card.price_max_idr != null,
+  );
+  for (const [id, { card }] of ranged) {
+    lines.push(`${id} kisaran harga: ${rupiah(card.price_min_idr!)} sampai ${rupiah(card.price_max_idr!)}.`);
+  }
   for (const amount of priced.length > 0 ? userAmounts : []) {
     const each = priced.map(([id, { card }]) => {
       const left = amount - card.price_idr!;
@@ -103,7 +109,9 @@ const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g
  * only seen in a list are left out: there are too many of them that share a brand.
  */
 function namedProduct(text: string, products: Products): Products[string] | null {
-  const items = Object.values(products).filter((item) => item.opened && item.card.price_idr != null);
+  const items = Object.values(products).filter(
+    (item) => item.opened && (item.card.price_idr != null || (item.card.price_min_idr != null && item.card.price_max_idr != null)),
+  );
   const titles = items.map((item) => words(item.card.title));
   const said = words(text);
   const scores = titles.map((title, i) =>

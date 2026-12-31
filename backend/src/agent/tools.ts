@@ -10,7 +10,7 @@ import {
   type ProductCard,
 } from "../schemas.js";
 import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
-import { describeStars, describeVariants, openPage, rupiah, shopCard, type OpenedPage } from "../services/pages.js";
+import { applyShopeeSharedPrice, describeStars, describeVariants, openPage, rupiah, sharedPriceNote, shopCard, type OpenedPage } from "../services/pages.js";
 import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readShopPageFresh, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
 import { untilAborted } from "../services/shopQueue.js";
 import { isSearchPaused, tavilySearch } from "../services/tavily.js";
@@ -99,15 +99,25 @@ function asData(tag: string, attributes: Record<string, string>, text: string): 
   return `<${tag}${attrs}>\n${text.replace(new RegExp(`<(/?${tag})`, "gi"), "‹$1")}\n</${tag}>`;
 }
 
-function shelve(turn: Turn, card: ProductCard, opened: boolean): string {
+function shelve(turn: Turn, card: ProductCard, opened: boolean, attached = false): string {
   const known = Object.entries(turn.products).find(([, item]) => item.card.url === card.url);
   if (known) {
-    if (opened || !known[1].opened) turn.products[known[0]] = { card, opened };
+    const mergedCard = applyShopeeSharedPrice(card, {
+      price_idr: known[1].card.price_idr,
+      price_min_idr: known[1].card.price_min_idr,
+      price_max_idr: known[1].card.price_max_idr,
+    }).card;
+    const isAttached = Boolean(attached || known[1].attached);
+    if (opened || !known[1].opened) {
+      turn.products[known[0]] = { card: mergedCard, opened, ...(isAttached ? { attached: true } : {}) };
+    } else if (isAttached && !known[1].attached) {
+      turn.products[known[0]] = { ...known[1], attached: true };
+    }
     return known[0];
   }
   // Not a letter that model names use: "P30" is also a phone.
   const id = `BRG${Object.keys(turn.products).length + 1}`;
-  turn.products[id] = { card, opened };
+  turn.products[id] = { card, opened, ...(attached ? { attached: true } : {}) };
   return id;
 }
 
@@ -131,22 +141,48 @@ function toLink(turn: Turn, raw: string): string | null {
 }
 const NOT_A_LINK = "Itu bukan link atau kode barang yang ada. Pakai alamat lengkap yang diawali https://, atau kode seperti BRG3.";
 
-export function openLink(turn: Turn, rawUrl: string, part = 1): Promise<string> {
+export interface OpenLinkOptions {
+  sharedText?: string | null;
+  attached?: boolean;
+}
+
+export function openLink(turn: Turn, rawUrl: string, part = 1, options: OpenLinkOptions = {}): Promise<string> {
   const url = toLink(turn, rawUrl);
   if (!url) return Promise.resolve(NOT_A_LINK);
   return step(turn, `Membuka ${siteOf(url)}`, async () => {
     const page = await openPage(url, turn.config);
     if (page.status !== "read") return [notOpened(page), `${siteOf(url)} tidak bisa dibuka`];
     turn.sources.set(page.url, { title: page.title, url: page.url });
-    const parts = Math.max(1, Math.ceil(page.text.length / PART_CHARS));
+
+    let productCard = page.product;
+    let pageText = page.text;
+    if (productCard) {
+      const prior = Object.values(turn.products).find((item) => item.card.url === productCard!.url)?.card;
+      const fromText = applyShopeeSharedPrice(productCard, options.sharedText);
+      const merged = fromText.applied
+        ? fromText
+        : applyShopeeSharedPrice(
+            productCard,
+            prior ? { price_idr: prior.price_idr, price_min_idr: prior.price_min_idr, price_max_idr: prior.price_max_idr } : null,
+          );
+      productCard = merged.card;
+      if (merged.applied) {
+        const line = sharedPriceNote(merged.applied);
+        pageText = /^Harga: tidak ditampilkan Shopee[^\n]*/m.test(pageText)
+          ? pageText.replace(/^Harga: tidak ditampilkan Shopee[^\n]*/m, line)
+          : `${line}\n${pageText}`;
+      }
+    }
+
+    const parts = Math.max(1, Math.ceil(pageText.length / PART_CHARS));
     const at = Math.min(Math.max(1, part), parts);
-    const text = page.text.slice((at - 1) * PART_CHARS, at * PART_CHARS);
-    const product = page.product ? shelve(turn, page.product, true) : null;
+    const text = pageText.slice((at - 1) * PART_CHARS, at * PART_CHARS);
+    const product = productCard ? shelve(turn, productCard, true, Boolean(options.attached)) : null;
     if (product) {
       turn.opened.add(product);
       if (page.shopPage) turn.openedPages.set(product, page.shopPage);
     }
-    const expensive = product && at === 1 && (page.product!.price_idr ?? 0) >= EXPENSIVE_IDR;
+    const expensive = product && at === 1 && (productCard!.price_idr ?? 0) >= EXPENSIVE_IDR;
     return [
       asData(
         "halaman",
@@ -177,7 +213,7 @@ function describeCandidate(id: string, page: ShopPage, card: ProductCard, wanted
   const facts = [
     page.shop,
     page.condition,
-    page.rating == null ? "belum ada rating" : `rating ${page.rating} dari ${page.rating_count} penilaian`,
+    page.rating == null ? "produk ini belum punya penilaian (rating toko tidak diketahui)" : `rating produk ${page.rating} dari ${page.rating_count} penilaian`,
   ];
   // The other prices only matter while it is open which variant is meant.
   const open = page.variants.length > 1 && card.price_min_idr != null && (!wanted || note != null);
