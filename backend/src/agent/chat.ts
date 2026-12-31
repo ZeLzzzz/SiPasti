@@ -556,7 +556,17 @@ export async function runChat(
 
     let { gate, answer, failure } = await write(history, "stop");
     const problem = gate.mistake
-      ? { log: `prices: ${gate.mistake}`, steps: ["Menghitung ulang harganya", "Harganya sudah dihitung ulang"], fix: `jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah.` }
+      ? gate.mistakeKind === "measure"
+        ? {
+            log: `measures: ${gate.mistake}`,
+            steps: ["Mencocokkan angka di jawaban", "Angkanya sudah dicocokkan"],
+            fix: `jawabanmu dihentikan karena salah membandingkan ukuran. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan urutan yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+          }
+        : {
+            log: `prices: ${gate.mistake}`,
+            steps: ["Menghitung ulang harganya", "Harganya sudah dihitung ulang"],
+            fix: `jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+          }
       : failure || Date.now() - started > limits.totalMs - REWRITE_MS
         ? null
         : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn);
