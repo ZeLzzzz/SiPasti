@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { describeSessionWatches } from "../src/agent/chat.js";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { PostgresSessionStore } from "../src/db/sessionStore.js";
@@ -427,7 +428,7 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     expect(approveAfterReject.status).toBe(404);
     expect(await approveAfterReject.json()).toMatchObject({ code: "WATCH_NOT_FOUND" });
 
-    // Expired after 24 hours: cannot be approved, never checked, deleted by cleanup.
+    // Expired after 24 hours: cannot be approved, never checked, deleted by server cleanup (sessionStore.deleteExpired).
     const expiring = await watchStore.createProposal({
       sessionId: null,
       product: makeCard(),
@@ -440,7 +441,8 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     expect(await approveExpired.json()).toMatchObject({ code: "WATCH_NOT_FOUND" });
     expect(await service.runScheduledTick()).toBe(0);
     expect(reader).not.toHaveBeenCalled();
-    expect(await watchStore.deleteExpired(tc.now())).toBe(2);
+    await store.deleteExpired(tc.now());
+    expect((await pool.query("SELECT id FROM price_watches")).rowCount).toBe(0);
   });
 
   it("AC-7: refuses Shopee, unknown price, target >= current price, and no database", async () => {
@@ -883,5 +885,291 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
       await downStore.close();
     }
     expect(JSON.stringify(logged.map((spy) => spy.mock.calls))).not.toContain(secretDevice);
+  });
+
+  it("review #1: injects fresh watch status (with WIB time) into model notes without storing it in chat history", async () => {
+    const tc = makeClock("2027-01-01T03:00:00.000Z"); // 10:00 WIB
+    const reader = vi.fn(async () => ({ status: "read" as const, page: makeTokopediaPage() }));
+    const { req } = buildApp({ clock: tc.clock, reader });
+
+    stubLlm({
+      web,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 500_000 } }] },
+        "Pengajuan siap di kartu.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const first = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { message: "pantau 500rb", links: [{ url: TOKOPEDIA_URL }] } })).json(),
+    );
+    const proposalId = first.proposal!.id;
+    tc.advanceMs(5 * 60_000); // 10:05 WIB
+    expect((await req("POST", `/api/v1/watches/${proposalId}/approve`, { deviceId: deviceA })).status).toBe(200);
+
+    const llmAfterApprove = stubLlm({ web, steps: ["Sudah aktif dipantau.\n@KARTU:\n@SARAN:"] });
+    await req("POST", "/api/v1/chat", { body: { session_id: first.session_id, message: "udah dipantau belum?" } });
+    const sentPrompt = JSON.stringify(llmAfterApprove.requests[0].messages);
+    expect(sentPrompt).toContain("Status pantauan harga di chat ini");
+    expect(sentPrompt).toContain("varian DSP");
+    expect(sentPrompt).toContain("batas Rp500.000");
+    expect(sentPrompt).toContain("sedang dipantau");
+    expect(sentPrompt).toContain("harga terakhir Rp565.000");
+    expect(sentPrompt).toContain("WIB");
+
+    // Note must NOT be persisted in chat_sessions history.
+    const saved = (await store.get(first.session_id!))!;
+    expect(JSON.stringify(saved.messages)).not.toContain("Status pantauan harga di chat ini");
+
+    // After rejecting, the note updates on the next message to show "ditolak user".
+    expect((await req("POST", `/api/v1/watches/${proposalId}/reject`, { deviceId: deviceA })).status).toBe(204);
+    const llmAfterReject = stubLlm({ web, steps: ["Sudah ditolak.\n@KARTU:\n@SARAN:"] });
+    await req("POST", "/api/v1/chat", { body: { session_id: first.session_id, message: "statusnya sekarang?" } });
+    expect(JSON.stringify(llmAfterReject.requests[0].messages)).toContain("ditolak user");
+
+    // Helper formats every watch state clearly.
+    const base = (await watchStore.getById(proposalId))!;
+    for (const [status, expected] of [
+      ["proposed", "menunggu persetujuan user"],
+      ["rejected", "ditolak user"],
+      ["active", "sedang dipantau"],
+      ["reached", "target harga tercapai"],
+      ["unavailable", "tidak tersedia"],
+      ["ended", "selesai"],
+    ] as const) {
+      const note = describeSessionWatches(
+        [{ ...base, status, expires_at: new Date(tc.now().getTime() + 3600_000) }],
+        tc.now(),
+      );
+      expect(note).toContain(expected);
+    }
+  });
+
+  it("review #2: picks the requested variant for proposal and lists available variants when missing", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+
+    // Requested variant "NON DSP" resolves to NON DSP's price (449k), url, title, and variant.
+    stubLlm({
+      web,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 400_000, varian: "NON DSP" } }] },
+        "Siap, pengajuan untuk varian NON DSP di Rp400.000.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const okRes = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { message: "yang NON DSP aja, kabarin di bawah 400rb", links: [{ url: TOKOPEDIA_URL }] } })).json(),
+    );
+    expect(okRes.proposal).toMatchObject({
+      target_price_idr: 400_000,
+      product: {
+        variant: "NON DSP",
+        price_idr: 449_000,
+        url: "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-non-dsp",
+        title: expect.stringContaining("NON DSP"),
+      },
+    });
+
+    // Non-existent variant: no proposal, and available variant names go back to the model.
+    const llmMissing = stubLlm({
+      web,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 400_000, varian: "Merah" } }] },
+        "Varian Merah nggak ada, adanya DSP, NON DSP, atau CHU 3 Black Jack 3.5.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const badRes = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { message: "yang warna merah dong, di bawah 400rb", links: [{ url: TOKOPEDIA_URL }] } })).json(),
+    );
+    expect(badRes.proposal).toBeNull();
+    const refusal = llmMissing.toolResults().at(-1)!;
+    expect(refusal).toContain("Varian yang tersedia:");
+    expect(refusal).toContain("DSP");
+    expect(refusal).toContain("NON DSP");
+    expect(refusal).toContain("CHU 3 Black Jack 3.5");
+  });
+
+  it("review #3: re-reads a product opened in an earlier message instead of reusing its stale price", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+    let currentHtml = TOKOPEDIA_HTML;
+    const dynamicWeb = (url: string) =>
+      url === TOKOPEDIA_URL
+        ? new Response(currentHtml, { headers: { "Content-Type": "text/html" } })
+        : new Response("", { status: 404 });
+
+    // Message 1 opens TOKOPEDIA_URL at 565_000.
+    stubLlm({ web: dynamicWeb, steps: ["Harganya Rp565.000.\n@KARTU: BRG1\n@SARAN:"] });
+    const first = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { message: "berapa harganya?", links: [{ url: TOKOPEDIA_URL }] } })).json(),
+    );
+
+    // Later the shop price drops to 420_000; Message 2 proposes a watch on BRG1 without sending the link again.
+    currentHtml = TOKOPEDIA_HTML.replaceAll("565000", "420000");
+    stubLlm({
+      web: dynamicWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 400_000 } }] },
+        "Pengajuan di Rp400.000 siap.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const second = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { session_id: first.session_id, message: "pantau di bawah 400rb dong" } })).json(),
+    );
+    expect(second.proposal?.product.price_idr).toBe(420_000);
+    expect(second.proposal?.target_price_idr).toBe(400_000);
+  });
+
+  it("review #4: failed manual checks never count towards 8 failures or move the schedule, while gone still marks unavailable", async () => {
+    const tc = makeClock();
+    const reader = vi.fn<() => Promise<ShopPageResult>>(async () => ({ status: "read", page: makeTokopediaPage() }));
+    const { req } = buildApp({ clock: tc.clock, reader });
+
+    const p = await watchStore.createProposal({ sessionId: null, product: makeCard(), targetPriceIdr: 500_000, now: tc.now() });
+    const approved = WatchSchema.parse(await (await req("POST", `/api/v1/watches/${p.id}/approve`, { deviceId: deviceA })).json());
+    const originalNextCheck = approved.next_check_at;
+
+    // 10 failed manual checks while the shop is unreadable must leave status, consecutive_failures, and next_check_at untouched.
+    reader.mockResolvedValue({ status: "unreadable" });
+    for (let i = 0; i < 10; i++) {
+      tc.advanceMs(2 * 60_000);
+      const res = await req("POST", `/api/v1/watches/${p.id}/check`, { deviceId: deviceA });
+      expect(res.status).toBe(200);
+      const w = WatchSchema.parse(await res.json());
+      expect(w.status).toBe("active");
+      expect(w.next_check_at).toBe(originalNextCheck);
+    }
+    expect((await watchStore.getById(p.id))!).toMatchObject({
+      status: "active",
+      consecutive_failures: 0,
+      last_price_idr: 565_000,
+    });
+
+    // A gone product on manual check still transitions to unavailable.
+    reader.mockResolvedValueOnce({ status: "gone" });
+    tc.advanceMs(2 * 60_000);
+    const gone = WatchSchema.parse(await (await req("POST", `/api/v1/watches/${p.id}/check`, { deviceId: deviceA })).json());
+    expect(gone).toMatchObject({ status: "unavailable", next_check_at: null });
+  });
+
+  it("review #5: approving again with a new limit or days saves the new values and re-runs the first check", async () => {
+    const tc = makeClock();
+    const reader = vi.fn<() => Promise<ShopPageResult>>(async () => ({ status: "read", page: makeTokopediaPage() }));
+    const { req } = buildApp({ clock: tc.clock, reader });
+
+    const p = await watchStore.createProposal({ sessionId: null, product: makeCard(), targetPriceIdr: 500_000, now: tc.now() });
+    const first = WatchSchema.parse(
+      await (await req("POST", `/api/v1/watches/${p.id}/approve`, { deviceId: deviceA, body: { target_price_idr: 500_000, days: 14 } })).json(),
+    );
+    expect(reader).toHaveBeenCalledTimes(1);
+
+    // Same values or empty body: returns existing watch without re-checking.
+    expect(WatchSchema.parse(await (await req("POST", `/api/v1/watches/${p.id}/approve`, { deviceId: deviceA, body: { target_price_idr: 500_000, days: 14 } })).json())).toEqual(first);
+    expect(WatchSchema.parse(await (await req("POST", `/api/v1/watches/${p.id}/approve`, { deviceId: deviceA })).json())).toEqual(first);
+    expect(reader).toHaveBeenCalledTimes(1);
+
+    // Different days (30) and higher target (570_000 >= current 565_000): updates row and re-runs first check -> reached!
+    tc.advanceMs(30_000);
+    const updated = WatchSchema.parse(
+      await (await req("POST", `/api/v1/watches/${p.id}/approve`, { deviceId: deviceA, body: { target_price_idr: 570_000, days: 30 } })).json(),
+    );
+    expect(reader).toHaveBeenCalledTimes(2);
+    expect(updated).toMatchObject({
+      id: p.id,
+      status: "reached",
+      target_price_idr: 570_000,
+      last_price_idr: 565_000,
+      ends_at: new Date(new Date(first.approved_at).getTime() + 30 * 24 * 3600_000).toISOString(),
+    });
+  });
+
+  it("review #6: PostgresSessionStore.deleteExpired cleans up both 24h proposals and 30d finished watches while keeping active and recent ones", async () => {
+    const tc = makeClock();
+    const reader = vi.fn<() => Promise<ShopPageResult>>(async () => ({ status: "read", page: makeTokopediaPage() }));
+    const { req } = buildApp({ clock: tc.clock, reader });
+
+    const pExpiredProposal = await watchStore.createProposal({ sessionId: null, product: makeCard(), targetPriceIdr: 500_000, now: tc.now() });
+    const pFinishedOld = await watchStore.createProposal({ sessionId: null, product: makeCard(), targetPriceIdr: 500_000, now: tc.now() });
+    reader.mockResolvedValueOnce({ status: "gone" });
+    await req("POST", `/api/v1/watches/${pFinishedOld.id}/approve`, { deviceId: deviceA });
+
+    const pActive = await watchStore.createProposal({ sessionId: null, product: makeCard(), targetPriceIdr: 500_000, now: tc.now() });
+    await req("POST", `/api/v1/watches/${pActive.id}/approve`, { deviceId: deviceA, body: { days: 30 } });
+
+    // Advance 25 days: proposal (>24h) is removed, finished (<30d) and active stay.
+    tc.advanceMs(25 * 24 * 3600_000);
+    const pFinishedRecent = await watchStore.createProposal({ sessionId: null, product: makeCard(), targetPriceIdr: 500_000, now: tc.now() });
+    reader.mockResolvedValueOnce({ status: "gone" });
+    await req("POST", `/api/v1/watches/${pFinishedRecent.id}/approve`, { deviceId: deviceA });
+
+    await store.deleteExpired(tc.now());
+    expect(await watchStore.getById(pExpiredProposal.id)).toBeNull();
+    expect(await watchStore.getById(pFinishedOld.id)).not.toBeNull();
+    expect(await watchStore.getById(pFinishedRecent.id)).not.toBeNull();
+    expect(await watchStore.getById(pActive.id)).not.toBeNull();
+
+    // Advance 6 more days (31 days total for pFinishedOld, 6 days for pFinishedRecent).
+    tc.advanceMs(6 * 24 * 3600_000);
+    await store.deleteExpired(tc.now());
+    expect(await watchStore.getById(pFinishedOld.id)).toBeNull();
+    expect(await watchStore.getById(pFinishedRecent.id)).not.toBeNull();
+    expect(await watchStore.getById(pActive.id)).not.toBeNull();
+  });
+
+  it("review #7: scheduler claims one row at a time and stops right after the current check on shutdown", async () => {
+    const tc = makeClock();
+    const checked: string[] = [];
+    let firstGate: ReturnType<typeof Promise.withResolvers<ShopPageResult>> | null = null;
+    const config = loadConfig({ ...STUB_LLM_ENV, DATABASE_URL: testDbUrl!, SIPASTI_API_KEY: KEY });
+    const service = new PriceWatchService({
+      store: watchStore,
+      resolveConfig: () => config,
+      clock: tc.clock,
+      reader: async (url) => {
+        checked.push(url);
+        if (firstGate) {
+          const gate = firstGate;
+          firstGate = null;
+          return gate.promise;
+        }
+        return { status: "read", page: makeTokopediaPage() };
+      },
+    });
+
+    const urls = [
+      "https://www.tokopedia.com/urbangeeks/item-one",
+      "https://www.tokopedia.com/urbangeeks/item-two",
+      "https://www.tokopedia.com/urbangeeks/item-three",
+    ];
+    const ids: string[] = [];
+    for (const url of urls) {
+      const p = await watchStore.createProposal({ sessionId: null, product: makeCard({ url }), targetPriceIdr: 500_000, now: tc.now() });
+      await service.approve(p.id, deviceA, {});
+      ids.push(p.id);
+    }
+    checked.length = 0;
+
+    // Make all 3 due, block check #1, then trigger stop() while #1 is in flight.
+    tc.advanceMs(6 * 3600_000);
+    const gate = Promise.withResolvers<ShopPageResult>();
+    firstGate = gate;
+    const scheduler = new WatchScheduler(service, 60_000);
+    const tickPromise = scheduler.tick();
+    await vi.waitFor(() => expect(checked).toHaveLength(1));
+
+    // Only the first row was claimed; the other two remain unclaimed.
+    const claimedRows = await pool.query("SELECT id FROM price_watches WHERE claim_until IS NOT NULL");
+    expect(claimedRows.rowCount).toBe(1);
+
+    const stopPromise = scheduler.stop();
+    gate.resolve({ status: "read", page: makeTokopediaPage() });
+    await Promise.all([tickPromise, stopPromise]);
+
+    // Stopped immediately after row #1; rows #2 and #3 were not checked or claimed.
+    expect(checked).toEqual([urls[0]]);
+    const remainingUnchecked = await pool.query(
+      "SELECT id FROM price_watches WHERE id = ANY($1::uuid[]) AND next_check_at <= $2 AND claim_until IS NULL",
+      [ids.slice(1), tc.now()],
+    );
+    expect(remainingUnchecked.rowCount).toBe(2);
   });
 });
