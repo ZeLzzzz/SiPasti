@@ -6,8 +6,8 @@ Baru pertama kali di sini? Baca [`README.md`](../README.md) dulu.
 
 | Orang | Bagian | Urutan |
 |---|---|---|
-| **Hazel** | Pantau harga, tes di HP, APK di GitHub Release, review dan merge PR, unggah semua berkas | T-019, T-020 → T-017 → T-010 |
-| **Adit** *(usulan)* | Desain kartu persetujuan dan Pantauan harga, lalu judul chat yang tembus ke tulisan di belakangnya | T-021 |
+| **Hazel** | Pantau harga, perbaikan dari tes HP, APK di GitHub Release, review dan merge PR, unggah semua berkas | T-019, T-020 → T-022, T-023 → T-010 |
+| **Adit** *(usulan)* | Desain kartu persetujuan dan Pantauan harga, lalu kartu dan judul chat saat layar sempit | T-021 → T-024 |
 | **Zaki** *(usulan)* | Proposal teknis, dan cek semua layar di HP | Proposal → cek di HP 3 Januari |
 | **Sabri** *(usulan)* | Poster dan video demonstrasi, tanpa coding | Poster → video 5 Januari |
 
@@ -20,15 +20,15 @@ Mau bertukar ticket? Bilang ke Hazel dulu.
 | Hari | Zaki | Adit | Hazel | Sabri | Selesai kalau |
 |---|---|---|---|---|---|
 | Jum 1 Jan | Libur | Libur | T-019 dan T-020 mulai | Libur | — |
-| Sab 2 Jan | Draf proposal: masalah, solusi, dampak | T-021 | T-019 dan T-020 digabung | Draf poster | Pantau harga jalan di HP asli |
-| Min 3 Jan | Cek semua layar di HP | T-021 selesai | Bagian teknis proposal, README | Poster | Semua layar sudah dicek di HP |
+| Sab 2 Jan | Draf proposal: masalah, solusi, dampak | T-021 | T-019, T-020, T-022, dan T-023 digabung | Draf poster | Pantau harga jalan di HP asli |
+| Min 3 Jan | Cek semua layar di HP | T-021 selesai, lalu T-024 | Bagian teknis proposal, README | Poster | Semua layar sudah dicek di HP |
 | Sen 4 Jan | Proposal selesai | Perbaikan terakhir | Perbaikan terakhir | Latihan rekam video | **Fitur dibekukan pukul 20.00** |
 | Sel 5 Jan | Periksa semua berkas | Periksa semua berkas | T-010, surat orisinalitas | Video dari APK rilis | Semua berkas siap |
 | Rab 6 Jan | Cadangan waktu | Cadangan waktu | Unggah sebelum pukul 12.00 | Cadangan waktu | **Terkumpul. Dashboard tutup pukul 23.59** |
 
 Jadwal ini *(usulan)*, menunggu pembagian tugas disetujui.
 
-**Kalau telat:** yang dilepas duluan T-021; kartunya tetap jalan dengan komponen yang sudah ada. T-019 dan T-020 jangan sampai lepas, karena tanpa persetujuan user karyanya tidak memenuhi syarat lomba.
+**Kalau telat:** yang dilepas duluan T-024, lalu T-021; kartunya tetap jalan dengan komponen yang sudah ada. T-019 dan T-020 jangan sampai lepas, karena tanpa persetujuan user karyanya tidak memenuhi syarat lomba.
 
 ## Ticket
 
@@ -48,6 +48,7 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 | T-015 | Kartu barang | Adit | `ui/chat/BasketCards.kt`, `ui/components/ProductCardView.kt`, `ui/components/ProductImage.kt` | `style/t-015-product-cards` | done |
 | T-016 | Panel Share, susunan chat, dan kolom ketik | Adit | `ui/share/SharePanel.kt`, `ui/chat/ChatScreen.kt`, `ui/chat/ChatInput.kt`, `ui/components/MessageBox.kt` | `style/t-016-chat-layout` | done |
 | T-021 | [Kartu pengajuan dan Pantauan harga](specs/F-006-pantau-harga/spec.md) | Adit *(usulan)* | `ui/chat/WatchProposalCard.kt`, `ui/home/WatchList.kt` | `style/t-021-price-watch` | draft |
+| T-024 | [Kartu dan judul chat saat layar sempit](specs/F-005-desain-layar/spec.md) | Adit *(usulan)* | `ui/chat/ChatScreen.kt`, `ui/chat/BasketCards.kt` | `style/t-024-narrow-chat` | draft |
 
 ### Aplikasi dan rilis
 
@@ -58,6 +59,8 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 | T-018 | [Tombol di chat berfungsi](specs/F-005-desain-layar/spec.md) | Hazel | T-014, T-016 | `feat/t-018-chat-actions` | done |
 | T-019 | [Pantau harga: server](specs/F-006-pantau-harga/spec.md) | Hazel | — | `feat/t-019-price-watch-server` | in-progress |
 | T-020 | [Pantau harga: aplikasi](specs/F-006-pantau-harga/spec.md) | Hazel | kontrak di F-006 | `feat/t-020-price-watch-app` | in-progress |
+| T-022 | [Perbaikan server dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017 | `fix/t-022-phone-test-server` | ready |
+| T-023 | [Perbaikan aplikasi dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017, T-020 | `fix/t-023-phone-test-app` | ready |
 | T-010 | [APK release, gladi, dan video cadangan](specs/F-004-rilis-demo/spec.md) | Hazel, dibantu semua | semua ticket di atas | `build/t-010-release-demo` | draft |
 
 ### Berkas lomba

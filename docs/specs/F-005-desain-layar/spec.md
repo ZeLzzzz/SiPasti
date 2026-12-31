@@ -76,3 +76,11 @@ Selesai kalau:
 - [ ] Jempol tersimpan di jawabannya dan terkirim ke server. Kalau gagal, kembali seperti semula dan ada pesannya.
 - [ ] "Kirim masukan" yang gagal tidak menghapus ketikan.
 - [ ] Teks yang disalin dan dibagikan tidak memuat tanda Markdown.
+
+## T-024 — Kartu dan judul chat saat layar sempit
+Ketahuan di HP Realme, Android 13, ukuran huruf normal.
+
+Selesai kalau:
+- [ ] Judul chat di atas tidak menumpuk dengan tulisan yang lewat di belakangnya.
+- [ ] Waktu keyboard terbuka dengan dua kartu, dua-duanya bisa dikenali, bukan cuma yang pertama.
+- [ ] Pesan "Maksimal tiga barang sekali tanya" tidak mendorong judul chat keluar dari layar.

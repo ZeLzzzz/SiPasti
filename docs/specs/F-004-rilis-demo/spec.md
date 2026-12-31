@@ -42,3 +42,27 @@
 - [ ] **AC-4 (video):** Ketika internet dimatikan, maka video alur utama tetap bisa diputar dari laptop dan satu HP.
 - [ ] **AC-5 (link demo):** Ketika hari demo tiba, maka semua link di naskah sudah dibuka ulang, dan ada satu pasang link pengganti.
 - [ ] **AC-6 (rahasia):** Ketika `git ls-files` diperiksa, maka tidak ada APK, keystore, kata sandi, atau kunci API, dan kunci API tidak terlihat di video.
+
+### T-022 — Perbaikan server dari tes HP
+- **Tujuan:** yang salah waktu dites di HP asli tidak muncul lagi saat dinilai juri.
+- **Cara tes:** tes otomatis, ditambah beberapa pertanyaan ke model asli dengan barang yang sama seperti di HP.
+- **Bergantung pada:** T-017 · **Branch:** `fix/t-022-phone-test-server`
+
+#### Acceptance criteria
+- [ ] **AC-1 (harga Shopee):** Ketika teks Share dari Shopee memuat "seharga Rp…", maka kartu dan perbandingannya memakai harga itu. SiPasti tidak lagi menyebut barang yang lebih mahal di Tokopedia sebagai pilihan yang lebih murah.
+- [ ] **AC-2 (dua barang):** Ketika dua barang dilampirkan dan user bertanya "mending mana?", maka yang dibandingkan dua barang itu, bukan barang ketiga hasil pencarian.
+- [ ] **AC-3 (rating):** Ketika sebuah barang belum punya penilaian, maka jawabannya tidak bilang tokonya belum punya rating.
+- [ ] **AC-4 (saran):** Ketika saran pertanyaan tampil, maka tidak ada kode dalam seperti "BRG8" di dalamnya.
+- [ ] **AC-5 (kartu macet):** Ketika link barang lama dibuka, maka server tetap menjawab paling lama 20 detik.
+
+### T-023 — Perbaikan aplikasi dari tes HP
+- **Tujuan:** sama dengan T-022, untuk bagian aplikasinya.
+- **Cara tes:** tes unit dan emulator, lalu diulang di HP asli.
+- **Bergantung pada:** T-017, T-020 · **Branch:** `fix/t-023-phone-test-app`
+
+#### Acceptance criteria
+- [ ] **AC-1 (ke bawah):** Ketika tombol panah ke bawah ditekan, maka chat bergulir sampai akhir jawaban terakhir dan tombolnya hilang.
+- [ ] **AC-2 (kartu macet):** Ketika kartu barang belum terbuka dalam 25 detik, maka muncul "Coba lagi" dengan pesan soal barangnya, bukan soal jawaban.
+- [ ] **AC-3 (barang yang sama):** Ketika barang yang sama di-Share dua kali, maka kartunya tetap satu, walaupun link pendeknya berbeda.
+- [ ] **AC-4 (varian):** Ketika kartu dengan varian dibuka di Tokopedia, maka SiPasti mengingatkan varian mana yang harus dipilih. Aplikasi Tokopedia 45.4.15 selalu membuka varian bawaannya, sudah dicoba dengan enam bentuk link.
+- [ ] **AC-5 (harga Shopee):** Ketika teks Share Shopee memuat harga, maka harganya tampil di kartu sebelum user bertanya.
