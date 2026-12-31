@@ -285,8 +285,12 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
   });
 
   afterAll(async () => {
-    await store.close();
-    await pool.end();
+    try {
+      await pool.query("TRUNCATE TABLE price_watches, chat_sessions, search_cache");
+    } finally {
+      await store.close();
+      await pool.end();
+    }
   });
 
   it("AC-1: proposes a price watch via /chat and /chat/stream, last proposal wins, and stays inactive", async () => {

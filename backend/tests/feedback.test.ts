@@ -40,8 +40,12 @@ describe.skipIf(!testDbUrl)("stored feedback (sipasti_test)", () => {
     await pool.query("TRUNCATE TABLE feedback, chat_sessions");
   });
   afterAll(async () => {
-    await store.close();
-    await pool.end();
+    try {
+      await pool.query("TRUNCATE TABLE feedback, chat_sessions");
+    } finally {
+      await store.close();
+      await pool.end();
+    }
   });
 
   it("stores a thumb with its context and answers 204 without a body", async () => {

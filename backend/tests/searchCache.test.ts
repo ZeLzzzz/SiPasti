@@ -50,8 +50,12 @@ describe.skipIf(!testDbUrl)("search cache (sipasti_test)", () => {
     config = configFor(testDbUrl!);
   });
   afterAll(async () => {
-    await store.close();
-    await pool.end();
+    try {
+      await pool.query("TRUNCATE TABLE search_cache, search_usage");
+    } finally {
+      await store.close();
+      await pool.end();
+    }
   });
 
   it("answers a repeated lookup from the cache, and pays when anything that changes the result differs", async () => {
