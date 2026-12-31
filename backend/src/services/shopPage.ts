@@ -39,6 +39,8 @@ export interface ShopPage {
   shop: string | null;
   /** Price of the variant the link opens. */
   price_idr: number | null;
+  /** Whether the opened product (or its opened variant) is in stock. */
+  in_stock: boolean;
   variant: string | null;
   variants: ShopVariant[];
   description: string;
@@ -121,6 +123,28 @@ export async function readShopPage(url: string, config: AppConfig): Promise<Shop
   let result = await read();
   // Now and then a page comes without its data; the next one has it. A refusal gives null: no retry.
   if (result?.status === "unreadable") result = await read();
+  return result ?? { status: "unreadable" };
+}
+
+/** Reads a shop product page directly without reading the cache or calling any paid fallback. */
+export async function readShopPageFresh(url: string, _config: AppConfig): Promise<ShopPageResult> {
+  const shop = shopFor(url);
+  if (!shop) return { status: "unreadable" };
+  const fetchOnce = async (): Promise<ShopPageResult | null> => {
+    try {
+      const html = await requestShop(shop.url, MOBILE_USER_AGENT);
+      return html == null ? { status: "gone" } : shop.parse(html);
+    } catch (error) {
+      if (error instanceof LeftQueueError) {
+        return currentCaller().signal.aborted ? null : fetchOnce();
+      }
+      const msg = error instanceof Error ? error.message : String(error);
+      console.warn(`[SiPasti] Shop page not read (${msg.slice(0, 160)}).`);
+      return null;
+    }
+  };
+  let result = await fetchOnce();
+  if (result?.status === "unreadable" && !currentCaller().signal.aborted) result = await fetchOnce();
   return result ?? { status: "unreadable" };
 }
 
@@ -333,6 +357,7 @@ export function parseShopeePage(html: string, itemId: string): ShopPageResult {
         : null,
       shop: text.parse(shop?.name) ?? text.parse(shop?.account?.username),
       price_idr: null,
+      in_stock: true,
       variant: null,
       variants: item.tier_variations.flatMap((tier) =>
         tier.options
@@ -367,6 +392,7 @@ const TokopediaContentSchema = z.object({
   name: z.string().trim().min(1),
   parentName: text,
   price: z.object({ value: count }).nullable().catch(null),
+  stock: z.object({ value: text }).nullable().catch(null),
 });
 const CONDITIONS: Record<string, ShopPage["condition"]> = { NEW: "baru", USED: "bekas" };
 const TokopediaVariantSchema = z.object({
@@ -527,6 +553,9 @@ export function parseTokopediaPage(html: string): ShopPageResult {
       image_url: info.data.defaultMediaURL,
       shop: info.data.shopName,
       price_idr: opened?.price ?? content.data.price?.value ?? null,
+      in_stock: opened
+        ? (opened.stock != null ? opened.stock.stock !== "0" : content.data.stock?.value !== "0")
+        : content.data.stock?.value !== "0",
       variant: opened ? nameOf(opened.optionName) : null,
       variants: children.map((child) => ({
         name: nameOf(child.optionName),
@@ -534,7 +563,12 @@ export function parseTokopediaPage(html: string): ShopPageResult {
         title: child.productName,
         url: child.productURL && shopProductUrl(child.productURL),
         image_url: child.picture?.url ?? null,
-        in_stock: child.stock?.stock !== "0",
+        in_stock:
+          child.stock != null
+            ? child.stock.stock !== "0"
+            : child.productID === info.data.productID
+              ? content.data.stock?.value !== "0"
+              : true,
       })),
       description: String(component("product_detail")?.productDetailDescription?.content ?? "")
         .trim()
