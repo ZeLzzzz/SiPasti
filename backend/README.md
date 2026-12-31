@@ -24,9 +24,10 @@ backend/
 │   │   ├── publicFetch.ts           # Requests to public addresses only
 │   │   ├── pages.ts                 # Opens any page as text; previews
 │   │   ├── shopPage.ts              # Shopee and Tokopedia products, Tokopedia reviews and search lists
+│   │   ├── priceWatch.ts            # Direct price watch checks and 1-minute scheduler
 │   │   ├── links.ts                 # Finding and cleaning links
 │   │   └── tavily.ts                # Web search, page fallback, cache and quota
-│   ├── db/                          # Chats, feedback, search cache, migrations
+│   ├── db/                          # Chats, feedback, price watches, search cache, migrations
 │   ├── middleware/security.ts       # X-API-Key and per-IP rate limit
 │   ├── app.ts                       # Routes, SSE, Swagger UI (/docs)
 │   ├── config.ts · schemas.ts · openapi.ts · index.ts
@@ -102,7 +103,7 @@ Never commit `.env`; it is in `.gitignore`.
   - `GET /openapi.json`: OpenAPI 3.0.3 JSON specification.
 - **Security & Rate Limiting (`/api/v1/*`):**
   - `SIPASTI_API_KEY`: when non-empty, all `/api/v1/*` endpoints require header `X-API-Key: <key>` (verified via `crypto.timingSafeEqual`). `GET /health` and `OPTIONS` preflight remain open.
-  - `POST /api/v1/feedback` has its own limit, 60 per window and IP, so a thumb does not use up a question.
+  - `POST /api/v1/feedback` and `/api/v1/watches/*` each have their own limit, 60 per window and IP, so thumbs and watch polling do not use up questions.
   - `RATE_LIMIT_WINDOW_MS` (default `60000`) and `RATE_LIMIT_MAX_REQUESTS` (default `15`): per-IP fixed-window rate limiter reading `CF-Connecting-IP` → first `X-Forwarded-For` → `"unknown"`, setting `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` on HTTP `429`.
 - `GET /health` reports the database, model, search configuration and this month's search usage, never keys, `DATABASE_URL` or queries.
 - `SIPASTI_ALLOW_MOCK_FALLBACK` only concerns `/api/v1/identify-device`: `false` returns an error instead of sample data when the vision model fails. The chat never uses sample data; without a model it answers 503 `LLM_UNAVAILABLE`.
@@ -111,7 +112,8 @@ Never commit `.env`; it is in `.gitignore`.
 
 - **Limits:** 12 model steps. After 30 s no new tool calls start, product pages that have not answered by 35 s are left out, and the model answers with what it has; the whole message ends after 75 s. An answer that breaks off halfway is kept.
 - **Links:** every link in a message, attached or typed, is opened before the model starts (the first 5), so the model never has to guess what is behind one. A link that fails is reported to the model as not opened, with the name in the address marked as only that.
-- **Tools:** `buka_halaman` (any public page, in parts of 12,000 characters), `baca_ulasan` (Tokopedia reviews with counts worked out in code), `cari_web` (Tavily), `cari_barang` (Tokopedia's own search list, free, 30 products a page, with price limits and condition, at most 10 lists per message; Shopee through Tavily, without prices), `cek_barang` (up to 15 products from those lists at once: price and stock of the wanted variant, condition, rating, start of the description), `hitung_harga` (price per unit, order, differences, budget).
+- **Tools:** `buka_halaman` (any public page, in parts of 12,000 characters), `baca_ulasan` (Tokopedia reviews with counts worked out in code), `cari_web` (Tavily), `cari_barang` (Tokopedia's own search list, free, 30 products a page, with price limits and condition, at most 10 lists per message; Shopee through Tavily, without prices), `cek_barang` (up to 15 products from those lists at once: price and stock of the wanted variant, condition, rating, start of the description), `hitung_harga` (price per unit, order, differences, budget), `ajukan_pantauan` (prepares a Tokopedia price watch proposal without starting any background check until the user approves it).
+- **Price watches:** `ajukan_pantauan` only saves a `proposed` row once the finished answer is stored; only `POST /api/v1/watches/{id}/approve` activates a watch and runs the first direct Tokopedia check (capped at ~15 s). A scheduler in `index.ts` claims due watches every minute (`FOR UPDATE SKIP LOCKED`), checks them one by one through `ShopQueue` without calling any LLM or Tavily, matches the exact variant and stock, retries failures after 1 hour, and marks deleted products or 8 consecutive failures `unavailable`. Devices are isolated by a client-generated `X-Device-Id` UUID (max 5 active watches per device).
 - **Reviews:** one POST to the endpoint that Tokopedia's own review page uses, without a login: the first 50 written reviews (200 when one variant is asked about), all of up to 30 with one or two stars, and the totals. It is not a documented API; when it fails, the review page still gives the first ten. The model gets numbers next to the texts: how many were read, of how many, per star, per variant, and how many mention a word.
 - **Prices:** before every step the model gets the order and the differences of the opened products, and what is left of the amounts the user named. The answer is checked while it streams: a sentence that compares two prices is held back until it is complete, and when it contradicts the figures the client gets `reset` and the answer is written again (`rewritten=true` in the log). If that is wrong too, the right figures are put behind the sentence. Not caught: comparisons across sentences, "the cheapest", names that fit several products, prices the assistant never read, and anything that is not a price.
 - **Finding products:** the prompt asks the model to first think of models or specs that fit the need and the budget, and to search for those names, because Tokopedia matches titles and a broad word returns accessories. Lists show product codes instead of links; the tools take a code or a link.
@@ -184,6 +186,37 @@ curl -s -i -X POST http://localhost:8000/api/v1/feedback \
 ```
 
 `204` without a body. The same `id` again replaces everything that was sent before, so a field that is left out the second time is gone; `rating: "none"` takes a thumb back. `kind: "general"` needs a `comment` and has no `rating`. Invalid input is `400` here, not `422`. Comments and answers are never written to the log.
+
+### 6. Price watches (`/api/v1/watches/*`)
+
+All watch endpoints require `X-API-Key` and `X-Device-Id` (UUID):
+
+```bash
+DEVICE_ID="11111111-2222-4333-8444-555555555555"
+
+# Approve a proposal returned in chat response `proposal.id` (optional target_price_idr / days overrides)
+curl -s -X POST http://localhost:8000/api/v1/watches/$PROPOSAL_ID/approve \
+  -H "Content-Type: application/json" \
+  -H "X-API-Key: $SIPASTI_API_KEY" \
+  -H "X-Device-Id: $DEVICE_ID" \
+  -d '{ "target_price_idr": 340000, "days": 14 }'
+
+# List watches for this device (active first, then newest)
+curl -s http://localhost:8000/api/v1/watches \
+  -H "X-API-Key: $SIPASTI_API_KEY" \
+  -H "X-Device-Id: $DEVICE_ID"
+
+# Trigger an on-demand check (returns cached state if checked < 1 minute ago)
+curl -s -X POST http://localhost:8000/api/v1/watches/$PROPOSAL_ID/check \
+  -H "X-API-Key: $SIPASTI_API_KEY" \
+  -H "X-Device-Id: $DEVICE_ID"
+
+# Reject a proposal (204, idempotent) or delete a watch (204, idempotent)
+curl -s -i -X POST http://localhost:8000/api/v1/watches/$PROPOSAL_ID/reject \
+  -H "X-API-Key: $SIPASTI_API_KEY" -H "X-Device-Id: $DEVICE_ID"
+curl -s -i -X DELETE http://localhost:8000/api/v1/watches/$PROPOSAL_ID \
+  -H "X-API-Key: $SIPASTI_API_KEY" -H "X-Device-Id: $DEVICE_ID"
+```
 
 ## Reading the feedback
 

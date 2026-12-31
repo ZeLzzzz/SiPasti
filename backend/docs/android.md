@@ -12,9 +12,11 @@ Panduan ini untuk project Android di branch `main` (package `com.satriabajaringa
 
 > **Baru 29 Desember 2026:** `POST /api/v1/feedback` untuk tombol jempol dan masukan, lihat [bagian 11](#11-jempol-dan-masukan). Endpoint lain tidak berubah, jadi APK lama tetap jalan.
 
+> **Baru 1 Januari 2027:** Pantau harga lewat field `proposal` di `/chat` dan `/chat/stream` serta endpoint `/api/v1/watches/*`, lihat [bagian 12](#12-pantau-harga).
+
 Mau lihat dulu jawabannya seperti apa? Buka [hasil-demo.md](hasil-demo.md), atau coba [demonya](https://sipasti-api.zelzz.dev/demo/).
 
-**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alurnya](#2-alurnya) · [3. Isi jawaban](#3-isi-jawaban) · [4. Jawaban yang mengalir](#4-jawaban-yang-mengalir-stream) · [5. Kartu barang](#5-kartu-barang-dari-share) · [6. ViewModel dan layar](#6-viewmodel-dan-layar) · [7. Foto dan bubble](#7-foto-dan-bubble) · [8. Riwayat](#8-riwayat) · [9. Kalau gagal, dan batasnya](#9-kalau-gagal-dan-batasnya) · [10. Pindah dari versi lama](#10-pindah-dari-versi-lama) · [11. Jempol dan masukan](#11-jempol-dan-masukan)
+**Isi:** [1. Jawaban pertama](#1-jawaban-pertama) · [2. Alurnya](#2-alurnya) · [3. Isi jawaban](#3-isi-jawaban) · [4. Jawaban yang mengalir](#4-jawaban-yang-mengalir-stream) · [5. Kartu barang](#5-kartu-barang-dari-share) · [6. ViewModel dan layar](#6-viewmodel-dan-layar) · [7. Foto dan bubble](#7-foto-dan-bubble) · [8. Riwayat](#8-riwayat) · [9. Kalau gagal, dan batasnya](#9-kalau-gagal-dan-batasnya) · [10. Pindah dari versi lama](#10-pindah-dari-versi-lama) · [11. Jempol dan masukan](#11-jempol-dan-masukan) · [12. Pantau harga](#12-pantau-harga)
 
 ## 1. Jawaban pertama
 
@@ -1439,3 +1441,150 @@ client.feedback(FeedbackRequest.general(UUID.randomUUID().toString(), text))
 - **Kirim berurutan.** Kalau user menekan cepat, tunggu kiriman sebelumnya selesai dulu. Yang terakhir sampai di server yang menang.
 - **Yang tidak sesuai dijawab 400**, bukan 422, dengan bentuk yang sama: `{"detail":"Validation error","errors":[{"path":"rating","message":"..."}]}`. Teks yang kepanjangan ditolak, bukan dipotong; `forAnswer()` dan `general()` sudah memotongnya.
 - Pertanyaan, jawaban, dan komentar disimpan di server sampai dihapus manual, juga setelah chat-nya kedaluwarsa. Tulis itu di dekat tombolnya.
+
+## 12. Pantau harga
+
+Ketika user minta dikabari kalau harga barang Tokopedia turun, `/api/v1/chat` dan event `done` di `/api/v1/chat/stream` mengirim field `proposal` (nilainya `null` kalau tidak ada pengajuan).
+
+```json
+{
+  "proposal": {
+    "id": "7c1d3a52-6f0e-4b0e-9d55-2f1f6f0a9b11",
+    "type": "price_watch",
+    "product": {
+      "title": "Logitech Pebble 2 M350s",
+      "price_idr": 373000,
+      "price_min_idr": 373000,
+      "price_max_idr": 399000,
+      "variant": "White",
+      "marketplace": "Tokopedia",
+      "shop": "Logitech Indonesia",
+      "rating": 4.9,
+      "rating_count": 1200,
+      "url": "https://www.tokopedia.com/...",
+      "image_url": "https://images.tokopedia.net/..."
+    },
+    "target_price_idr": 350000,
+    "check_every_hours": 6,
+    "days": 14,
+    "expires_at": "2027-01-02T10:00:00.000Z"
+  }
+}
+```
+
+`product` memakai bentuk yang sama dengan `cards`. Pada tahap ini **belum ada pemantauan yang berjalan**. Satu-satunya cara memulai pemantauan adalah memanggil endpoint `approve` saat user menekan **Setujui**. Pengajuan yang tidak dijawab kedaluwarsa dalam 24 jam.
+
+### Header dan batas
+
+Semua endpoint `/api/v1/watches*` wajib membawa:
+- `X-API-Key` seperti endpoint lain.
+- `X-Device-Id`: UUID acak buatan aplikasi (buat sekali per instalasi HP dan simpan di penyimpanan lokal). Pengajuan terikat ke HP pertama yang menyetujui atau menolaknya, jadi HP lain tidak bisa melihat atau memakai pantauan itu.
+
+Batasnya **60 permintaan per menit per IP**, terpisah dari batas pertanyaan (`/chat`, `/preview`) dan `/feedback`. Semua waktu ditulis ISO 8601 UTC, dan semua harga dalam rupiah bulat.
+
+### Endpoint
+
+| Endpoint | Body | Jawaban |
+|---|---|---|
+| `POST /api/v1/watches/{id}/approve` | `{ "target_price_idr": 340000, "days": 14 }`, keduanya opsional (body kosong juga boleh) | `200` pantauan setelah cek pertama |
+| `POST /api/v1/watches/{id}/reject` | tanpa body | `204` |
+| `GET /api/v1/watches` | tanpa body | `200` `{ "watches": [ ... ] }`, yang `active` dulu lalu terbaru |
+| `POST /api/v1/watches/{id}/check` | tanpa body | `200` pantauan. Kurang dari 1 menit sejak cek terakhir: langsung jawab keadaan terakhir tanpa membuka toko lagi |
+| `DELETE /api/v1/watches/{id}` | tanpa body | `204`, juga kalau sudah tidak ada |
+
+Validasi `approve`: `target_price_idr` bulat 1 sampai 2.000.000.000, `days` salah satu dari `7`, `14`, atau `30`. Isi yang tidak valid dijawab `422`.
+
+Contoh isi pantauan (`Watch`):
+
+```json
+{
+  "id": "7c1d3a52-6f0e-4b0e-9d55-2f1f6f0a9b11",
+  "status": "active",
+  "product": {
+    "title": "Logitech Pebble 2 M350s",
+    "price_idr": 373000,
+    "price_min_idr": null,
+    "price_max_idr": null,
+    "variant": "White",
+    "marketplace": "Tokopedia",
+    "shop": "Logitech Indonesia",
+    "rating": 4.9,
+    "rating_count": 1200,
+    "url": "https://www.tokopedia.com/...",
+    "image_url": "https://images.tokopedia.net/..."
+  },
+  "start_price_idr": 373000,
+  "target_price_idr": 350000,
+  "last_price_idr": 373000,
+  "check_every_hours": 6,
+  "approved_at": "2027-01-01T10:05:00.000Z",
+  "last_checked_at": "2027-01-01T10:05:01.000Z",
+  "next_check_at": "2027-01-01T16:05:01.000Z",
+  "ends_at": "2027-01-15T10:05:00.000Z",
+  "reached_at": null
+}
+```
+
+| `status` | Artinya | `next_check_at` |
+|---|---|---|
+| `active` | Sedang dipantau tiap 6 jam (kalau gagal dibuka, dicoba lagi 1 jam kemudian) | Ada |
+| `reached` | Harga varian yang sama sudah di batas atau di bawahnya dan stoknya ada | `null` |
+| `unavailable` | Barangnya dihapus di toko, atau 8 kali berturut-turut gagal dibaca / variannya hilang | `null` |
+| `ended` | Waktunya habis sebelum harganya tercapai | `null` |
+
+### Kode error
+
+| Status | `code` | Kapan |
+|---|---|---|
+| `400` | `DEVICE_ID_REQUIRED` | `X-Device-Id` tidak ada atau bukan UUID |
+| `404` | `WATCH_NOT_FOUND` | Di `approve` atau `check`: id tidak dikenal, sudah ditolak, lewat 24 jam, atau milik HP lain |
+| `409` | `WATCH_LIMIT` | Sudah ada 5 pantauan `active` di HP ini |
+| `422` | — | `target_price_idr` atau `days` di luar aturan |
+| `503` | `DATABASE_UNAVAILABLE` | Database sedang tidak tersedia |
+
+### Catatan perilaku
+
+- **Aman diulang saat sinyal putus:** menyetujui ulang dari HP yang sama menjawab `200` dengan pantauan yang sama tanpa membuat duplikat. `reject` dan `DELETE` selalu menjawab `204` walau id sudah tidak ada, dan tidak menyentuh pantauan milik HP lain. Jika HP yang sama memanggil `reject` pada pantauan yang sempat aktif (misalnya jawaban `approve` sempat hilang di jalan), pantauan itu dihentikan.
+- **Cek pertama di `approve` punya batas waktu ~15 detik.** Jika halaman toko sedang lambat atau gagal dibuka, `approve` tetap menjawab `200` dengan `status: "active"`, `last_price_idr: null`, `last_checked_at: null`, dan mencoba lagi 1 jam kemudian.
+- **Varian dan stok:** server mencocokkan varian yang sama dengan saat diajukan. Varian lain yang lebih murah tidak memicu `reached`, dan harga yang turun saat stok habis tetap `active`.
+- **Masa simpan:** pengajuan yang tidak disetujui dihapus setelah 24 jam; pantauan yang sudah selesai (`reached`, `unavailable`, `ended`) dihapus setelah 30 hari.
+
+Model Kotlin tambahan di `Models.kt` (tambahkan juga `val proposal: WatchProposal? = null` di `ChatResponse`):
+
+```kotlin
+@Serializable
+data class WatchProposal(
+    val id: String,
+    val type: String,
+    val product: ProductCard,
+    @SerialName("target_price_idr") val targetPriceIdr: Int,
+    @SerialName("check_every_hours") val checkEveryHours: Int,
+    val days: Int,
+    @SerialName("expires_at") val expiresAt: String,
+)
+
+@Serializable
+data class ApproveWatchRequest(
+    @SerialName("target_price_idr") val targetPriceIdr: Int? = null,
+    val days: Int? = null,
+)
+
+@Serializable
+data class Watch(
+    val id: String,
+    val status: String,
+    val product: ProductCard,
+    @SerialName("start_price_idr") val startPriceIdr: Long,
+    @SerialName("target_price_idr") val targetPriceIdr: Int,
+    @SerialName("last_price_idr") val lastPriceIdr: Long? = null,
+    @SerialName("check_every_hours") val checkEveryHours: Int,
+    @SerialName("approved_at") val approvedAt: String,
+    @SerialName("last_checked_at") val lastCheckedAt: String? = null,
+    @SerialName("next_check_at") val nextCheckAt: String? = null,
+    @SerialName("ends_at") val endsAt: String,
+    @SerialName("reached_at") val reachedAt: String? = null,
+)
+
+@Serializable
+data class WatchListResponse(val watches: List<Watch> = emptyList())
+```
