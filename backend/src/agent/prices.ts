@@ -135,6 +135,8 @@ export function findPriceMistake(
   before = "",
   /** Leave out what rests on recognizing a product by its name. */
   onlyWritten = false,
+  /** Additional legitimate amounts (such as a watch proposal's target price). */
+  extraPrices: readonly number[] = [],
 ): string | null {
   if (sentence.trimEnd().endsWith("?")) return null;
   const offer = sentence.match(CHEAPER_ONE);
@@ -170,10 +172,18 @@ export function findPriceMistake(
     const gap = middle[0] ?? (isGap ? last : undefined);
     const a = sideOf(own, left.filter((amount) => amount !== gap).at(-1), products);
     if (!a || !b || a.per !== b.per || (onlyWritten && !(a.written && b.written))) continue;
-    // When the difference is right for another product that was read, that one was meant.
+    // When the difference is right for another known price (another product or a proposal limit), that one was meant.
     const { value: start } = left.filter((amount) => amount !== gap).at(-1) ?? { value: null };
     const sign = m[1].toLowerCase() === "mahal" ? -1 : 1;
-    if (gap && start != null && !b.written && Object.values(products).some((item) => item.card.price_idr === start + sign * gap.value)) continue;
+    if (
+      gap &&
+      start != null &&
+      !b.written &&
+      (Object.values(products).some((item) => item.card.price_idr === start + sign * gap.value) ||
+        extraPrices.some((price) => price === start + sign * gap.value))
+    ) {
+      continue;
+    }
 
     const saysCheaper = m[1].toLowerCase() !== "mahal";
     const wrongWay = saysCheaper ? a.low >= b.high : a.high <= b.low;
@@ -205,6 +215,7 @@ export class PriceGate {
     private readonly products: () => Products,
     /** `stop`: show nothing from the wrong sentence on. `explain`: put the right figures behind it. */
     private readonly onMistake: "stop" | "explain",
+    private readonly extraPrices: () => readonly number[] = () => [],
   ) {}
 
   push(delta: string): string {
@@ -242,7 +253,13 @@ export class PriceGate {
 
   private check(length: number): string {
     const rest = this.held.slice(0, length);
-    const mistake = findPriceMistake(this.sentence + rest, this.products(), this.checked, this.onMistake === "explain");
+    const mistake = findPriceMistake(
+      this.sentence + rest,
+      this.products(),
+      this.checked,
+      this.onMistake === "explain",
+      this.extraPrices(),
+    );
     this.checked += this.sentence + rest;
     this.mistake ??= mistake;
     if (this.stopped) return "";

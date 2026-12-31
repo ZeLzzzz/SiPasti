@@ -2,7 +2,13 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { ShelfItem } from "../db/sessionStore.js";
-import type { ChatResponse, ProductCard } from "../schemas.js";
+import {
+  DEFAULT_CHECK_EVERY_HOURS,
+  DEFAULT_WATCH_DAYS,
+  MAX_TARGET_PRICE_IDR,
+  type ChatResponse,
+  type ProductCard,
+} from "../schemas.js";
 import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
 import { describeStars, describeVariants, openPage, rupiah, shopCard, type OpenedPage } from "../services/pages.js";
 import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
@@ -44,6 +50,11 @@ export interface StepEvent {
   message: string;
 }
 
+export interface ProposalDraft {
+  product: ProductCard;
+  targetPriceIdr: number;
+}
+
 /** What the tools of one message share. */
 export interface Turn {
   config: AppConfig;
@@ -55,6 +66,10 @@ export interface Turn {
   /** Everything those searches returned, also what the model did not get to see. */
   found: Map<string, ListedProduct>;
   sources: Map<string, ChatResponse["sources"][number]>;
+  /** True when the server has storage configured to persist a price watch proposal. */
+  canProposeWatch: boolean;
+  /** The proposal prepared during this turn (last one wins); stored only once the answer finishes. */
+  proposal: ProposalDraft | null;
   /** The highest price asked for in a list. */
   maxPrice: number;
   /** Paid searches so far. */
@@ -387,6 +402,106 @@ function findProducts(turn: Turn, { query, shop, page = 1, ...limits }: ProductS
   });
 }
 
+function proposePriceWatch(turn: Turn, rawProduct: string, rawLimit: number): Promise<string> {
+  return step(turn, "Menyiapkan pengajuan pantau harga", async () => {
+    const url = toLink(turn, rawProduct);
+    if (!url) return [NOT_A_LINK, "Pengajuan pantau harga tidak dibuat"];
+    if (!turn.canProposeWatch) {
+      return [
+        "Pengajuan pantau harga tidak bisa dibuat karena penyimpanan server belum diatur.",
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    const code = rawProduct.trim().toUpperCase();
+    const canonical = shopProductUrl(url);
+    const alreadyOpened =
+      (turn.products[code]?.opened ? turn.products[code].card : null) ??
+      Object.values(turn.products).find(
+        (item) =>
+          item.opened &&
+          (item.card.url === url || (canonical != null && shopProductUrl(item.card.url) === canonical)),
+      )?.card ??
+      null;
+
+    let card = alreadyOpened;
+    if (!card) {
+      if (detectMarketplace(url) === "Shopee") {
+        return [
+          "Pantau harga cuma bisa untuk barang Tokopedia, karena harga di Shopee tidak bisa dibaca otomatis.",
+          "Pengajuan pantau harga tidak dibuat",
+        ];
+      }
+      const page = await openPage(url, turn.config);
+      if (page.status !== "read") {
+        const message =
+          page.status === "gone"
+            ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
+            : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
+        return [message, "Pengajuan pantau harga tidak dibuat"];
+      }
+      if (!page.product) {
+        return [
+          "Pantau harga cuma bisa untuk halaman produk Tokopedia.",
+          "Pengajuan pantau harga tidak dibuat",
+        ];
+      }
+      turn.sources.set(page.url, { title: page.title, url: page.url });
+      if (code in turn.products) {
+        turn.products[code] = { card: page.product, opened: true };
+        turn.opened.add(code);
+      } else {
+        const id = shelve(turn, page.product, true);
+        turn.opened.add(id);
+      }
+      card = page.product;
+    }
+
+    if (card.marketplace !== "Tokopedia" || !shopProductUrl(card.url)) {
+      return [
+        "Pantau harga cuma bisa untuk barang Tokopedia, karena harga di Shopee dan toko lain tidak bisa dibaca otomatis.",
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    if (card.price_idr == null || card.price_idr <= 0) {
+      return [
+        "Harga barang ini tidak terbaca di halamannya, jadi belum bisa dipantau.",
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    const target = Math.round(rawLimit);
+    if (!Number.isFinite(rawLimit) || target < 1 || target > MAX_TARGET_PRICE_IDR) {
+      return [
+        `Batas harga harus antara Rp1 sampai ${rupiah(MAX_TARGET_PRICE_IDR)}.`,
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    if (target >= card.price_idr) {
+      return [
+        `Batas harga (${rupiah(target)}) harus di bawah harga sekarang (${rupiah(card.price_idr)}), jadi tidak perlu dipantau. Jangan panggil ajukan_pantauan lagi dengan batas lain; cukup jelaskan ke user bahwa harganya sekarang sudah masuk batas yang dia minta.`,
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    if (turn.proposal && turn.proposal.product.url === card.url && turn.proposal.targetPriceIdr === target) {
+      return [
+        "Pengajuan untuk barang dan batas harga ini sudah siap. Langsung jawab user tanpa memanggil alat lagi, dan jangan bilang harganya sudah atau sedang dipantau sebelum user menekan tombol Setujui.",
+        "Menyiapkan pengajuan pantau harga",
+      ];
+    }
+
+    turn.proposal = { product: card, targetPriceIdr: target };
+    const variantNote = card.variant ? ` (varian ${card.variant})` : "";
+    return [
+      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga sekarang ${rupiah(card.price_idr)}), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari. Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
+      "Menyiapkan pengajuan pantau harga",
+    ];
+  });
+}
+
 export function createTools(turn: Turn) {
   const url = z.string().describe("Alamat lengkap, atau kode barang dari daftar, misalnya BRG3");
   return {
@@ -462,6 +577,15 @@ export function createTools(turn: Turn) {
         budget: z.number().positive().optional(),
       }),
       execute: ({ barang, budget }) => comparePrices(barang, budget ?? null),
+    }),
+    ajukan_pantauan: tool({
+      description:
+        "Ajukan pemantauan harga untuk satu barang Tokopedia. Cuma pakai kalau harga sekarang masih di atas batas yang diminta user. Kalau harga sekarang sudah di bawah atau sama dengan batas yang diminta user, JANGAN panggil alat ini sama sekali, cukup jawab langsung. Ini cuma menyiapkan pengajuan; pemantauan baru berjalan setelah user menekan Setujui di kartu.",
+      inputSchema: z.object({
+        barang: url.describe("Kode barang seperti BRG3, atau alamat lengkap halaman produk Tokopedia"),
+        batas_harga: z.number().describe("Batas harga dalam rupiah bulat, harus di bawah harga sekarang"),
+      }),
+      execute: (input) => proposePriceWatch(turn, input.barang, input.batas_harga),
     }),
   };
 }

@@ -13,7 +13,7 @@ import { PriceGate, describePrices, findAmounts } from "./prices.js";
 import { findRatingMistake } from "./ratings.js";
 import { withoutDashes } from "./dashes.js";
 import { findRejected } from "./rejected.js";
-import { checkProducts, createTools, openLink, type StepEvent, type Turn } from "./tools.js";
+import { checkProducts, createTools, openLink, type ProposalDraft, type StepEvent, type Turn } from "./tools.js";
 import { describePhoto } from "./vision.js";
 
 export const CHAT_LIMITS = {
@@ -69,6 +69,12 @@ Kalau user minta dicarikan barang:
 - Pilihan pertamamu yang paling memenuhi kebutuhan yang dia sebut. Kalau setara, dahulukan yang sudah punya rating atau penjualan.
 - Waspadai barang tanpa rating yang diberi PERHATIAN, atau yang penjualnya minta dihubungi sebelum transaksi atau mengirim dengan kurir sendiri: pakai yang lain kalau ada. Kalau tetap ditawarkan, sebut faktanya dan ingatkan bayar serta chat cuma di dalam toko online-nya; jangan menuduh penipu. Belum punya rating saja bukan tanda bahaya, tapi kejanggalan lain di halamannya iya.
 - Barang di @KARTU tampil sebagai kartu di bawah jawabanmu, lengkap dengan toko dan link. Jadi jangan menulis link, dan sebut nama pendeknya, bukan kodenya.
+
+Kalau user mau nunggu harga turun atau minta dikabari kalau barangnya lebih murah:
+- Cek dulu harga sekarang. Kalau harga sekarang sudah sama atau di bawah batas yang dia sebut (misalnya dia minta di bawah 500 ribu padahal harganya 373 ribu), jangan panggil ajukan_pantauan sama sekali; cukup jawab langsung bahwa harganya sekarang sudah masuk batasnya.
+- Kalau memang masih di atas batasnya, pakai ajukan_pantauan sekali saja untuk satu barang Tokopedia. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu.
+- Jangan pernah mengajukan pantauan kalau user tidak minta. Kalau harga barang Tokopedia di atas budget user, @SARAN boleh menawarkan "pantau harganya".
+- Pengajuan bukan pemantauan aktif: jangan bilang harganya sudah atau sedang dipantau sebelum user menekan Setujui di kartu.
 
 Tulis seperti teman yang sedang mengetik di HP: santai, kalimat pendek, "aku" dan "kamu". Mulai dari putusannya, lanjut ke alasan yang ikut menentukan, lalu berhenti, tanpa rangkuman atau tawaran bantuan. Kekurangan dan peringatan diucapkan seperti fakta lain: bukan "Yang perlu kamu tahu: baterainya kecil", cukup "Baterainya kecil". Yang sepele cukup satu atau dua kalimat, yang butuh pertimbangan tiga sampai tujuh, lebih panjang cuma kalau user minta rinci. Paragraf biasa; daftar cuma untuk membandingkan tiga hal atau lebih. **Tebal** cuma untuk pilihan utamamu. Kalimat disambung koma atau titik, bukan tanda pisah. Tanpa judul, tabel, dan emoji. Santainya di nada saja: semua aturan di atas tetap berlaku, "belum tentu" tetap "belum tentu", dan harga ditulis lengkap seperti Rp139.000.
 
@@ -261,6 +267,8 @@ export interface ChatTurnResult {
   response: Omit<ChatResponse, "session_id">;
   /** The state to store: only the messages of this turn. */
   turn: ChatState;
+  /** Prepared price watch proposal, persisted only once the finished answer is saved. */
+  proposalDraft: ProposalDraft | null;
 }
 
 /** One message of the user, in a new or running chat. */
@@ -270,13 +278,14 @@ export async function runChat(
     state: ChatState;
     model: LanguageModel;
     config: AppConfig;
+    canProposeWatch?: boolean;
     limits?: typeof CHAT_LIMITS;
     /** Aborted when nobody waits for the answer any more. */
     signal?: AbortSignal;
   },
   onEvent: (event: ChatEvent) => void = () => {},
 ): Promise<ChatTurnResult> {
-  const { request, state, model, config, limits = CHAT_LIMITS, signal } = input;
+  const { request, state, model, config, canProposeWatch = false, limits = CHAT_LIMITS, signal } = input;
   const onStep = (event: StepEvent) => onEvent({ type: "step", ...event, message: withoutDashes(event.message) });
   const started = Date.now();
   const log = { steps: 0, input: 0, cached: 0, output: 0, cut: false, rewritten: false };
@@ -298,6 +307,8 @@ export async function runChat(
       listed: new Set(),
       found: new Map(),
       sources: new Map(),
+      canProposeWatch,
+      proposal: null,
       maxPrice: 0,
       searches: 0,
       lists: 0,
@@ -346,7 +357,11 @@ export async function runChat(
     /** Lets the model work until it has answered, or until it wrote a wrong comparison of prices. */
     const write = async (messages: ModelMessage[], onMistake: "stop" | "explain") => {
       const stop = new AbortController();
-      const gate = new PriceGate(() => turn.products, onMistake);
+      const gate = new PriceGate(
+        () => turn.products,
+        onMistake,
+        () => (turn.proposal ? [turn.proposal.targetPriceIdr] : []),
+      );
       const nameOf = (code: string) => (code in turn.products ? shortName(turn.products[code].card) : null);
       let answer = new AnswerText(nameOf);
       const show = (delta: string) => {
@@ -364,7 +379,10 @@ export async function runChat(
         ...(onMistake === "explain" ? { toolChoice: "none" as const } : {}),
         prepareStep: ({ stepNumber, messages: soFar }) => {
           const late = stepNumber > 0 && (stepNumber >= limits.steps - 1 || Date.now() - started > (isUnchecked(turn) ? limits.researchMs + LAST_ROUND_MS : limits.researchMs));
-          const prices = describePrices(turn.products, userAmounts);
+          const amounts = turn.proposal
+            ? [...new Set([...userAmounts, turn.proposal.targetPriceIdr])]
+            : userAmounts;
+          const prices = describePrices(turn.products, amounts);
           const hints = [
             ...(prices ? [`[Hitungan aplikasi, sudah pasti benar:\n${prices}]`] : []),
             ...(turn.listed.size > 0 ? [describeChoice(turn)] : []),
@@ -459,11 +477,12 @@ export async function runChat(
       finalText += STAY_INSIDE;
     }
     return {
-      response: { answer: finalText, cards, sources: otherSources(turn, cards), suggestions },
+      response: { answer: finalText, cards, sources: otherSources(turn, cards), suggestions, proposal: null },
       turn: {
         messages: [{ role: "user", content: text }, ...opened, ...written],
         products: turn.products,
       },
+      proposalDraft: turn.proposal,
     };
   });
   try {
