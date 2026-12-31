@@ -179,12 +179,17 @@ class ChatRepository(
         val watchRepo = watches ?: return
         scope.launch {
             val approved = watchRepo.approve(proposal.id, targetPriceIdr, days) ?: return@launch
-            changeAnswer(chat.id, index) {
-                it.copy(
-                    proposalState = ProposalState.APPROVED,
-                    approvedWatch = approved,
-                    firstCheckedAt = it.firstCheckedAt ?: approved.lastCheckedAt.orEmpty(),
-                )
+            changeAnswer(chat.id, index) { current ->
+                // Jangan menimpa state yang sudah lebih baru (misalnya sudah dihentikan saat refresh masih berjalan).
+                if (current.proposalState == ProposalState.WAITING) {
+                    current.copy(
+                        proposalState = ProposalState.APPROVED,
+                        approvedWatch = approved,
+                        firstCheckedAt = current.firstCheckedAt ?: approved.lastCheckedAt.orEmpty(),
+                    )
+                } else {
+                    current
+                }
             }
         }
     }
