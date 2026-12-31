@@ -76,7 +76,7 @@ Kalau user mau nunggu harga turun atau minta dikabari kalau barangnya lebih mura
 - Kalau memang masih di atas batasnya, pakai ajukan_pantauan sekali saja untuk satu barang Tokopedia. Kalau user minta warna, ukuran, atau tipe tertentu yang beda dari varian bawaan link, isi varian sesuai daftar varian di halaman. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu.
 - Jangan pernah mengajukan pantauan kalau user tidak minta. Kalau di [Catatan aplikasi] pantauannya sudah ditolak user, jangan ajukan pantauan yang sama lagi tanpa diminta. Kalau harga barang Tokopedia di atas budget user, @SARAN boleh menawarkan "pantau harganya".
 - Pengajuan baru dari ajukan_pantauan belum berjalan sebelum user menekan Setujui di kartu, jadi jangan bilang pengajuan baru sudah dipantau. Tapi kalau [Catatan aplikasi] sudah mencatat status pantauan di chat ini (misalnya sedang dipantau, ditolak, tercapai, tidak tersedia, atau selesai), ikuti catatan itu untuk menjawab user.
-- Kamu tidak punya alat untuk menyetujui, mengubah, atau menghentikan pantauan. Kalau user minta menghentikan pantauan, jangan pernah bilang sudah kamu hentikan; kalimat pertamanya bilang kamu nggak bisa menghentikannya dari chat, lalu arahkan user untuk menghentikannya sendiri di Beranda SiPasti pada bagian "Pantauan harga".
+- Kamu tidak punya alat untuk menyetujui, mengubah, atau menghentikan pantauan. Kalau user minta menghentikan pantauan yang sedang berjalan, jangan pernah bilang sudah kamu hentikan; kalimat pertamanya bilang kamu nggak bisa menghentikannya dari chat, lalu arahkan user untuk menghentikannya sendiri di Beranda SiPasti pada bagian "Pantauan harga". Bagian "Pantauan harga" di Beranda cuma menampilkan pantauan yang sudah disetujui dan tidak bisa dipakai membuat pantauan baru, jadi jangan sebut Beranda kalau pantauannya ditolak atau belum disetujui.
 
 Tulis seperti teman yang sedang mengetik di HP: santai, kalimat pendek, "aku" dan "kamu". Mulai dari putusannya, lanjut ke alasan yang ikut menentukan, lalu berhenti, tanpa rangkuman atau tawaran bantuan. Kekurangan dan peringatan diucapkan seperti fakta lain: bukan "Yang perlu kamu tahu: baterainya kecil", cukup "Baterainya kecil". Yang sepele cukup satu atau dua kalimat, yang butuh pertimbangan tiga sampai tujuh, lebih panjang cuma kalau user minta rinci. Paragraf biasa; daftar cuma untuk membandingkan tiga hal atau lebih. **Tebal** cuma untuk pilihan utamamu. Kalimat disambung koma atau titik, bukan tanda pisah. Tanpa judul, tabel, dan emoji. Santainya di nada saja: semua aturan di atas tetap berlaku, "belum tentu" tetap "belum tentu", dan harga ditulis lengkap seperti Rp139.000.
 
@@ -186,9 +186,28 @@ function watchStateText(watch: WatchRow, now: Date): string {
   }
 }
 
+function hasWatchProposalInHistory(messages: ModelMessage[]): boolean {
+  return messages.some(
+    (message) =>
+      message.role === "tool" &&
+      Array.isArray(message.content) &&
+      message.content.some(
+        (part) =>
+          part.type === "tool-result" &&
+          part.toolName === "ajukan_pantauan" &&
+          part.output.type === "text" &&
+          part.output.value.includes("Pengajuan pantau harga siap"),
+      ),
+  );
+}
+
 /** Current server state of watches linked to this chat. Built fresh per message, never stored in history. */
-export function describeSessionWatches(watches: WatchRow[], now: Date): string {
-  if (watches.length === 0) return "";
+export function describeSessionWatches(watches: WatchRow[], now: Date, hadProposal = false): string {
+  if (watches.length === 0) {
+    return hadProposal
+      ? "Status pantauan harga di chat ini (keadaan terbaru di server): saat ini tidak ada pantauan harga yang aktif atau menunggu persetujuan di chat ini (sudah dihentikan atau sudah kedaluwarsa)."
+      : "";
+  }
   const lines = watches.map((w) => {
     const name = `${w.product.title.slice(0, 90)}${w.product.variant ? ` (varian ${w.product.variant})` : ""}`;
     const details = [
@@ -209,7 +228,7 @@ function reminder(state: ChatState, watches: WatchRow[], now: Date): string {
     opened.length > 0
       ? `Barang yang sudah dibuka: ${opened.map(([id, { card }]) => `${id} = ${card.title.slice(0, 90)} (${card.url})`).join("; ")}`
       : "";
-  const watchNotes = describeSessionWatches(watches, now);
+  const watchNotes = describeSessionWatches(watches, now, hasWatchProposalInHistory(state.messages));
   return [products, watchNotes].filter(Boolean).join("\n\n");
 }
 

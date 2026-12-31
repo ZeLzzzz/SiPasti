@@ -1172,4 +1172,36 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     );
     expect(remainingUnchecked.rowCount).toBe(2);
   });
+
+  it("leftovers: limits Beranda guidance to approved watches and reports empty watch status after DELETE", async () => {
+    const tc = makeClock();
+    const reader = vi.fn(async () => ({ status: "read" as const, page: makeTokopediaPage() }));
+    const { req } = buildApp({ clock: tc.clock, reader });
+
+    stubLlm({
+      web,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 500_000 } }] },
+        "Pengajuan siap di kartu.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const first = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { message: "pantau 500rb", links: [{ url: TOKOPEDIA_URL }] } })).json(),
+    );
+    const proposalId = first.proposal!.id;
+    expect((await req("POST", `/api/v1/watches/${proposalId}/approve`, { deviceId: deviceA })).status).toBe(200);
+    // User stops and deletes the watch in Beranda.
+    expect((await req("DELETE", `/api/v1/watches/${proposalId}`, { deviceId: deviceA })).status).toBe(204);
+
+    // Next message in the same chat gets a fresh note saying nothing is being watched now.
+    const llmAfterDelete = stubLlm({ web, steps: ["Sudah tidak ada pantauan yang berjalan.\n@KARTU:\n@SARAN:"] });
+    await req("POST", "/api/v1/chat", { body: { session_id: first.session_id, message: "udah dipantau belum?" } });
+    const systemText = String(llmAfterDelete.requests[0].messages[0].content);
+    expect(systemText).toContain("jangan sebut Beranda kalau pantauannya ditolak atau belum disetujui");
+    const sentPrompt = JSON.stringify(llmAfterDelete.requests[0].messages);
+    expect(sentPrompt).toContain("saat ini tidak ada pantauan harga yang aktif atau menunggu persetujuan di chat ini");
+    // Ephemeral note must not be stored in chat_sessions.
+    const saved = (await store.get(first.session_id!))!;
+    expect(JSON.stringify(saved.messages)).not.toContain("saat ini tidak ada pantauan harga yang aktif");
+  });
 });
