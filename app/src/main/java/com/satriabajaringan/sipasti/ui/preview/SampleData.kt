@@ -168,6 +168,7 @@ object SampleData {
         product = cheapEarphone,
         startPriceIdr = 21_999,
         targetPriceIdr = 18_000,
+        lastPriceIdr = 21_999,
         status = "unavailable",
         nextCheckAt = null,
     )
@@ -189,16 +190,35 @@ object SampleData {
         proposal = watchProposal,
         state = ProposalState.APPROVED,
         approvedWatch = activeWatch,
+        firstCheckedAt = activeWatch.lastCheckedAt,
     )
     val proposalApprovedFailedCheck = ProposalUiState(
         proposal = watchProposal,
         state = ProposalState.APPROVED,
         approvedWatch = activeWatchFirstCheckFailed,
+        firstCheckedAt = "",
+    )
+    val proposalReached = ProposalUiState(
+        proposal = watchProposal,
+        state = ProposalState.APPROVED,
+        approvedWatch = activeWatch.copy(
+            status = "reached",
+            lastPriceIdr = 335_000,
+            lastCheckedAt = "2027-01-02T04:05:00.000Z",
+            nextCheckAt = null,
+            reachedAt = "2027-01-02T04:05:00.000Z",
+        ),
+        firstCheckedAt = activeWatch.lastCheckedAt,
+    )
+    val proposalStopped = ProposalUiState(
+        proposal = watchProposal,
+        state = ProposalState.STOPPED,
+        approvedWatch = activeWatch,
     )
     val proposalRefused = ProposalUiState(proposal = watchProposal, state = ProposalState.REFUSED)
 
     val answerWithProposal = ChatMessage.FromSiPasti(
-        answer = "Harganya sekarang **Rp373.000**. Aku bisa bantu pantau kalau turun ke **Rp350.000** atau kurang — setujui dulu di bawah ya.",
+        answer = "Harganya sekarang **Rp373.000**. Aku bisa bantu pantau kalau turun ke **Rp350.000** atau kurang, setujui dulu di bawah ya.",
         proposal = watchProposal,
     )
 

@@ -56,6 +56,15 @@ fun decideWatchNotifications(
     return NotificationDecision(notify = notify, updatedSeen = updatedSeen)
 }
 
+/** Kabar perubahan daftar pantauan ke ChatRepository supaya kartu di chat ikut terbarui. */
+data class WatchSyncEvent(
+    val watches: List<PriceWatch>,
+    /** true kalau daftar ini datang utuh dari GET /api/v1/watches di server. */
+    val isFullServerList: Boolean = false,
+    /** id pantauan aktif yang baru saja dihentikan user lewat tombol "Berhenti". */
+    val stoppedId: String? = null,
+)
+
 /**
  * Daftar pantauan harga dan status aksi pengajuan.
  *
@@ -71,7 +80,7 @@ class WatchRepository(
     private val onActiveChanged: (Boolean) -> Unit = {},
 ) {
     private var cache: WatchCache = file.read() ?: WatchCache()
-    private val listeners = mutableListOf<(List<PriceWatch>) -> Unit>()
+    private val listeners = mutableListOf<(WatchSyncEvent) -> Unit>()
 
     private val _watches = MutableStateFlow(cache.watches)
     private val _checkingIds = MutableStateFlow(emptySet<String>())
@@ -94,7 +103,7 @@ class WatchRepository(
     }
 
     /** Dipanggil setiap daftar pantauan berubah (termasuk sesudah refresh dari server). */
-    fun addListener(listener: (List<PriceWatch>) -> Unit) {
+    fun addListener(listener: (WatchSyncEvent) -> Unit) {
         listeners += listener
     }
 
@@ -120,7 +129,10 @@ class WatchRepository(
     suspend fun checkInBackground(): List<PriceWatch> {
         val latest = client.listWatches()
         val decision = decideWatchNotifications(cache.seenStatuses, latest, seenInApp = false)
-        saveCache(WatchCache(watches = latest, seenStatuses = decision.updatedSeen))
+        saveCache(
+            next = WatchCache(watches = latest, seenStatuses = decision.updatedSeen),
+            isFullServerList = true,
+        )
         clearResolvedProposalErrors(latest)
         return decision.notify
     }
@@ -189,11 +201,13 @@ class WatchRepository(
         scope.launch {
             try {
                 client.deleteWatch(id)
+                val wasActive = cache.watches.find { it.id == id }?.isActive ?: true
                 saveCache(
-                    WatchCache(
+                    next = WatchCache(
                         watches = cache.watches.filter { it.id != id },
                         seenStatuses = cache.seenStatuses - id,
                     ),
+                    stoppedId = id.takeIf { wasActive },
                 )
                 refreshNow(seenInApp = true)
             } catch (e: SiPastiException) {
@@ -228,7 +242,10 @@ class WatchRepository(
             val ids = latest.map { it.id }.toSet()
             cache.seenStatuses.filterKeys { it in ids }
         }
-        saveCache(WatchCache(watches = latest, seenStatuses = updatedSeen))
+        saveCache(
+            next = WatchCache(watches = latest, seenStatuses = updatedSeen),
+            isFullServerList = true,
+        )
         clearResolvedProposalErrors(latest)
     }
 
@@ -250,12 +267,21 @@ class WatchRepository(
         }
     }
 
-    private fun saveCache(next: WatchCache) {
+    private fun saveCache(
+        next: WatchCache,
+        isFullServerList: Boolean = false,
+        stoppedId: String? = null,
+    ) {
         cache = next
         _watches.value = next.watches
         file.write(next)
         syncSchedule()
-        listeners.forEach { it(next.watches) }
+        val event = WatchSyncEvent(
+            watches = next.watches,
+            isFullServerList = isFullServerList,
+            stoppedId = stoppedId,
+        )
+        listeners.forEach { it(event) }
     }
 
     private fun syncSchedule() {

@@ -24,6 +24,7 @@ enum class ProposalState {
     @SerialName("waiting") WAITING,
     @SerialName("approved") APPROVED,
     @SerialName("refused") REFUSED,
+    @SerialName("stopped") STOPPED,
 }
 
 /** Status pantauan yang dikenal aplikasi. Nilai baru dari server jadi UNKNOWN tanpa crash. */

@@ -55,12 +55,15 @@ import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import com.satriabajaringan.sipasti.ui.theme.sipastiColors
 import com.satriabajaringan.sipasti.util.isoTimeText
 import com.satriabajaringan.sipasti.util.rupiah
+import java.time.Duration
+import java.time.Instant
 
 /** Data yang digambar oleh WatchProposalCard. Logikanya ada di ChatViewModel dan WatchRepository. */
 data class ProposalUiState(
     val proposal: PriceWatchProposal,
     val state: ProposalState = ProposalState.WAITING,
     val approvedWatch: PriceWatch? = null,
+    val firstCheckedAt: String? = null,
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
 )
@@ -216,24 +219,35 @@ fun WatchProposalCard(
                 }
 
                 ProposalState.APPROVED -> {
-                    ApprovedSummary(proposal = proposal, watch = state.approvedWatch)
+                    ApprovedSummary(
+                        proposal = proposal,
+                        watch = state.approvedWatch,
+                        firstCheckedAt = state.firstCheckedAt,
+                    )
                 }
 
                 ProposalState.REFUSED -> {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_close),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                    StatusTextRow(
+                        iconRes = R.drawable.ic_close,
+                        label = "Nggak dipantau",
+                        tint = MaterialTheme.sipastiColors.onSurfaceMuted,
+                        textColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                ProposalState.STOPPED -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        StatusTextRow(
+                            iconRes = R.drawable.ic_close,
+                            label = "Pantauan dihentikan",
                             tint = MaterialTheme.sipastiColors.onSurfaceMuted,
+                            textColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        val target = state.approvedWatch?.targetPriceIdr ?: proposal.targetPriceIdr
                         Text(
-                            text = "Nggak dipantau",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Batas sebelumnya ${rupiah(target)}",
+                            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.sipastiColors.onSurfaceMuted,
                         )
                     }
                 }
@@ -256,52 +270,105 @@ fun WatchProposalCard(
 }
 
 @Composable
-private fun ApprovedSummary(proposal: PriceWatchProposal, watch: PriceWatch?) {
+private fun StatusTextRow(
+    iconRes: Int,
+    label: String,
+    tint: Color,
+    textColor: Color = tint,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = tint,
+        )
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = textColor,
+        )
+    }
+}
+
+/** true selama pantauan masih berada di hasil cek pertama saat baru disetujui. */
+internal fun isFirstWatchCheck(watch: PriceWatch, firstCheckedAt: String?): Boolean {
+    val checked = watch.lastCheckedAt
+    if (firstCheckedAt != null) {
+        return checked.orEmpty() == firstCheckedAt
+    }
+    if (checked == null) return true
+    val approvedInstant = runCatching { Instant.parse(watch.approvedAt) }.getOrNull() ?: return true
+    val checkedInstant = runCatching { Instant.parse(checked) }.getOrNull() ?: return true
+    return Duration.between(approvedInstant, checkedInstant).abs().seconds <= 60
+}
+
+@Composable
+private fun ApprovedSummary(
+    proposal: PriceWatchProposal,
+    watch: PriceWatch?,
+    firstCheckedAt: String?,
+) {
+    val status = watch?.parsedStatus ?: WatchStatus.ACTIVE
+    val (iconRes, heading, tint) = when (status) {
+        WatchStatus.ACTIVE -> Triple(R.drawable.ic_search, "Dipantau", MaterialTheme.colorScheme.primary)
+        WatchStatus.REACHED -> Triple(R.drawable.ic_check_circle, "Harga tercapai", MaterialTheme.sipastiColors.success)
+        WatchStatus.UNAVAILABLE -> Triple(R.drawable.ic_warning, "Tidak tersedia", MaterialTheme.colorScheme.error)
+        WatchStatus.ENDED -> Triple(R.drawable.ic_info, "Selesai", MaterialTheme.sipastiColors.onSurfaceMuted)
+        WatchStatus.UNKNOWN -> Triple(
+            R.drawable.ic_info,
+            watch?.status ?: "Dipantau",
+            MaterialTheme.sipastiColors.onSurfaceMuted,
+        )
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_check_circle),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = MaterialTheme.sipastiColors.success,
-            )
-            Text(
-                text = "Dipantau",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.sipastiColors.success,
-            )
-        }
+        StatusTextRow(iconRes = iconRes, label = heading, tint = tint)
         val target = watch?.targetPriceIdr ?: proposal.targetPriceIdr
         val lastPrice = watch?.lastPriceIdr?.takeIf { it > 0 }
-        val checkResult = when {
+        val isFirst = watch == null || isFirstWatchCheck(watch, firstCheckedAt)
+
+        val detail = when {
             watch == null -> "Kabari kalau ${rupiah(target)} atau kurang"
-            watch.parsedStatus == WatchStatus.REACHED && lastPrice != null ->
-                "Cek pertama: ${rupiah(lastPrice)} — sudah di batas ${rupiah(target)}"
+            status == WatchStatus.UNAVAILABLE -> "Barang tidak lagi tersedia atau gagal dibuka."
+            isFirst && status == WatchStatus.REACHED && lastPrice != null ->
+                "Cek pertama ${rupiah(lastPrice)}, sudah masuk batas ${rupiah(target)}"
+            isFirst && lastPrice != null ->
+                "Cek pertama ${rupiah(lastPrice)}, kabari kalau ${rupiah(target)} atau kurang"
+            isFirst ->
+                "Cek pertama belum berhasil, kabari kalau ${rupiah(target)} atau kurang"
+            status == WatchStatus.REACHED && lastPrice != null ->
+                "Harga terakhir ${rupiah(lastPrice)}, sudah masuk batas ${rupiah(target)}"
             lastPrice != null ->
-                "Cek pertama: ${rupiah(lastPrice)} · Kabari kalau ${rupiah(target)} atau kurang"
+                "Harga terakhir ${rupiah(lastPrice)}, batas ${rupiah(target)}"
             else ->
-                "Cek pertama belum berhasil · Kabari kalau ${rupiah(target)} atau kurang"
+                "Harga terakhir belum terbaca, batas ${rupiah(target)}"
         }
         Text(
-            text = checkResult,
+            text = detail,
             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
             color = MaterialTheme.colorScheme.onSurface,
         )
+
         val hours = watch?.checkEveryHours ?: proposal.checkEveryHours
         val checkedAt = watch?.lastCheckedAt?.let { isoTimeText(it) }
-        val schedule = if (checkedAt != null) {
-            "Dicek $checkedAt · tiap $hours jam"
-        } else {
-            "Dicek tiap $hours jam"
+        val timeLine = when {
+            status == WatchStatus.ACTIVE && checkedAt != null && isFirst -> "Dicek $checkedAt, tiap $hours jam"
+            status == WatchStatus.ACTIVE && checkedAt != null -> "Dicek terakhir $checkedAt, tiap $hours jam"
+            status == WatchStatus.ACTIVE -> "Dicek tiap $hours jam"
+            checkedAt != null -> "Dicek terakhir $checkedAt"
+            else -> null
         }
-        Text(
-            text = schedule,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.sipastiColors.onSurfaceMuted,
-        )
+        if (timeLine != null) {
+            Text(
+                text = timeLine,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.sipastiColors.onSurfaceMuted,
+            )
+        }
     }
 }
 
@@ -510,6 +577,36 @@ private fun WatchProposalCardRefusedPreview() {
         Surface {
             WatchProposalCard(
                 state = SampleData.proposalRefused,
+                onApprove = { _, _ -> },
+                onRefuse = {},
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun WatchProposalCardReachedPreview() {
+    SiPastiTheme {
+        Surface {
+            WatchProposalCard(
+                state = SampleData.proposalReached,
+                onApprove = { _, _ -> },
+                onRefuse = {},
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun WatchProposalCardStoppedPreview() {
+    SiPastiTheme {
+        Surface {
+            WatchProposalCard(
+                state = SampleData.proposalStopped,
                 onApprove = { _, _ -> },
                 onRefuse = {},
                 modifier = Modifier.padding(16.dp),

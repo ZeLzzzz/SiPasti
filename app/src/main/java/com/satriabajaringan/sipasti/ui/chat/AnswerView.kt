@@ -76,6 +76,7 @@ fun AnswerView(
                     proposal = proposal,
                     state = answer.proposalState,
                     approvedWatch = answer.approvedWatch,
+                    firstCheckedAt = answer.firstCheckedAt,
                     isBusy = proposalAction?.isBusy == true,
                     errorMessage = proposalAction?.errorMessage,
                 ),

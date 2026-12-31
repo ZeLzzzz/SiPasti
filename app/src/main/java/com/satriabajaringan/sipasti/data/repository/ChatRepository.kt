@@ -66,7 +66,7 @@ class ChatRepository(
 
     init {
         watches?.let { repo ->
-            reconcileWithWatches(repo.watches.value)
+            reconcileWithWatches(WatchSyncEvent(watches = repo.watches.value))
             repo.addListener(::reconcileWithWatches)
         }
     }
@@ -180,7 +180,11 @@ class ChatRepository(
         scope.launch {
             val approved = watchRepo.approve(proposal.id, targetPriceIdr, days) ?: return@launch
             changeAnswer(chat.id, index) {
-                it.copy(proposalState = ProposalState.APPROVED, approvedWatch = approved)
+                it.copy(
+                    proposalState = ProposalState.APPROVED,
+                    approvedWatch = approved,
+                    firstCheckedAt = it.firstCheckedAt ?: approved.lastCheckedAt.orEmpty(),
+                )
             }
         }
     }
@@ -201,30 +205,63 @@ class ChatRepository(
     }
 
     /**
-     * Kalau jawaban approve sempat hilang di jalan tapi server sudah memantau, daftar pantauan dari
-     * server akan memuat id yang sama; kartunya langsung diubah jadi "Dipantau".
+     * Menjaga kartu di chat selalu sesuai keadaan terbaru di server:
+     * - Pengajuan yang masih menunggu tapi sudah muncul di server diubah jadi disetujui.
+     * - Kartu yang sudah disetujui ikut diperbarui saat harga, waktu cek, atau statusnya berubah.
+     * - Pantauan aktif yang dihentikan user di Beranda berubah jadi "Pantauan dihentikan".
+     * - Pantauan aktif yang sudah hilang dari daftar utuh server tidak lagi tampil berjalan.
      */
-    private fun reconcileWithWatches(watches: List<PriceWatch>) {
-        if (watches.isEmpty()) return
-        val byId = watches.associateBy { it.id }
-        fun reconcile(messages: List<ChatMessage>): List<ChatMessage>? {
-            var changed = false
-            val updated = messages.map { message ->
-                if (
-                    message is ChatMessage.FromSiPasti &&
-                    message.proposal != null &&
-                    message.proposalState == ProposalState.WAITING
-                ) {
-                    val match = byId[message.proposal.id]
-                    if (match != null) {
-                        changed = true
-                        message.copy(proposalState = ProposalState.APPROVED, approvedWatch = match)
-                    } else {
-                        message
-                    }
+    private fun reconcileWithWatches(event: WatchSyncEvent) {
+        if (event.watches.isEmpty() && !event.isFullServerList && event.stoppedId == null) return
+        val byId = event.watches.associateBy { it.id }
+
+        fun reconcileMessage(message: ChatMessage): ChatMessage {
+            if (message !is ChatMessage.FromSiPasti) return message
+            val proposal = message.proposal ?: return message
+            val match = byId[proposal.id]
+
+            if (event.stoppedId == proposal.id && message.proposalState == ProposalState.APPROVED) {
+                return if (message.approvedWatch == null || message.approvedWatch.isActive) {
+                    message.copy(proposalState = ProposalState.STOPPED)
                 } else {
                     message
                 }
+            }
+
+            if (match != null) {
+                return when (message.proposalState) {
+                    ProposalState.WAITING -> message.copy(
+                        proposalState = ProposalState.APPROVED,
+                        approvedWatch = match,
+                        firstCheckedAt = if (event.isFullServerList) null else match.lastCheckedAt.orEmpty(),
+                    )
+                    ProposalState.APPROVED -> if (message.approvedWatch != match) {
+                        message.copy(approvedWatch = match)
+                    } else {
+                        message
+                    }
+                    ProposalState.REFUSED, ProposalState.STOPPED -> message
+                }
+            }
+
+            if (event.isFullServerList && message.proposalState == ProposalState.APPROVED) {
+                val existing = message.approvedWatch
+                if (existing == null) {
+                    return message.copy(proposalState = ProposalState.STOPPED)
+                }
+                if (existing.isActive) {
+                    return message.copy(approvedWatch = existing.copy(status = "ended", nextCheckAt = null))
+                }
+            }
+            return message
+        }
+
+        fun reconcile(messages: List<ChatMessage>): List<ChatMessage>? {
+            var changed = false
+            val updated = messages.map { message ->
+                val next = reconcileMessage(message)
+                if (next !== message) changed = true
+                next
             }
             return if (changed) updated else null
         }
