@@ -13,7 +13,9 @@ Kotlin/Compose aplikasi SiPasti. Sumber kebenaran: `origin/main` commit **`2c640
 - Screenshot verifikasi (di luar repo, tidak di-commit): `/tmp/sipasti-shots/`
 - Skrip verifikasi sementara (di luar repo, tidak di-commit):
   `/tmp/shoot_all.js`, `/tmp/test_flows.js`, `/tmp/test_extra.js`, `/tmp/test_round2.js`,
-  `/tmp/test_round3.js`, `/tmp/shot_more.js`
+  `/tmp/test_round3.js`, `/tmp/test_review.js`, `/tmp/shot_more.js`
+- Laporan review independen (di luar repo, tidak di-commit):
+  `/tmp/sipasti-independent-review.md` (commit `9649426`; temuan ditindaklanjuti di putaran 5).
 - Screenshot acuan emulator API 35 (1080×2400 px, 2.625 px/dp ≈ 411.4×914.3dp; API 29 juga
   tersedia) diberikan lead di `/tmp/emulator-ref/screenshots-35/` (tidak di-commit). Sesi ini
   tidak menjalankan emulator langsung; verifikasi dilakukan dengan mengukur pixel/bbox
@@ -48,12 +50,13 @@ Hasil:
 
 ```text
 []
-shots 97 unique routes 97
+shots 96 unique routes 96
 ```
 
-- 97 hash unik dirender pada viewport masing-masing (portrait 411×891, landscape persis
-  740×360 / 891×411, font 200%).
-- 0 error console / pageerror di semua 97 route.
+- 96 hash unik dirender pada viewport masing-masing (portrait 411×891, landscape persis
+  740×360 / 891×411, font 200%). State chat `answer-text-only` dihapus karena tidak ada di
+  Kotlin (hanya preview komponen `AnswerViewTextOnlyPreview` yang dipertahankan).
+- 0 error console / pageerror di semua 96 route.
 - 0 request non-lokal (hanya asset lokal `index.html`, `app.css`, `app.js`, font, ikon SVG).
 - 0 masalah overflow/terpotong yang terdeteksi skrip pemeriksaan (selain area yang memang
   scrollable: pesan chat, daftar saran horizontal, keranjang berbatas tinggi, onboarding,
@@ -63,9 +66,9 @@ shots 97 unique routes 97
   landscape), Pengaturan (default/key-missing/font200/landscape), ChatScreen semua preview dan
   runtime (basket, notice, error, menu, dialog, sources, rating, toast), SharePanel portrait/
   landscape, dialog preview, komponen preview + font200.
-- Dijalankan ulang penuh setelah perbaikan pasca-screenshot emulator (inset 49/24, trim teks,
-  border inset, preview komponen penuh, dialog 320px, menu/share): tetap `shots 97 unique
-  routes 97`, 0 error, 0 request non-lokal, 0 overflow.
+- Dijalankan ulang penuh setelah perbaikan pasca-screenshot emulator dan temuan review
+  independen (putaran 5): tetap `shots 96 unique routes 96`, 0 error, 0 request non-lokal,
+  0 overflow.
 
 ### 2.3 Uji interaksi otomatis
 
@@ -75,8 +78,9 @@ shots 97 unique routes 97
 | `/tmp/test_extra.js` | Clipboard `plainText`, focus ring, pertumbuhan textarea & cap, rating UP awal, sources buka/tutup, popup link produk, menu Bagikan, Back browser mempertahankan data, Back dari Share, drag panel (kecil/besar), dialog Share full-screen, timing animasi onboarding, dimensi landscape, collapse narrow | **PASS 34 · FAIL 0**, errors `[]`, bad `[]` |
 | `/tmp/test_round2.js` | Reset memutar ulang animasi, animasi buka Share, jawaban selesai saat panel ditutup, tap handle, kunci API hilang dari Pengaturan→Home→Chat, label `Mulai ulang`, notice penuh/tanpa link, tombol gulir, animasi pesan baru, perubahan hash langsung | **PASS 25 · FAIL 0**, errors `[]` |
 | `/tmp/test_round3.js` | Share saat panel terbuka (kartu ke-3/ke-4 + notice penuh), bentuk jawaban sumber saja/teks saja, saran pada Home waiting setelah dibuka ke chat | **PASS 11 · FAIL 0**, errors `[]` |
+| `/tmp/test_review.js` | Temuan review independen: Batal/scrim/Escape dialog (Help/Rename/Delete/Feedback, Main & Share), Back menutup popup dulu (menu/dialog/feedback, Share), overlay rating DOWN/NONE, saran saat buka riwayat dengan keranjang, ikon link sources muted, `TextButton` ≥58, retry mempertahankan notice, key-missing + fixture memuat, state orphan dihapus, timer job dibatalkan saat buka chat lain, reset input/dialog/menu saat keluar Chat/buka Share, scoping notice Share vs Main, padding judul Home & border panel Share | **PASS 86 · FAIL 0**, errors `[]` |
 
-Total 167 assertion interaksi lulus.
+Total 253 assertion interaksi lulus (167 suite lama + 86 suite review).
 
 ### 2.4 Pemeriksaan cakupan preview
 
@@ -154,8 +158,8 @@ kontrak (`fontScale = 2f` linear dan ukuran preview di anotasi), bukan file PNG 
 8. **Home empty**: padding bawah 4dp judul riwayat hanya untuk daftar berisi, bukan empty
    (`HistoryTitle()` di `EmptyHistory` tanpa modifier padding), sehingga ikon/teks kembali ke
    posisi acuan.
-9. **Verifikasi ulang**: `shoot_all.js` → 97/97 route, 0 error/request/overflow; 4 suite
-   interaksi → 167 assertion PASS, 0 FAIL.
+9. **Verifikasi ulang**: `shoot_all.js` → 96/96 route, 0 error/request/overflow; 4 suite
+   interaksi → 167 assertion PASS, 0 FAIL; suite review independen → 86 assertion PASS.
 
 ## 3. Matriks audit 1:1
 
@@ -164,7 +168,7 @@ kontrak (`fontScale = 2f` linear dan ukuran preview di anotasi), bukan file PNG 
 | File Kotlin | Isi yang relevan | Elemen prototipe | Status & bukti |
 |---|---|---|---|
 | `ui/theme/Color.kt` | Semua token warna + `SiPastiExtraColors` | `:root` CSS variables; `errorPanelBorder` didefinisikan walau tidak dipakai Kotlin | ✅ Cocok nilai hex/alpha; dicek di CSS |
-| `ui/theme/Theme.kt` | `darkColorScheme` semua role, dark-only | `:root` role; tidak ada toggle tema terang | ✅ Semua role dipetakan |
+| `ui/theme/Theme.kt` | `darkColorScheme` semua role, dark-only | `:root` role termasuk alias `--surface-dim` (#071021) dan `--surface-bright` (#1B345C); tidak ada toggle tema terang | ✅ Semua role dipetakan |
 | `ui/theme/Type.kt` | 13 gaya Figtree + 5 weight TTF | `.t-*`, 5 `@font-face`, `--font-scale` | ✅ Font byte-identik; ukuran/line-height/weight tabel 3.4 |
 | `ui/theme/Shape.kt` | 8/12/16/20/28dp | radius komponen sesuai tabel | ✅ Dicek CSS per komponen |
 | `ui/preview/SampleData.kt` | Produk, item keranjang, saran, markdown, halfWritten, langkah, pertanyaan, jawaban, teks saja, state chat, home | `SAMPLE_PRODUCTS`, `BASKET_ITEMS`, `SAMPLE`, `chatBaseSnapshot()` | ✅ Teks/data identik; 0 data karangan |
@@ -266,10 +270,10 @@ Catatan: `util` dan `data` tidak diubah; prototipe hanya meniru perilaku UI yang
 | Aturan / state | Sumber Kotlin | Perilaku prototipe | Bukti |
 |---|---|---|---|
 | Onboarding `Mulai` → Home; dari Pengaturan kembali ke Pengaturan | `AppNavigation.kt` | `onboardingDone()`, flag `onboardingFromSettings`; hash & snapshot | test_flows |
-| Back/Forward browser mengikuti hash | kontrak | `pushState`/`replaceState`/`popstate`; data app disatukan pada entry live | test_flows, test_extra |
+| Back/Forward browser mengikuti hash | kontrak | `pushState`/`replaceState`/`popstate`; data app disatukan pada entry live. Back saat dialog/menu/feedback terbuka menutup popup dulu (tetap di layar, hash bersih), Back berikutnya baru pindah layar/menutup panel Share | test_flows, test_extra, test_review |
 | Home CTA 3 label (`Chat dengan SiPasti`, `Lanjutkan chat`, `Lanjut tanya N barang`) | `HomeScreen.kt`, `HomeViewModel.kt` | `renderHome()`, `homeRouteFor()`, `app.basket.length`, `archive.currentId` | test_flows, test_round3 |
 | Riwayat: pinned dulu, buka chat, rename/pin/delete memperbarui riwayat | `HomeViewModel.kt`, `ChatRepository.kt` | sort pinned stabil, `openChatFromList`, `updateSavedInPlace`, `deleteCurrentChat` | test_flows |
-| Mapping baris riwayat (sesuai keputusan lead): baris 1 → `chatAnswer`; baris 2–4 → chat kosong berjudul baris | keputusan lead | `openChatFromList()` | test_flows |
+| Mapping baris riwayat (sesuai keputusan lead): baris 1 → `chatAnswer`; baris 2–4 → chat kosong berjudul baris; saran dihitung ulang dari keranjang + pertanyaan | keputusan lead, `ChatViewModel.kt:128-133` | `openChatFromList()` + `recalcSuggestions()` | test_flows, test_review |
 | Settings `Cara pakai Share` → onboarding; `Kembali` → Home; versi 1.0.0; key missing | `SettingsScreen.kt` | `renderSettings()`, `openGuide()`, `settingsBack()` | test_flows, test_round2 |
 | Share panel: scrim 50%, tinggi 90%/penuh (<600dp), radius 28, handle 32×4, border | `SharePanel.kt` | `.share-*`, `renderShareScreen()`, `chatLayoutMetrics()` | shoot_all, screenshot |
 | Share buka/tutup 300ms, drag+velocity 800, dimming, tap scrim/handle/Tutup, Back | `SharePanelRoute.kt` | `openSharePanel`, `closeSharePanel`, `finishCloseShare`, `bindShareDrag` | test_extra, test_round2 |
@@ -278,20 +282,21 @@ Catatan: `util` dan `data` tidak diubah; prototipe hanya meniru perilaku UI yang
 | Input: placeholder, fokus ring 1dp primary, kirim hanya `canSend && text.isNotBlank()`, tumbuh s.d. 88dp/4 baris | `ChatInput.kt`, `ChatScreen.kt` | `.chat-input-*`, `handleInput`, `autoResizeTextarea` | test_extra |
 | Saran horizontal; disabled bila `!canSend`; FIRST/COMPARE/SampleData | `ChatInput.kt`, `ChatViewModel.kt` | `renderSuggestions()`, `recalcSuggestions()` | test_flows, test_round3 |
 | Kirim: trim/take 4000, keranjang diambil, bubble produk, langkah → streaming → jawaban | `ChatRepository.kt`, `ChatScreen.kt`, `SampleData.kt` | `liveSend()`, `startJobTimers()`, `sampleAnswer()`, `sampleAnswerTextOnly()` | test_flows |
-| Coba lagi / Mulai ulang / retry dari error | `ChatViewModel.kt`, `ErrorMessages.kt` | `retryAsk()`, tombol `Coba lagi` / `Mulai ulang` | test_extra, test_round2 |
-| Error key missing global (Pengaturan, Chat) & kegagalan kirim/preview/feedback/rating | `AppNavigation.kt`, `SiPastiClient.kt`, `ChatViewModel.kt` | `app.isKeyMissing`, `effectiveSendOutcome()`, `effectiveFeedbackOutcome()`, `effectiveRatingFail()` | test_round2 |
+| Coba lagi / Mulai ulang / retry dari error; retry tidak menghapus `notice` ViewModel | `ChatViewModel.kt`, `ErrorMessages.kt` | `retryAsk()` (tanpa `chat.notice = null`), tombol `Coba lagi` / `Mulai ulang` | test_extra, test_round2, test_review |
+| Error key missing global (Pengaturan, Chat) & kegagalan kirim/preview/feedback/rating, termasuk fixture Share yang masih memuat | `AppNavigation.kt`, `SiPastiClient.kt`, `ChatViewModel.kt`, `BasketRepository.kt` | `app.isKeyMissing`, `simulateShare()` mengubah item apa pun menjadi error `missing_key` sebelum load, `effectiveSendOutcome()`, `effectiveFeedbackOutcome()`, `effectiveRatingFail()` | test_round2, test_review |
 | Keranjang: siap/memuat/gagal/hilang/tanpa nama, hapus, muat ulang, ketik nama, harga Shopee tak tampil, `Barang dari link` | `BasketCards.kt`, `BasketItem.kt`, `BasketRepository.kt` | `renderBasketCards()`, `removeProduct()`, `reloadProduct()`, `basketName()` | test_flows, test_round3, screenshot |
 | Batas tinggi keranjang `((maxHeight-300)/2).coerceIn(88,240)` | `ChatScreen.kt` | `chatLayoutMetrics()` | dihitung & dipakai `renderChatScreen` |
 | Maks. 3 barang → notice; teks tanpa link → notice; Oke menutup (+ rating failure) | `ChatViewModel.kt`, `BasketRepository.kt` | `simulateShare()`, `dismissNotice()`, `renderMessageBox` | test_round3, test_flows |
 | `isVeryShort < 300dp`: sembunyikan header/keranjang/saran, topInset 16 | `ChatScreen.kt` | `chatLayoutMetrics()` | dihitung |
-| Rating jempol optimistis, toggle filled/outline, gagal kembali + notice | `AnswerView.kt`, `ChatRepository.kt` | `rateAnswer()`, `aria-pressed`, `isRatingFailed` | test_flows |
+| Rating jempol optimistis, toggle filled/outline, gagal kembali + notice; deep link `rating-down`/`rating-none` merender DOWN/NONE | `AnswerView.kt`, `ChatRepository.kt`, `Feedback.kt` | `rateAnswer()`, `applyChatOverlay()` kasus `rating-down`/`rating-none` (rating + serverRating + arsip), `aria-pressed`, tint primary/error/muted, `isRatingFailed` | test_flows, test_review |
 | Salin `plainText` + toast `"Jawaban disalin"` | `ChatRoute.kt`, `Markdown.kt` | `plainText()`, `copyText()`, `showToast()` | test_extra (clipboard exact) |
 | Bagikan jawaban: `navigator.share` atau salin + toast; tanpa chooser palsu | kontrak | `shareAnswerText()` | test_flows (fallback) |
-| Menu: Bagikan (bila ada jawaban), Sematkan/Lepas sematan, Ganti nama, Cara pakai, Kirim masukan, Hapus chat | `ChatScreen.kt` | `renderChatMenu()`, `pinCurrent()`, `openFeedbackDialog()` | test_flows |
-| Dialog Cara pakai, Ganti nama (maks. 100, Simpan nonaktif jika kosong), Hapus chat ini?, Kirim masukan | `ChatDialogs.kt`, `ChatRepository.kt` | `renderDialogPanel()`, `renameCurrent()`, `deleteCurrentChat()`, `sendFeedbackNow()` | test_flows |
+| Menu: Bagikan (bila ada jawaban), Sematkan/Lepas sematan, Ganti nama, Cara pakai, Kirim masukan, Hapus chat; maskot/skala M3 (scale 120ms, alpha 30ms, keluar 75ms/74ms) | `ChatScreen.kt`, `Menu.kt` | `renderChatMenu()`, `pinCurrent()`, `openFeedbackDialog()`; masuk skala+alpha 120ms, keluar instan (penyimpangan #6) | test_flows, test_review |
+| Dialog Cara pakai, Ganti nama (maks. 100, Simpan nonaktif jika kosong), Hapus chat ini?, Kirim masukan; Batal/scrim/Escape/Back menutup dan me-render ulang layar | `ChatDialogs.kt`, `ChatRepository.kt` | `renderDialogPanel()`, `closeOverlayThenRender()`, `clearTopPopup()`, `renameCurrent()`, `deleteCurrentChat()`, `sendFeedbackNow()` | test_flows, test_review |
 | Hapus chat → chat & riwayat terhapus, toast `"Chat dihapus"` | `ChatRepository.kt`, `ChatRoute.kt` | `deleteCurrentChat()`, `showToast()` | test_flows |
 | Feedback: `Mengirim…`, error `"Belum terkirim. "`, draft dipertahankan, sukses → notice `"Masukan terkirim. Makasih, ya!"` | `ChatDialogs.kt`, `ChatViewModel.kt`, `ChatRoute.kt` | `sendFeedbackNow()`, `renderDialogPanel('feedback')`, `FEEDBACK_SENT_NOTICE` | test_flows |
 | Chat baru reset chat/currentId, keranjang tetap, notice & draft feedback ViewModel dipertahankan | `ChatViewModel.kt`, `ChatRepository.kt` | `newChat()` | test_flows, inspeksi kode |
+| State lokal `ChatRoute`/`ChatScreen` (input, dialog, menu, rename, sources, feedbackText) reset saat keluar Chat atau buka Share; `notice`/`feedback` ViewModel dipisah Main vs Share, `isRatingFailed` dibagi lewat repository; buka chat lain membatalkan timer job | `ChatRoute.kt`, `ChatScreen.kt`, `AppNavigation.kt`, `ChatRepository.kt` | `resetChatLocalUi()`, `enterShareViewModel()`, `restoreMainViewModel()`, `clearJobTimers()` di `openChatFromList()` | test_review |
 | Sumber buka/tutup, chevron berputar, label `N halaman dibuka` / `N halaman lain dibuka`, buka tab baru | `AnswerView.kt` | `renderSources()`, `toggleSources()` | test_extra |
 | Tombol gulir ke pesan terbaru hanya saat bisa gulir maju, fade+scale, klik ke bawah | `ChatScreen.kt`, `ChatAutoScroll.kt` | `updateScrollLatestButton()`, `scroll-latest` | test_round2 |
 | Produk/markdown/sumber membuka tab baru hanya saat diklik | `ChatRoute.kt` | `openLink()`, `<a target="_blank" rel="noopener noreferrer">` | test_extra (popup) |
@@ -315,7 +320,8 @@ Catatan: `util` dan `data` tidak diubah; prototipe hanya meniru perilaku UI yang
 | `surfaceContainerHigh` / `surfaceContainerHighest` | `#1B345C` | tombol nonaktif/saran disabled |
 | `onSurfaceVariant` | `#B6CAE8` | teks kedua |
 | `outline` / `outlineVariant` | `#4A679B` / `#243A63` | border, divider, handle |
-| `scrim` | `#01050E` 62% (`SharePanel` 50%) | dialog/scrim; Share 50% |
+| `surfaceDim` / `surfaceBright` (alias Theme.kt) | `#071021` / `#1B345C` | alias CSS `--surface-dim` / `--surface-bright` (tidak dipakai langsung UI) |
+| `scrim` | `#01050E` 62% (`SharePanel` 50%) | scrim Share; dialog memakai `rgba(0,0,0,0.6)` sesuai pengukuran emulator |
 | `error` / `onError` / `errorContainer` / `onErrorContainer` | `#FFB4AB` / `#410E0B` / `#5C1A14` / `#FFDAD6` | error, hapus, jempol bawah |
 | `onSurfaceMuted` | `#8AA3CA` | keterangan kecil |
 | `errorPanel` / `errorPanelBorder` | `#4A1F1A` / `#7A342C` | kartu gagal; token border didefinisikan (tidak dipakai Kotlin) |
@@ -357,7 +363,7 @@ chip/tombol bulat penuh.
 | Pesan masuk (`animateItem`) | fade + translateY 6px, 220ms (pendekatan) | `.msg-enter`; test_round2 |
 | Tombol gulir | fade+scale 0.85, masuk 200ms, keluar 140ms | `.scroll-latest-btn` |
 | Sumber | tinggi/opacity 300ms/200ms, chevron 300ms | `.sources-*` |
-| Menu | masuk 120ms `cubic-bezier(0,0,0.2,1)`, scale 0.8→1, alpha 0→1 (sesuai `Menu.kt`); keluar instan (catatan) | `.fch-menu` |
+| Menu | Material3 1.3.1: scale masuk 120ms `cubic-bezier(0,0,0.2,1)`, alpha masuk 30ms; keluar scale ~74ms+1ms, alpha 75ms. Prototipe: scale+alpha masuk 120ms, keluar instan (pendekatan terdokumentasi) | `.fch-menu` |
 | Dialog | masuk 160ms fade+scale 0.94→1 (pendekatan); keluar instan (catatan) | `.dialog-panel` |
 | Spinner & streaming | spinner CSS 1.15s linear; streaming teks bertahap 45ms per 2 karakter | `.spinner`, `startJobTimers()` |
 | Reduced motion | durasi/transisi 0.001ms, animasi masuk dilewati | `@media (prefers-reduced-motion: reduce)`, test reduced motion |
@@ -446,7 +452,7 @@ Catatan: toast fallback Android `"Tidak ada aplikasi untuk membuka link ini."` d
 | Ikon SVG 1:1 dari `res/drawable/` | ✅ | 32/32 viewBox+path cocok |
 | Kontrak tidak melebar/menyempit: 51 preview + state runtime; tanpa layar/data tambahan | ✅ | tabel 3.2/3.3; data hanya `SampleData` |
 
-## 4. Skeptical review (3 putaran)
+## 4. Skeptical review (kronologis)
 
 ### Putaran 1 — implementasi awal & audit cakupan
 
@@ -522,18 +528,20 @@ Temuan yang diperbaiki:
 - **LOW** Toast memakai font-size tetap meski `fontScale = 2`. → diskalakan dengan
   `--font-scale`.
 
-### Putaran 3 — regresi penuh setelah perbaikan
+### Putaran 3 — regresi penuh setelah perbaikan (commit `9649426`)
 
 - Menjalankan ulang seluruh suite (`test_flows` 97, `test_extra` 34, `test_round2` 25,
-  `test_round3` 11) dan render 97 state (`shoot_all`): **0 FAIL, 0 error console, 0 request
-  non-lokal, 0 overflow**.
+  `test_round3` 11) dan render 97 state saat itu (`shoot_all`; setelah state orphan
+  `answer-text-only` dihapus pada putaran 5 menjadi 96): **0 FAIL, 0 error console,
+  0 request non-lokal, 0 overflow**.
 - Pemeriksaan ulang `node --check`, 32/32 ikon, 5/5 font, dan ruang lingkup diff.
-- Tidak ada temuan **BLOCKER/HIGH/MEDIUM** tersisa. Temuan LOW/penyimpangan yang tersisa
-  didokumentasikan di bagian 5 (sebagian besar keterbatasan platform web/pendekatan visual yang
-  tidak dapat diverifikasi tanpa emulator).
+- Pada putaran 3 tidak ada temuan yang diketahui; **review independen terpisah kemudian
+  menemukan 1 BLOCKER, 1 HIGH, 2 MEDIUM, 8 LOW pada commit `9649426`** (lihat putaran 5).
+  Klaim "tidak ada BLOCKER/HIGH/MEDIUM" di putaran ini berlaku untuk temuan internal saat
+  itu, bukan final.
 
-**Verdict putaran 3:** APPROVE dengan catatan penyimpangan terdokumentasi; tidak ada
-BLOCKER/HIGH/MEDIUM yang belum diperbaiki.
+**Verdict putaran 3 (saat itu):** APPROVE dengan catatan penyimpangan terdokumentasi; temuan
+review independen ditindaklanjuti pada putaran 5.
 
 ### Putaran 4 — penyesuaian setelah screenshot emulator API 35
 
@@ -586,12 +594,76 @@ Temuan yang diperbaiki:
   bawah panel Share ikut tergambar (acuan flow 41 bg sampai 409.9); selisih ini dicatat, bukan
   bug logika.
 
-Skeptis review mandiri (`skeptical-review`): scope hanya `docs/design/prototype/`; seluruh
-syarat 1–8 terpenuhi; `node --check` lulus; 97 route + 167 assertion lulus ulang; tidak ada
-BLOCKER/HIGH/MEDIUM tersisa. Sisa selisih bersifat pembulatan density perangkat/browser dan
-artefak preview (bagian 5).
+Skeptis review mandiri (`skeptical-review`) untuk temuan visual putaran 4: scope hanya
+`docs/design/prototype/`; seluruh syarat visual 1–8 terpenuhi; `node --check` lulus; 96 route
++ 167 assertion suite lama lulus ulang; selisih yang tersisa saat itu terbatas pada pembulatan
+density perangkat/browser dan artefak preview (bagian 5). Review independen terpisah
+kemudian menemukan masalah perilaku pada commit `9649426` yang belum tercakup temuan visual;
+semuanya diperbaiki pada putaran 5 (di bawah).
 
-**Verdict putaran 4:** APPROVE dengan catatan penyimpangan terdokumentasi.
+**Verdict putaran 4 (untuk temuan visual):** APPROVE dengan catatan penyimpangan
+terdokumentasi; disupersede oleh putaran 5 untuk temuan review independen.
+
+### Putaran 5 — temuan review independen (`/tmp/sipasti-independent-review.md`)
+
+Sumber: laporan reviewer independen pada commit `9649426` (1 BLOCKER, 1 HIGH, 2 MEDIUM,
+8 LOW + overclaim dokumentasi). Semua ditindaklanjuti:
+
+- **BLOCKER-1** Batal/scrim/Escape dialog Help/Rename/Delete tidak menutup karena
+  `closeOverlayThenRender` hanya mengosongkan `app.dialog` tanpa render/sync. →
+  `closeOverlayThenRender` kini membersihkan popup, menghitung ulang route, `render()`, dan
+  `syncCurrentHistoryWithRoute()`; listener Escape dipindah ke `window` agar bekerja tanpa
+  fokus di dalam field; diuji Batal/scrim/Escape/Back untuk Help, Rename, Delete, Feedback di
+  Chat Main dan Share (`test_review`).
+- **HIGH-1** Deep link `#/chat/answer/rating-down` dan `rating-none` merender UP karena
+  `applyChatOverlay` tidak menangani keduanya. → ditambahkan kasus overlay yang mengubah
+  `rating` + `serverRating` jawaban terakhir dan arsip; diuji aria-pressed, ikon filled/outline,
+  tint primary/error/muted, dan klik balik (`test_review`).
+- **MEDIUM-1** Browser Back dengan dialog/menu/feedback terbuka langsung pindah layar. →
+  `popstate` mendeteksi popup terbuka pada Chat/Share, menutup popup teratas, mempertahankan
+  layar, membersihkan hash, dan mendorong entry live sehingga Back berikutnya baru pindah layar
+  (atau menutup panel Share); Escape di Share saat menu terbuka menutup menu dulu. Diuji
+  menu/dialog/feedback di Chat dan dialog+panel di Share (`test_review`).
+- **MEDIUM-2** `openChatFromList()` tidak memanggil `recalcSuggestions`, sehingga riwayat
+  dengan keranjang menunggu memakai saran tersimpan. → dipanggil setelah memuat chat (juga
+  `homeAsk`); repro baris 1 → COMPARE dan baris 2 → FIRST lulus (`test_review`).
+- **LOW-1** Ikon link header sources memakai tint `onSurfaceVariant`; → kelas `tint-muted`
+  (`#8AA3CA`) sesuai `AnswerView.kt:178-183`; diverifikasi computed color (`test_review`).
+- **LOW-2** `TextButton` tanpa min-width 58; → `.text-btn { min-width:58px }` sudah ada;
+  diverifikasi tombol Oke/notice/dialog ≥58px (`test_review`, pengukuran emulator).
+- **LOW-3** `retryAsk()` menghapus notice ViewModel; → baris `chat.notice = null` dihapus;
+  diuji notice bertahan setelah Retry (`test_review`).
+- **LOW-4** Key-missing + fixture Share `loadingItem` tetap memuat selamanya; → `simulateShare`
+  mengubah item apa pun menjadi error `missing_key` saat `isKeyMissing` (seperti
+  `BasketRepository.load` → `preview` melempar `MissingKey`); diuji 0 loading + 1 error card
+  (`test_review`).
+- **LOW-5** State chat orphan `#/chat/answer-text-only` dihapus dari snapshot, `CHAT_BASE_NAMES`,
+  toolbar, README, dan dokumen; komponen `#/component/answer-text-only` tetap ada. Toolbar
+  sekarang 97 tombol / 96 hash unik (`test_review`, `shoot_all` 96/96).
+- **LOW-6** Membuka chat lain saat job berjalan tidak membatalkan timer; →
+  `clearJobTimers()` + `app.job = null` di `openChatFromList()`; diuji hash/streaming tidak
+  berubah setelah 3,7 detik (`test_review`).
+- **LOW-7** State lokal ChatRoute/ChatScreen bocor antar layar/Share; → `resetChatLocalUi()`
+  (input, dialog, menu, rename, sources, feedbackText) dipanggil saat keluar Chat, buka/tutup
+  Share, Back/Forward, dan Home CTA; `enterShareViewModel()`/`restoreMainViewModel()` memisahkan
+  `notice` dan `feedback` Main vs Share (repository/archive/basket/messages/rating-failure tetap
+  bersama seperti Kotlin). Diuji input/dialog/menu tidak bocor ke Share dan notice Share tidak
+  bocor ke Main (`test_review`).
+- **LOW-8** Judul Home empty tanpa padding 4dp dan border bawah panel Share 1dp sudah
+  diselesaikan pada commit `1772053` (selector `.history-list .history-title` dan inset shadow
+  semua sisi); diverifikasi ulang computed padding/box-shadow (`test_review`).
+- **LOW-9** Dokumentasi: alias `--surface-dim`/`--surface-bright` ditambahkan ke CSS dan tabel
+  token; klaim VERIFICATION/README dikoreksi (rating, Back popup, jumlah route 96, durasi menu
+  M3 scale 120ms/alpha 30ms masuk dan 74ms/75ms keluar, scoping notice/feedback, overview
+  review); test evidence diperbarui (suite lama 167 + review 86 assertion, 96/96 render).
+
+Verifikasi ulang putaran 5: `node --check` lulus; `shoot_all` 96/96 route, 0 error/request/
+overflow; `test_flows` 97, `test_extra` 34, `test_round2` 25, `test_round3` 11, `test_review`
+86 assertion **PASS**, 0 FAIL. Diff hanya `docs/design/prototype/`.
+
+**Verdict putaran 5:** APPROVE — seluruh BLOCKER/HIGH/MEDIUM temuan review independen dan
+LOW yang disyaratkan sudah diperbaiki dan diuji; sisa penyimpangan terdokumentasi di bagian 5
+(keterbatasan platform web, pembulatan density, artefak preview/emulator).
 
 ## 5. Penyimpangan / perkiraan yang diketahui
 
@@ -625,8 +697,10 @@ artefak preview (bagian 5).
    berlatar `#071021`; `PreviewActivity` Android menampilkan status bar sistem yang didekati
    shell.
 7. **DropdownMenu:** posisi `top: safeTop+55px`, `right:16px`, item 48dp bodyMedium, lebar
-   intrinsik 156.6 vs acuan 158.9dp (~2.3dp lebih sempit). Animasi masuk 120ms
-   `cubic-bezier(0,0,0.2,1)` scale 0.8→1; keluar instan (tidak dianimasikan 75ms).
+   intrinsik 156.6 vs acuan 158.9dp (~2.3dp lebih sempit). Material3 1.3.1 menganimasikan
+   scale masuk 120ms `cubic-bezier(0,0,0.2,1)` + alpha masuk 30ms, lalu keluar scale
+   ~74ms+1ms dan alpha 75ms; prototipe menganimasikan scale+alpha bersama 120ms dan keluar
+   instan.
 8. **Panel Share:** backdrop netral `#071021` + scrim 50% (`#01050E`), tanpa halaman
    Tokopedia/Shopee palsu; sudut luar `(4,11,23)` cocok preview emulator. Tinggi 90%/100%
    (`<600dp`) dan border inset cocok flow 32/41. `preview-SharePanelLandscapePreview`
@@ -636,11 +710,17 @@ artefak preview (bagian 5).
    fase animasi berbeda dari screenshot emulator (yang tertangkap sebagai titik).
 10. **Tanpa keyboard Android:** sesuai kontrak tidak ada keyboard tiruan; `imePadding()` dan
     perubahan `isVeryShort`/tinggi keranjang saat keyboard terbuka tidak disimulasikan.
-11. **State ViewModel panel Share vs MainActivity:** prototipe memakai satu state aplikasi
-    in-memory; notice `ChatViewModel` bisa terbawa setelah panel ditutup, sedangkan di Android
-    ShareActivity dan MainActivity punya ViewModel terpisah dengan repository bersama.
+11. **State ViewModel panel Share vs MainActivity:** prototipe memakai satu objek app
+    in-memory, tetapi `notice` dan `feedback` ViewModel kini dipisah saat masuk/keluar Share
+    (`enterShareViewModel()`/`restoreMainViewModel()`) sehingga notice Share tidak terbawa ke
+    Main dan draft Main dipulihkan saat kembali. `isRatingFailed` tetap dibagi bersama seperti
+    `ChatState` repository Kotlin. State lokal `ChatRoute`/`ChatScreen` (input, dialog, menu,
+    feedbackText, sources) di-reset saat pindah Share/Main/Home, sehingga draft teks lokal Main
+    yang masih diketik tidak dipertahankan kembali setelah menutup Share (di Android
+    `ChatRoute` Main tetap hidup di belakang ShareActivity).
 12. **Tutup panel Share lewat Back browser:** langsung kembali tanpa animasi turun 300ms;
-    Tutup/gestur/tap scrim memakai animasi 300ms.
+    Tutup/gestur/tap scrim memakai animasi 300ms. Jika dialog/menu Share terbuka, Back pertama
+    menutup popup dan tetap di panel; Back berikutnya menutup panel.
 13. **Toast/chooser Android:** fallback `"Tidak ada aplikasi untuk membuka link ini."` dan
     chooser `"Bagikan jawaban"` tidak disimulasikan; link membuka tab baru dan bagikan memakai
     `navigator.share`/salin + toast. Toast teks mengikuti `--font-scale`; posisinya pendekatan.
@@ -662,6 +742,10 @@ artefak preview (bagian 5).
   terlihat pada diff piksel otomatis yang membandingkan posisi absolut.
 - Textarea feedback pada font 200% dengan >2 baris memakai pendekatan leading; 100% dan
   dialog error sudah cocok.
+- Saat berpindah Share↔Main, draft input/feedback lokal Main tidak dipulihkan (hanya
+  `notice`/`feedback` ViewModel yang dipulihkan); di Android `ChatRoute` Main tetap hidup di
+  belakang ShareActivity. Ini penyimpangan platform web yang didokumentasikan, bukan alur
+  utama kontrak.
 - Perilaku sentuh multi-jari/nested scroll panel Share di perangkat sentuh nyata tidak diuji
   (diuji dengan pointer mouse/Playwright). Screenshot alur dengan keyboard Android (34/40/42/56/
   64) tidak dapat direplikasi karena kontrak tidak menyertakan keyboard tiruan.

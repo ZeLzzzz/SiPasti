@@ -365,7 +365,79 @@
       shareOpenedLive: false,
       job: null,
       toastTimer: null,
+      mainVm: null,
     };
+  }
+  function resetChatLocalUi(app) {
+    if (!app) return;
+    app.input = '';
+    app.dialog = null;
+    app.menuOpen = false;
+    app.renameText = '';
+    app.feedbackText = '';
+    app.sourcesOpen = {};
+  }
+  function hasOpenPopup(app) {
+    return !!(app && (app.dialog || (app.feedback && app.feedback.isOpen) || app.menuOpen));
+  }
+  function clearTopPopup(app) {
+    if (!app) return false;
+    if (app.dialog) {
+      app.dialog = null;
+      return true;
+    }
+    if (app.feedback && app.feedback.isOpen) {
+      if (ACTIVE_FEEDBACK_TIMER) {
+        clearTimeout(ACTIVE_FEEDBACK_TIMER);
+        ACTIVE_FEEDBACK_TIMER = null;
+      }
+      app.feedback.isOpen = false;
+      app.feedback.isSending = false;
+      return true;
+    }
+    if (app.menuOpen) {
+      app.menuOpen = false;
+      return true;
+    }
+    return false;
+  }
+  function enterShareViewModel(app) {
+    if (!app.mainVm) {
+      const mainFb = clone(app.feedback);
+      if (mainFb.isSending) {
+        mainFb.isSending = false;
+        mainFb.errorMessage = null;
+      }
+      app.mainVm = {
+        notice: app.chat ? app.chat.notice : null,
+        feedback: mainFb,
+        feedbackText: app.feedbackText,
+      };
+    }
+    if (ACTIVE_FEEDBACK_TIMER) {
+      clearTimeout(ACTIVE_FEEDBACK_TIMER);
+      ACTIVE_FEEDBACK_TIMER = null;
+    }
+    if (app.chat) app.chat.notice = null;
+    app.feedback = emptyFeedback();
+    app.feedbackText = '';
+  }
+  function restoreMainViewModel(app) {
+    if (!app) return;
+    if (ACTIVE_FEEDBACK_TIMER) {
+      clearTimeout(ACTIVE_FEEDBACK_TIMER);
+      ACTIVE_FEEDBACK_TIMER = null;
+    }
+    if (app.mainVm) {
+      if (app.chat) app.chat.notice = app.mainVm.notice;
+      app.feedback = app.mainVm.feedback || emptyFeedback();
+      app.feedbackText = app.mainVm.feedbackText || '';
+      app.mainVm = null;
+    } else {
+      if (app.chat) app.chat.notice = null;
+      app.feedback = emptyFeedback();
+      app.feedbackText = '';
+    }
   }
   function makeSession(overrides) {
     const base = {
@@ -469,11 +541,6 @@
           messages: [sampleCompareQuestion(), sampleAnswer('UP')],
           suggestions: clone(SAMPLE.suggestions),
           serverSuggestions: clone(SAMPLE.suggestions),
-        });
-        break;
-      case 'answer-text-only':
-        chat = emptyChat({
-          messages: [sampleAnswerTextOnly()],
         });
         break;
       case 'answer-sources-only': {
@@ -603,6 +670,20 @@
       case 'notice-no-link':
         chat.notice = NO_LINK_NOTICE;
         break;
+      case 'rating-down':
+      case 'rating-none': {
+        const target = overlay === 'rating-down' ? 'DOWN' : 'NONE';
+        for (let i = chat.messages.length - 1; i >= 0; i--) {
+          const m = chat.messages[i];
+          if (m && m.kind === 'sipasti') {
+            m.rating = target;
+            m.serverRating = target;
+            break;
+          }
+        }
+        if (app.archive && app.archive.chats && app.archive.chats.length) updateSavedInPlace(app);
+        break;
+      }
       case 'notice-rating-failed':
         chat.isRatingFailed = true;
         break;
@@ -655,11 +736,10 @@
 
   const CHAT_BASE_NAMES = [
     'empty', 'loading', 'two-cards', 'working', 'working-empty', 'streaming',
-    'answer', 'answer-text-only', 'answer-sources-only', 'answer-rating-down',
-    'answer-rating-none', 'error', 'error-session', 'error-too-many', 'error-storage',
-    'error-too-slow', 'error-wrong-key', 'error-missing-key', 'error-server',
-    'error-interrupted', 'key-missing', 'basket-failed', 'basket-gone',
-    'basket-nameless', 'basket-problem',
+    'answer', 'answer-sources-only', 'answer-rating-down', 'answer-rating-none',
+    'error', 'error-session', 'error-too-many', 'error-storage', 'error-too-slow',
+    'error-wrong-key', 'error-missing-key', 'error-server', 'error-interrupted',
+    'key-missing', 'basket-failed', 'basket-gone', 'basket-nameless', 'basket-problem',
   ];
   const CHAT_BASE_SET = new Set(CHAT_BASE_NAMES);
 
@@ -738,6 +818,8 @@
     const saved = app.archive.chats.find((c) => c.id === chatId);
     if (!saved) return app.chat;
     if (app.chat.id === chatId) return app.chat;
+    clearJobTimers();
+    app.job = null;
     let chat;
     if (saved.messages && saved.messages.length > 0) {
       chat = emptyChat({
@@ -773,9 +855,12 @@
     app.archive.currentId = chatId;
     app.menuOpen = false;
     app.dialog = null;
+    app.input = '';
+    app.renameText = '';
     app.sourcesOpen = {};
     app.feedback = emptyFeedback();
     app.feedbackText = '';
+    recalcSuggestions(app);
     return chat;
   }
 
@@ -970,11 +1055,26 @@
     return 'empty';
   }
 
+  function chatOverlayName(app) {
+    if (!app) return null;
+    if (app.dialog) return app.dialog;
+    if (app.feedback && app.feedback.isOpen) {
+      if (app.feedback.isSending) return 'feedback-sending';
+      if (app.feedback.errorMessage) return 'feedback-error';
+      return 'feedback';
+    }
+    if (app.menuOpen) return 'menu';
+    if (Object.keys(app.sourcesOpen || {}).some((k) => app.sourcesOpen[k])) return 'sources-open';
+    return null;
+  }
+
   function routeForSession(session) {
     const opt = { font200: session.font200, landscape: session.landscape };
     const screen = session.screen;
     if (screen === 'share') {
       const parts = ['share', session.landscape ? 'landscape' : 'portrait', session.chatKey || 'empty'];
+      const overlay = chatOverlayName(session.app);
+      if (overlay) parts.push(overlay);
       if (opt.font200) parts.push('font200');
       return '/' + parts.join('/');
     }
@@ -992,13 +1092,8 @@
     }
     if (screen === 'chat') {
       const parts = ['chat', session.chatKey || chatKeyForApp(session.app)];
-      if (session.app.dialog) parts.push(session.app.dialog);
-      else if (session.app.feedback.isOpen) {
-        if (session.app.feedback.isSending) parts.push('feedback-sending');
-        else if (session.app.feedback.errorMessage) parts.push('feedback-error');
-        else parts.push('feedback');
-      } else if (session.app.menuOpen) parts.push('menu');
-      else if (Object.keys(session.app.sourcesOpen).some((k) => session.app.sourcesOpen[k])) parts.push('sources-open');
+      const overlay = chatOverlayName(session.app);
+      if (overlay) parts.push(overlay);
       return finalizeRoute(parts, opt);
     }
     if (screen === 'component') {
@@ -1079,7 +1174,6 @@
       title: 'Chat runtime: basket, notice, rating, menu, dialog, toast, error',
       items: [
         { label: 'Chat · Sedang bekerja (belum ada langkah)', route: '/chat/working-empty' },
-        { label: 'Chat · Jawaban teks saja', route: '/chat/answer-text-only' },
         { label: 'Chat · Jawaban sumber saja (tanpa kartu)', route: '/chat/answer-sources-only' },
         { label: 'Chat · Kartu gagal', route: '/chat/basket-failed' },
         { label: 'Chat · Kartu hilang', route: '/chat/basket-gone' },
@@ -1610,7 +1704,7 @@
       '" aria-expanded="' +
       (isOpen ? 'true' : 'false') +
       '">' +
-      icon('link', 18) +
+      icon('link', 18, 'tint-muted') +
       '<span class="sources-label t-label-large">' +
       esc(label) +
       '</span>' +
@@ -2938,11 +3032,28 @@
     }
     render();
   }
-  function loadFromLocation() {
+  function loadFromLocation(opts) {
+    const fromPopstate = !!(opts && opts.fromPopstate);
     const before = session;
+    const st = window.history.state;
+    // Di Compose, Back menutup AlertDialog/DropdownMenu lebih dulu sebelum pindah layar.
+    if (
+      fromPopstate &&
+      before &&
+      (before.screen === 'chat' || before.screen === 'share') &&
+      hasOpenPopup(before.app)
+    ) {
+      clearTopPopup(before.app);
+      const route = routeForSession(before);
+      const parent = st && st.route ? st.route : st && st.parentRoute != null ? st.parentRoute : null;
+      CURRENT_LIVE = true;
+      currentRoute = route;
+      window.history.pushState(historyStateFor(route, parent, true), '', '#' + route);
+      render();
+      return;
+    }
     clearAllSimTimers();
     CLOSING_SHARE = false;
-    const st = window.history.state;
     const wasLive = CURRENT_LIVE;
     if (st && st.route && st.snapshot) {
       const target = clone(st.snapshot);
@@ -2954,7 +3065,16 @@
         appScreens.includes(before.screen) &&
         ['onboarding', 'home', 'settings', 'chat'].includes(target.screen)
       ) {
-        target.app = before.app;
+        const sharedApp = before.app;
+        if (before.screen === 'share' && target.screen !== 'share') {
+          resetChatLocalUi(sharedApp);
+          restoreMainViewModel(sharedApp);
+        } else if (before.screen === 'chat' && target.screen !== 'chat' && target.screen !== 'share') {
+          resetChatLocalUi(sharedApp);
+        } else if (target.screen === 'chat' && before.screen !== 'chat' && before.screen !== 'share') {
+          resetChatLocalUi(sharedApp);
+        }
+        target.app = sharedApp;
         if (target.screen === 'chat' && target.app.chat) {
           target.chatKey = chatKeyForApp(target.app);
         }
@@ -3023,6 +3143,9 @@
   }
   function homeAsk() {
     const app = session.app;
+    resetChatLocalUi(app);
+    app.feedback.isOpen = false;
+    recalcSuggestions(app);
     session.screen = 'chat';
     session.chatKey = chatKeyForApp(app);
     app.pendingScrollQuestion = true;
@@ -3044,9 +3167,9 @@
       return;
     }
     const app = session.app;
-    app.menuOpen = false;
-    app.dialog = null;
+    resetChatLocalUi(app);
     app.feedback.isOpen = false;
+    app.feedback.isSending = false;
     session.screen = 'home';
     navigateSession(homeRouteFor(app, optionsOfSession()), {});
   }
@@ -3307,7 +3430,6 @@
     chat.error = null;
     chat.suggestions = [];
     chat.isRatingFailed = false;
-    chat.notice = null;
     app.sourcesOpen = {};
     app.menuOpen = false;
     app.dialog = null;
@@ -3545,13 +3667,14 @@
     if (session.screen === 'share') return;
     const app = session.app;
     const prev = currentRoute;
-    app.shareReturnRoute =
+    const fromMainScreen =
       session.screen === 'onboarding' ||
       session.screen === 'home' ||
       session.screen === 'settings' ||
-      session.screen === 'chat'
-        ? prev
-        : null;
+      session.screen === 'chat';
+    enterShareViewModel(app);
+    resetChatLocalUi(app);
+    app.shareReturnRoute = fromMainScreen ? prev : null;
     session.screen = 'share';
     session.chatKey = shareRouteKey(app);
     const route = routeForSession(session);
@@ -3568,6 +3691,8 @@
     }
     CLOSING_SHARE = false;
     const app = session.app;
+    resetChatLocalUi(app);
+    restoreMainViewModel(app);
     const target = app.shareReturnRoute;
     const options = optionsOfSession();
     let targetScreen = 'home';
@@ -3625,6 +3750,8 @@
     setTimeout(finishCloseShare, 300);
   }
   function simulateShare() {
+    const wasShare = session.screen === 'share';
+    if (!wasShare) openSharePanel();
     const app = session.app;
     const fixture = TOOLS.shareFixture;
     if (fixture === 'noLink') {
@@ -3636,7 +3763,7 @@
       } else if (app.basket.length >= 3) {
         app.chat.notice = FULL_NOTICE;
       } else {
-        if (app.isKeyMissing && item.preview != null) {
+        if (app.isKeyMissing) {
           item.preview = null;
           item.errorMessage = ERROR_MESSAGES.missing_key;
         }
@@ -3645,15 +3772,11 @@
         recalcSuggestions(app);
       }
     }
-    if (session.screen === 'share') {
-      session.chatKey = shareRouteKey(app);
-      currentRoute = routeForSession(session);
-      render();
-      syncCurrentHistoryWithRoute(currentRoute);
-      return;
-    }
+    session.chatKey = shareRouteKey(app);
     currentRoute = routeForSession(session);
-    openSharePanel();
+    if (!wasShare) PLAY_SHARE_OPEN_ANIMATION = !prefersReducedMotion();
+    render();
+    syncCurrentHistoryWithRoute(currentRoute);
   }
   function resetCurrent() {
     clearAllSimTimers();
@@ -3769,13 +3892,14 @@
   function closeOverlayThenRender() {
     const app = session.app;
     if (app.dialog) app.dialog = null;
-    else if (app.feedback.isOpen) closeFeedbackDialog();
-    else if (app.menuOpen) {
-      app.menuOpen = false;
-      currentRoute = routeForSession(session);
-      render();
-      syncCurrentHistoryWithRoute(currentRoute);
-    }
+    else if (app.feedback.isOpen) {
+      closeFeedbackDialog();
+      return;
+    } else if (app.menuOpen) app.menuOpen = false;
+    else return;
+    currentRoute = routeForSession(session);
+    render();
+    syncCurrentHistoryWithRoute(currentRoute);
   }
 
   function handleClick(event) {
@@ -4021,12 +4145,12 @@
   function handleKeydown(event) {
     if (event.key !== 'Escape') return;
     if (!phoneApp) return;
-    if (session.screen === 'share' && !session.app.dialog && !session.app.feedback.isOpen) {
-      closeSharePanel();
+    if (hasOpenPopup(session.app)) {
+      closeOverlayThenRender();
       return;
     }
-    if (session.app.dialog || session.app.feedback.isOpen || session.app.menuOpen) {
-      closeOverlayThenRender();
+    if (session.screen === 'share') {
+      closeSharePanel();
     }
   }
 
@@ -4131,9 +4255,9 @@
     }
     phoneApp.addEventListener('click', handleClick);
     phoneApp.addEventListener('input', handleInput);
-    phoneApp.addEventListener('keydown', handleKeydown);
+    window.addEventListener('keydown', handleKeydown);
     bindShareDrag();
-    window.addEventListener('popstate', loadFromLocation);
+    window.addEventListener('popstate', () => loadFromLocation({ fromPopstate: true }));
     window.addEventListener('hashchange', () => {
       const hashRoute = (location.hash || '').replace(/^#/, '') || '/onboarding';
       if (hashRoute !== currentRoute) loadFromLocation();

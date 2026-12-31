@@ -95,7 +95,7 @@ sebagai state akhir yang tenang (settled) untuk screenshot.
   (siap Moondrop/Handsfree/Shopee, memuat, gagal, hilang, tanpa nama, atau teks tanpa link),
   lalu `Share barang ini`. Bisa juga `Buka panel Share` tanpa menambah barang. Share saat panel
   masih terbuka (barang kedua/ketiga/keempat) didukung seperti `onNewIntent`.
-- **Daftar state & deep link**: 98 tombol state di toolbar (97 hash unik; `#/chat/error` muncul
+- **Daftar state & deep link**: 97 tombol state di toolbar (96 hash unik; `#/chat/error` muncul
   di grup preview dan runtime). Klik memuat state kanonik (settled). Semua hash juga bisa
   dibuka langsung lewat address bar. Browser Back/Forward mengikuti riwayat hash.
 - **Pemilih state tidak muncul di dalam layar HP**; di viewport < 900px toolbar menjadi panel
@@ -113,10 +113,10 @@ sebagai state akhir yang tenang (settled) untuk screenshot.
   `feedback`, `feedback-sending`, `feedback-error`, `toast-copied`, `toast-deleted`.
   Contoh: `#/share/portrait/answer/menu`, `#/chat/error/help`.
 - State chat dasar: `empty`, `loading`, `two-cards`, `working`, `working-empty`, `streaming`,
-  `answer`, `answer-text-only`, `answer-sources-only`, `answer-rating-down`, `answer-rating-none`,
-  `error`, `error-session`, `error-too-many`, `error-storage`, `error-too-slow`,
-  `error-wrong-key`, `error-missing-key`, `error-server`, `error-interrupted`, `key-missing`,
-  `basket-failed`, `basket-gone`, `basket-nameless`, `basket-problem`.
+  `answer`, `answer-sources-only`, `answer-rating-down`, `answer-rating-none`, `error`,
+  `error-session`, `error-too-many`, `error-storage`, `error-too-slow`, `error-wrong-key`,
+  `error-missing-key`, `error-server`, `error-interrupted`, `key-missing`, `basket-failed`,
+  `basket-gone`, `basket-nameless`, `basket-problem`.
 - State komponen besar: `basket-ready-single` (1 kartu; preview `fontScale = 2f`) dan
   `chat-input-largefont` (2 anak tanpa jarak; preview `fontScale = 2f`).
 
@@ -186,7 +186,6 @@ Daftar lengkap seluruh state yang tercantum di toolbar:
 | Deep link | State |
 |---|---|
 | `#/chat/working-empty` | Chat · Sedang bekerja (belum ada langkah) |
-| `#/chat/answer-text-only` | Chat · Jawaban teks saja |
 | `#/chat/answer-sources-only` | Chat · Jawaban sumber saja (tanpa kartu) |
 | `#/chat/basket-failed` | Chat · Kartu gagal |
 | `#/chat/basket-gone` | Chat · Kartu hilang |
@@ -269,6 +268,13 @@ Daftar lengkap seluruh state yang tercantum di toolbar:
 - Hash history: navigasi layar mendorong entry history; perubahan overlay/isi layar memakai
   `replaceState` dengan hash yang bisa dibagikan; Back/Forward browser memulihkan layar dan
   menyatukan data aplikasi bersama (repository in-memory) seperti ShareActivity/MainActivity.
+  Browser Back saat dialog/menu/feedback terbuka menutup popup terlebih dahulu dan tetap di
+  layar saat ini (hash ikut bersih); Back berikutnya baru pindah layar / menutup panel Share.
+  Batal, klik scrim, Escape, dan Back sama-sama menutup dialog lalu me-render ulang layar.
+  Input, dialog, menu, rename, sources, dan `feedbackText` (state lokal `ChatRoute`/`ChatScreen`)
+  di-reset saat meninggalkan Chat ke Home atau membuka Share; `notice` dan `feedback` ViewModel
+  dipisah antara Main dan Share, sedangkan `isRatingFailed` tetap dibagi lewat repository
+  seperti `ChatState` di Kotlin.
 - Tidak ada `fetch`/XHR/gambar remote/font remote. Satu-satunya aktivitas jaringan adalah tab baru
   saat pengguna mengeklik link produk/markdown/sumber (URL `SampleData`).
 - `navigator.share` dipakai bila tersedia; jika tidak, jawaban disalin ke clipboard dan toast
@@ -311,18 +317,24 @@ Ringkasnya:
 5. **Preview komponen & dialog** kini penuh mulai y=0 di belakang chrome perangkat dan
    berlatar `#071021`; status bar sistem Android didekati dengan chrome shell.
 6. **Menu**: posisi `top: safeTop + 55px`, `right: 16px`, item `bodyMedium` 48dp, lebar
-   intrinsik ~2px lebih sempit dari emulator (156.6 vs 158.9dp); animasi masuk 120ms
-   scale 0.8→1, keluar instan.
+   intrinsik ~2px lebih sempit dari emulator (156.6 vs 158.9dp). Material3 1.3.1
+   menganimasikan skala masuk 120ms (`LinearOutSlowInEasing`) dan alpha masuk 30ms, keluar
+   skala ~74ms+1ms dan alpha 75ms; prototipe menganimasikan skala+alpha bersama 120ms dan
+   keluar instan (didokumentasikan).
 7. **Panel Share**: backdrop netral `#071021` + scrim 50% (sudut preview emulator cocok
    `(4,11,23)`), tanpa halaman Tokopedia/Shopee palsu. `preview-SharePanelLandscapePreview`
    emulator sebenarnya portrait karena metadata diabaikan; route landscape prototipe tetap
    891×411.
 8. Animasi CSS (sumber, tombol gulir, item pesan, spinner, shadow elevasi, ripple) adalah
-   pendekatan; tanpa keyboard Android tiruan; ViewModel panel Share disatukan; tutup panel
-   lewat Back langsung tanpa animasi; fallback Toast/chooser Android tidak disimulasikan;
-   `retryAfterSeconds` 60 detik; `WorkingView` tanpa timer detik sesuai Kotlin.
+   pendekatan; tanpa keyboard Android tiruan; tutup panel Share lewat Back/gestur langsung
+   tanpa menunggu animasi (kecuali tombol/pegangan yang memutar 300ms); fallback Toast/chooser
+   Android tidak disimulasikan; `retryAfterSeconds` 60 detik; `WorkingView` tanpa timer detik
+   sesuai Kotlin. `notice`/`feedback` sudah dipisah Main vs Share; `isRatingFailed` tetap
+   dibagi bersama karena di Kotlin berada di `ChatState` repository. Saat berpindah Share↔Main,
+   draft teks `feedbackText`/input/dialog/menu lokal tidak dipertahankan (di Android
+   `ChatRoute` Main tetap hidup di belakang ShareActivity).
 
 ## Verifikasi
 
 Lihat [`VERIFICATION.md`](VERIFICATION.md) untuk matriks audit 1:1 lengkap, hasil perintah
-verifikasi, dan status review skeptis 3 putaran.
+verifikasi, dan status review skeptis (4 putaran visual + putaran review independen).
