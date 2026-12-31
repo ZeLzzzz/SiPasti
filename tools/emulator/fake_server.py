@@ -25,7 +25,8 @@ PROPOSAL_PRODUCT = {
 
 
 def iso_utc(dt=None):
-    return (dt or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    value = dt or datetime.now(timezone.utc)
+    return value.strftime("%Y-%m-%dT%H:%M:%S.") + f"{value.microsecond // 1000:03d}Z"
 
 
 def valid_uuid(value):
@@ -173,7 +174,13 @@ class Handler(BaseHTTPRequestHandler):
                 existing = Handler.watches.get(watch_id)
                 if existing:
                     if existing["device_id"] == device_id:
-                        return self.reply_json(200, existing["watch"])
+                        watch = existing["watch"]
+                        if "target_price_idr" in body:
+                            watch["target_price_idr"] = body["target_price_idr"]
+                        if "days" in body and body["days"] in VALID_DAYS:
+                            watch["ends_at"] = iso_utc(now + timedelta(days=body["days"]))
+                        watch["last_checked_at"] = iso_utc(now)
+                        return self.reply_json(200, watch)
                     return self.reply_json(404, {"error": "not found", "code": "WATCH_NOT_FOUND"})
 
                 proposal = Handler.proposals.get(watch_id)
@@ -259,7 +266,7 @@ class Handler(BaseHTTPRequestHandler):
 
         answer = (
             "Harga Logitech Pebble 2 M350s sekarang **Rp373.000**. "
-            "Aku bisa ajukan pantauan kalau harganya turun ke **Rp350.000** atau kurang — "
+            "Aku bisa ajukan pantauan kalau harganya turun ke **Rp350.000** atau kurang, "
             "setujui dulu lewat kartu di bawah ya."
         )
         done_payload = {

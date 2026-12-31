@@ -740,7 +740,7 @@ def price_watch():
         shot("83-pantau-izin-notifikasi")
         tap("Allow")
     scroll_to("Dipantau")
-    wait("Cek pertama: Rp373.000")
+    wait("Cek pertama Rp373.000")
     wait("Rp340.000")
     shot("84-pantau-disetujui")
 
@@ -786,18 +786,28 @@ def price_watch():
     wait("Pantauan harga", exact=True)
     wait("Harga tercapai")
     wait("Harga terakhir Rp335.000")
+    wait("Hapus", exact=True)
     shot("89-pantau-tercapai-beranda")
 
-    # Berhenti meminta konfirmasi sekali lalu menghapus bagian Pantauan harga.
-    tap("Berhenti")
-    wait("Hentikan pantauan?")
-    shot("90-pantau-dialog-berhenti")
-    tap("Berhenti")
+    # Kembali ke chat sesudah harga tercapai: kartu di chat ikut berubah jadi Harga tercapai (bukan Cek pertama).
+    tap("Lanjutkan chat")
+    scroll_to("Harga tercapai")
+    wait("Harga terakhir Rp335.000")
+    gone("Cek pertama")
+    shot("90-pantau-chat-tercapai")
+    tap("Kembali")
+    wait("Pantauan harga", exact=True)
+
+    # Hapus pantauan yang sudah selesai meminta konfirmasi "Hapus dari daftar?".
+    tap("Hapus")
+    wait("Hapus dari daftar?")
+    shot("91-pantau-dialog-hapus")
+    tap("Hapus")
     time.sleep(2)
     gone("Pantauan harga")
-    shot("91-pantau-sesudah-berhenti")
+    shot("92-pantau-sesudah-hapus")
 
-    # Kartu yang sama di panel Share, lalu ditolak.
+    # Kartu yang sama di panel Share: setujui dulu, lalu hentikan lewat Beranda dan cek kartu di chat.
     shop()
     share(SHARE_1)
     wait("Tutup panel")
@@ -807,12 +817,32 @@ def price_watch():
     wait("Harga sekarang Rp373.000")
     wait("Setujui", exact=True)
     wait("Ubah", exact=True)
-    shot("92-pantau-panel-share")
-    tap("Nggak usah")
-    scroll_to("Nggak dipantau")
-    shot("93-pantau-panel-share-ditolak")
+    shot("93-pantau-panel-share")
+    tap("Setujui")
+    scroll_to("Dipantau")
     tap("Tutup")
     closed("tombol Tutup sesudah pengajuan di panel Share")
+
+    # Hentikan pantauan aktif lewat Beranda, lalu kembali ke chat: kartu jadi "Pantauan dihentikan".
+    open_app()
+    wait("Pantauan harga", exact=True)
+    wait("Berhenti", exact=True)
+    tap("Berhenti")
+    wait("Hentikan pantauan?")
+    shot("94-pantau-dialog-berhenti")
+    tap("Berhenti")
+    time.sleep(2)
+    gone("Pantauan harga")
+    tap("Lanjutkan chat")
+    scroll_to("Pantauan dihentikan")
+    shot("95-pantau-chat-dihentikan")
+
+    # Tolak pengajuan baru supaya Nggak dipantau juga terverifikasi.
+    ask("kabarin sekali lagi")
+    scroll_to("Nggak usah")
+    tap("Nggak usah")
+    scroll_to("Nggak dipantau")
+    shot("96-pantau-ditolak")
 
 
 def full_screen():

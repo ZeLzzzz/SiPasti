@@ -31,10 +31,11 @@ class TestApp(
     private val folder: File,
     apiKey: String = "kunci-tes",
     val deviceId: String = UUID.randomUUID().toString(),
+    watchActionTimeoutMillis: Long = SiPastiClient.DEFAULT_WATCH_ACTION_TIMEOUT_MS,
 ) {
     private val main = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val scope = CoroutineScope(SupervisorJob() + main)
-    private val client = SiPastiClient(baseUrl, apiKey, deviceId)
+    private val client = SiPastiClient(baseUrl, apiKey, deviceId, watchActionTimeoutMillis)
 
     var hasAskedNotifications: Boolean = false
     val activeScheduleHistory = mutableListOf<Boolean>()

@@ -5,9 +5,12 @@ import com.satriabajaringan.sipasti.data.model.PriceWatch
 import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.ProposalState
 import com.satriabajaringan.sipasti.data.model.WatchStatus
+import com.satriabajaringan.sipasti.data.remote.SiPastiClient
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.remote.SiPastiJson
 import com.satriabajaringan.sipasti.data.repository.decideWatchNotifications
+import com.satriabajaringan.sipasti.ui.chat.isFirstWatchCheck
+import com.satriabajaringan.sipasti.ui.home.watchRemoveCopy
 import com.satriabajaringan.sipasti.util.messageFor
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
@@ -48,10 +51,11 @@ class PriceWatchTest {
         server.shutdown()
     }
 
-    private fun newApp() = TestApp(
+    private fun newApp(watchActionTimeoutMillis: Long = SiPastiClient.DEFAULT_WATCH_ACTION_TIMEOUT_MS) = TestApp(
         baseUrl = server.url("/").toString().removeSuffix("/"),
         folder = folder.root,
         deviceId = DEVICE_ID,
+        watchActionTimeoutMillis = watchActionTimeoutMillis,
     )
 
     private fun restart() {
@@ -440,5 +444,153 @@ class PriceWatchTest {
         server.enqueue(jsonBody(watchListJson(reached)))
         val secondNotify = app.onMainSuspend { app.watch.checkInBackground() }
         assertTrue(secondNotify.isEmpty())
+    }
+
+    @Test
+    fun `kartu di chat ikut berubah saat harga dicek ulang, tercapai, dihentikan, atau hilang dari server`() {
+        askProposal()
+        val initial = watchJson(
+            status = "active",
+            lastPriceIdr = 373_000,
+            lastCheckedAt = "2027-01-01T10:05:01.000Z",
+        )
+        server.enqueue(jsonBody(initial))
+        server.enqueue(jsonBody(watchListJson(initial)))
+        app.onMain { app.chat.approveProposal(1) }
+        waitProposalState(ProposalState.APPROVED)
+        assertTrue(isFirstWatchCheck(lastAnswer().approvedWatch!!, lastAnswer().firstCheckedAt))
+        server.takeRequest()
+        server.takeRequest()
+
+        // Cek berikutnya memperbarui harga & waktu, bukan lagi "Cek pertama".
+        val checked = watchJson(
+            status = "active",
+            lastPriceIdr = 365_000,
+            lastCheckedAt = "2027-01-01T10:05:30.000Z",
+        )
+        server.enqueue(jsonBody(checked))
+        server.enqueue(jsonBody(watchListJson(checked)))
+        app.onMain { app.watch.checkNow(PROPOSAL_ID) }
+        app.waitForWatches { it.singleOrNull()?.lastPriceIdr == 365_000L }
+        assertEquals(365_000L, lastAnswer().approvedWatch?.lastPriceIdr)
+        assertFalse(isFirstWatchCheck(lastAnswer().approvedWatch!!, lastAnswer().firstCheckedAt))
+        server.takeRequest()
+        server.takeRequest()
+
+        // Saat harga tercapai di server, kartu di chat ikut menjadi reached.
+        val reached = watchJson(
+            status = "reached",
+            lastPriceIdr = 335_000,
+            lastCheckedAt = "2027-01-01T16:05:00.000Z",
+        )
+        server.enqueue(jsonBody(watchListJson(reached)))
+        assertTrue(app.onMainSuspend { app.watch.refreshNow(seenInApp = true) })
+        assertEquals(WatchStatus.REACHED, lastAnswer().approvedWatch?.parsedStatus)
+        assertEquals(335_000L, lastAnswer().approvedWatch?.lastPriceIdr)
+        server.takeRequest()
+
+        // Menghapus pantauan yang sudah selesai dari daftar tetap mempertahankan status Harga tercapai di chat.
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(jsonBody(watchListJson()))
+        app.onMain { app.watch.stop(PROPOSAL_ID) }
+        app.waitForWatches { it.isEmpty() }
+        assertEquals(ProposalState.APPROVED, lastAnswer().proposalState)
+        assertEquals(WatchStatus.REACHED, lastAnswer().approvedWatch?.parsedStatus)
+        server.takeRequest()
+        server.takeRequest()
+
+        // Pantauan aktif yang dihentikan lewat "Berhenti" mengubah kartu jadi STOPPED dan tersimpan di riwayat.
+        app.onMain { app.chat.newChat() }
+        askProposal("prop-stop")
+        val active = watchJson(id = "prop-stop", status = "active")
+        server.enqueue(jsonBody(active))
+        server.enqueue(jsonBody(watchListJson(active)))
+        app.onMain { app.chat.approveProposal(1) }
+        waitProposalState(ProposalState.APPROVED)
+        server.takeRequest()
+        server.takeRequest()
+
+        server.enqueue(MockResponse().setResponseCode(204))
+        server.enqueue(jsonBody(watchListJson()))
+        app.onMain { app.watch.stop("prop-stop") }
+        app.waitForWatches { it.isEmpty() }
+        assertEquals(ProposalState.STOPPED, lastAnswer().proposalState)
+        server.takeRequest()
+        server.takeRequest()
+
+        restart()
+        assertEquals(ProposalState.STOPPED, lastAnswer().proposalState)
+
+        // Pantauan aktif yang sudah tidak ada di daftar utuh dari server tidak lagi tampil berjalan.
+        app.onMain { app.chat.newChat() }
+        askProposal("prop-expired-30d")
+        val oldActive = watchJson(id = "prop-expired-30d", status = "active")
+        server.enqueue(jsonBody(oldActive))
+        server.enqueue(jsonBody(watchListJson(oldActive)))
+        app.onMain { app.chat.approveProposal(1) }
+        waitProposalState(ProposalState.APPROVED)
+        server.takeRequest()
+        server.takeRequest()
+
+        server.enqueue(jsonBody(watchListJson()))
+        assertTrue(app.onMainSuspend { app.watch.refreshNow(seenInApp = true) })
+        assertFalse(lastAnswer().approvedWatch!!.isActive)
+        assertEquals(WatchStatus.ENDED, lastAnswer().approvedWatch!!.parsedStatus)
+    }
+
+    @Test
+    fun `approve dan cek sekarang punya batas waktu 30 detik, membuka tombol saat timeout, dan aman dicoba lagi`() {
+        assertEquals(30_000L, SiPastiClient.DEFAULT_WATCH_ACTION_TIMEOUT_MS)
+        app.kill()
+        app = newApp(watchActionTimeoutMillis = 300L)
+
+        askProposal()
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        app.onMain { app.chat.approveProposal(1) }
+        val approveTimeout = waitProposalError()
+        assertTrue(approveTimeout is SiPastiException.TooSlow)
+        assertFalse(app.watch.proposalStates.value.getValue(PROPOSAL_ID).isBusy)
+        server.takeRequest()
+
+        // Menekan Setujui lagi sesudah timeout berhasil dan mengembalikan pantauan.
+        val approved = watchJson()
+        server.enqueue(jsonBody(approved))
+        server.enqueue(jsonBody(watchListJson(approved)))
+        app.onMain { app.chat.approveProposal(1) }
+        waitProposalState(ProposalState.APPROVED)
+        server.takeRequest()
+        server.takeRequest()
+
+        // Cek sekarang yang macet juga berhenti setelah batas waktu dan membuka tombol.
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+        app.onMain { app.watch.checkNow(PROPOSAL_ID) }
+        val checkError = runBlocking {
+            withTimeout(10_000) { app.watch.lastError.first { it != null }!! }
+        }
+        assertTrue(checkError is SiPastiException.TooSlow)
+        runBlocking { withTimeout(10_000) { app.watch.checkingIds.first { it.isEmpty() } } }
+    }
+
+    @Test
+    fun `tombol dan dialog di Beranda memakai Berhenti untuk yang aktif dan Hapus untuk yang sudah selesai`() {
+        val product = ProductCard(title = "Mouse")
+        fun watch(status: String) = PriceWatch(
+            id = "w-$status",
+            status = status,
+            product = product,
+            targetPriceIdr = 350_000,
+            checkEveryHours = 6,
+        )
+
+        val activeCopy = watchRemoveCopy(watch("active"))
+        assertEquals("Berhenti", activeCopy.buttonLabel)
+        assertEquals("Hentikan pantauan?", activeCopy.dialogTitle)
+
+        for (finished in listOf("reached", "unavailable", "ended")) {
+            val copy = watchRemoveCopy(watch(finished))
+            assertEquals("Hapus", copy.buttonLabel)
+            assertEquals("Hapus dari daftar?", copy.dialogTitle)
+            assertEquals("Hapus", copy.dialogConfirm)
+        }
     }
 }
