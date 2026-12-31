@@ -15,6 +15,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 ## Alur utama
 1. Tekan **Share** di Tokopedia → pilih SiPasti → panel SiPasti naik dari bawah di atas halaman toko, dengan kartu barang → ketik pertanyaan atau ketuk saran → jawaban mengalir.
 2. Tutup panel, kembali ke halaman toko yang tadi → Share barang kedua → kedua barang ada → "mending mana?" → jawaban membandingkan keduanya.
+3. Harganya kemahalan → "kabarin kalau di bawah 350 ribu" → SiPasti mengajukan pemantauan → user menyetujui → server mengecek sendiri, dan HP memberi kabar kalau harganya tercapai (F-006).
 
 ## Dalam scope
 - Share, kartu barang, chat yang mengalir, dan membandingkan dua barang (T-001, selesai)
@@ -22,13 +23,14 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 - Desain semua layar (T-002, T-011 sampai T-016)
 - Alur utama di HP dengan toko asli (T-017)
 - Hapus, ganti nama, sematkan, jempol, dan masukan di chat, tanpa login (T-018)
+- Pantau harga dengan persetujuan user (T-019, T-020, T-021)
 - APK release, gladi, dan video cadangan (T-010)
 
 ## Di luar scope
 - Tombol mengambang, izin overlay, dan membaca layar.
 - Checkout atau pembayaran, iOS, login/akun.
 - Mengingat hal soal user dari satu chat ke chat lain (D-024). Di dalam satu chat, yang sudah dikatakan user tetap diketahui.
-- Fitur backend baru, selain menerima jempol dan masukan (D-027).
+- Fitur backend baru, selain jempol dan masukan (D-027) dan pantau harga (D-028).
 
 ## Batasan
 - **Deadline:** 6 Januari 2027 pukul 23.59 WIB, diunggah lewat Dashboard Peserta (D-020). Telat satu menit ditolak, dan sesudah itu kode, arsitektur, dan fitur inti tidak boleh diubah.
@@ -53,7 +55,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | Aplikasi | APK di GitHub Release, dengan cara pasang di README |
 | Video | 90 detik sampai 3 menit, minimal 720p, satu rekaman tanpa potongan: alur utama, kerja agent, lalu persetujuan user |
 
-- **Agent AI** harus memakai tool, menyusun langkahnya sendiri, dan menunggu persetujuan user sebelum aksi penting. Yang terakhir belum ada (D-028).
+- **Agent AI** harus memakai tool, menyusun langkahnya sendiri, dan menunggu persetujuan user sebelum aksi penting. Yang terakhir dikerjakan di F-006 (D-028).
 - Aplikasi, server, dan semua link harus hidup sampai 19 Januari 2027.
 - Finalis diumumkan 11 Januari. Final 17 Januari lewat Zoom: 10 menit presentasi dan demo langsung, lalu 10 menit tanya jawab. Semua yang presentasi harus bisa menjelaskan kodenya.
 
@@ -102,9 +104,9 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-025 | Aplikasi dibangun lengkap dulu dengan tampilan polos, baru didesain | Logika dan desain bisa dikerjakan terpisah | Hazel / 2026-12-28 | T-001, F-005 |
 | D-026 | MVVM; layar hanya menerima `UiState` dan fungsi, sehingga mendesain tidak pernah menyentuh logika | Sama dengan D-025 | Hazel / 2026-12-28 | F-001, F-005, G-008 |
 | D-027 | Satu tambahan backend: `POST /api/v1/feedback` untuk jempol dan masukan. Hapus, ganti nama, dan sematkan cukup di HP | Tim perlu tahu jawaban mana yang salah, dan semuanya jalan tanpa login | Hazel / 2026-12-29 | T-018, D-008 |
+| D-028 | Aksi agent yang menunggu persetujuan user: pantau harga. Agent hanya mengajukan, dan backend boleh ditambah untuk ini | Syarat wajib lomba, dan beneran berguna buat yang belanja | Hazel / 2027-01-01 | F-006, D-008 |
 
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |
 |---|---|---|---|---|
 | D-022 | HP apa yang dipakai untuk demo? | Dua HP beda merek dan versi Android | Hazel | T-010 |
-| D-028 | Aksi apa yang menunggu persetujuan user? | Pantau harga: SiPasti mengajukan, user menyetujui, server yang mengecek | Hazel | Ya, syarat wajib lomba |
