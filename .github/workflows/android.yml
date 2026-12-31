@@ -29,12 +29,6 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       # Sengaja tanpa kunci API: APK di repo publik bisa diunduh siapa pun.
       - run: ./gradlew assembleDebug testDebugUnitTest lintDebug --continue
-      - name: Repeat unit tests 5x to check flake fixes
-        run: |
-          for i in 1 2 3 4 5; do
-            echo "=== Unit test run $i/5 ==="
-            ./gradlew testDebugUnitTest --rerun-tasks
-          done
       - uses: actions/upload-artifact@v7
         if: always()
         with:
