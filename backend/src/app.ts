@@ -149,6 +149,8 @@ export interface CreateAppOptions {
   watchClock?: WatchClock;
   watchReader?: ShopPageReader;
   watchFirstCheckTimeoutMs?: number;
+  previewTimeoutMs?: number;
+  previewSlowMs?: number;
 }
 
 export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono {
@@ -159,6 +161,8 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
   let watchClock: WatchClock = systemClock;
   let watchReader: ShopPageReader | undefined;
   let watchFirstCheckTimeoutMs: number | undefined;
+  let previewTimeoutMs: number | undefined;
+  let previewSlowMs: number | undefined;
 
   if (configOrOptions && "port" in configOrOptions) {
     configOverride = configOrOptions;
@@ -170,6 +174,8 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     watchClock = configOrOptions.watchClock ?? systemClock;
     watchReader = configOrOptions.watchReader;
     watchFirstCheckTimeoutMs = configOrOptions.watchFirstCheckTimeoutMs;
+    previewTimeoutMs = configOrOptions.previewTimeoutMs;
+    previewSlowMs = configOrOptions.previewSlowMs;
   }
 
   const app = new Hono();
@@ -269,7 +275,15 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
 
   app.post("/api/v1/preview", async (c) => {
     const request = await parseBody(c, PreviewRequestSchema);
-    return request instanceof Response ? request : c.json(await previewProduct(request, resolveConfig()));
+    return request instanceof Response
+      ? request
+      : c.json(
+          await previewProduct(request, resolveConfig(), {
+            signal: c.req.raw.signal,
+            timeoutMs: previewTimeoutMs,
+            slowMs: previewSlowMs,
+          }),
+        );
   });
 
   /** Loads the chat a message belongs to, so that a bad session is refused before anything streams. */

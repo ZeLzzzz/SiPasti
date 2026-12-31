@@ -1,6 +1,7 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { Agent } from "undici";
+import { currentCaller } from "./shopQueue.js";
 
 /** Shopee and Tokopedia send the full product data to ordinary mobile browsers only. */
 export const MOBILE_USER_AGENT =
@@ -90,7 +91,7 @@ export async function publicFetch(
         "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
         ...(options.json === undefined ? {} : { "Content-Type": "application/json" }),
       },
-      signal: AbortSignal.timeout(options.timeoutMs),
+      signal: AbortSignal.any([AbortSignal.timeout(options.timeoutMs), currentCaller().signal]),
     } as unknown as RequestInit);
   } catch (error) {
     if (error instanceof Error && error.cause instanceof NotPublicError) throw error.cause;
