@@ -70,6 +70,8 @@ export interface Turn {
   sources: Map<string, ChatResponse["sources"][number]>;
   /** True when the server has storage configured to persist a price watch proposal. */
   canProposeWatch: boolean;
+  /** Rupiah amounts explicitly written by the user in this chat (not shared texts or pages). */
+  userAmounts: Set<number>;
   /** The proposal prepared during this turn (last one wins); stored only once the answer finishes. */
   proposal: ProposalDraft | null;
   /** The highest price asked for in a list. */
@@ -539,22 +541,23 @@ function proposePriceWatch(
     }
 
     const wantedVariant = rawVariant?.trim();
-    if (wantedVariant) {
-      if (!shopPage) {
-        const fresh = await readShopPageFresh(productUrl, turn.config);
-        if (fresh.status !== "read") {
-          const message =
-            fresh.status === "gone"
-              ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
-              : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
-          return [message, "Pengajuan pantau harga tidak dibuat"];
-        }
-        shopPage = fresh.page;
-        if (openedId) turn.openedPages.set(openedId, shopPage);
+    if ((wantedVariant || card.variant == null) && !shopPage) {
+      const fresh = await readShopPageFresh(productUrl, turn.config);
+      if (fresh.status !== "read") {
+        const message =
+          fresh.status === "gone"
+            ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
+            : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
+        return [message, "Pengajuan pantau harga tidak dibuat"];
       }
+      shopPage = fresh.page;
+      if (openedId) turn.openedPages.set(openedId, shopPage);
+    }
 
+    let chosenOutOfStock = false;
+    if (wantedVariant && shopPage) {
       if (shopPage.variants.length > 0) {
-        const choice = pickVariant(shopPage, wantedVariant);
+        const choice = pickVariant(shopPage, wantedVariant, { allowOutOfStock: true });
         if (!choice.variant) {
           const available = shopPage.variants.map((v) => v.name).join(", ");
           const reason = choice.note ?? `Varian "${wantedVariant}" tidak ada di halaman ini.`;
@@ -563,10 +566,11 @@ function proposePriceWatch(
             "Pengajuan pantau harga tidak dibuat",
           ];
         }
+        chosenOutOfStock = !choice.variant.in_stock;
         card = await shopCard(shopPage, productUrl, choice.variant);
         if (openedId) turn.products[openedId] = { card, opened: true };
       } else {
-        const choice = pickVariant(shopPage, wantedVariant);
+        const choice = pickVariant(shopPage, wantedVariant, { allowOutOfStock: true });
         if (!choice.fits) {
           return [
             `Produk ini tidak punya pilihan varian, dan "${wantedVariant}" tidak ada di halamannya.`,
@@ -574,6 +578,21 @@ function proposePriceWatch(
           ];
         }
       }
+    } else if (card.variant == null && shopPage && shopPage.variants.length === 1) {
+      chosenOutOfStock = !shopPage.variants[0].in_stock;
+      card = await shopCard(shopPage, productUrl, shopPage.variants[0]);
+      if (openedId) turn.products[openedId] = { card, opened: true };
+    } else if (card.variant == null && shopPage && shopPage.variants.length > 1) {
+      const variantList = shopPage.variants
+        .map(
+          (v) =>
+            `${v.name} (${v.price_idr == null ? "harga tidak diketahui" : rupiah(v.price_idr)}${v.in_stock ? ", stok ada" : ", stok habis"})`,
+        )
+        .join("; ");
+      return [
+        `Link ini tidak memilih varian tertentu, padahal halaman ini punya ${shopPage.variants.length} varian: ${variantList}. Pengajuan pantau harga belum dibuat karena pantauan harus untuk satu varian spesifik. Kalau obrolan sudah jelas menunjukkan varian mana yang dimaksud user, panggil ajukan_pantauan lagi dengan mengisi varian. Kalau belum jelas, tanya user mau pantau varian yang mana dan tulis nama-nama variannya di @SARAN.`,
+        "Pengajuan pantau harga butuh pilihan varian",
+      ];
     }
 
     if (card.price_idr == null || card.price_idr <= 0) {
@@ -612,8 +631,15 @@ function proposePriceWatch(
 
     turn.proposal = { product: card, targetPriceIdr: target };
     const variantNote = card.variant ? ` (varian ${card.variant})` : "";
+    const stockNote = chosenOutOfStock
+      ? " Stok varian ini sedang habis; pantauan tetap bisa diajukan dan baru dianggap tercapai kalau harganya masuk batas saat stoknya ada lagi."
+      : "";
+    const diff = card.price_idr - target;
+    const limitNote = turn.userAmounts.has(target)
+      ? ""
+      : ` Batas ${rupiah(target)} ini adalah usulanmu sendiri, bukan angka yang disebut user: di jawabanmu jelaskan bahwa batas ini usulanmu dan bisa diubah di kartu, jangan pernah bilang "yang kamu sebut" atau seolah user yang menyebutnya.`;
     return [
-      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga sekarang ${rupiah(card.price_idr)}), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari. Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
+      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga sekarang ${rupiah(card.price_idr)}, yaitu ${rupiah(diff)} di atas batas pantauan), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari.${stockNote}${limitNote} Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
       "Menyiapkan pengajuan pantau harga",
     ];
   });

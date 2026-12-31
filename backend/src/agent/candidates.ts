@@ -33,7 +33,21 @@ export interface VariantChoice {
  * The variant of a product that has the wanted size, capacity or type. Numbers decide, because the
  * words around them differ from shop to shop; the cheapest one in stock wins between equal ones.
  */
-export function pickVariant(page: ShopPage, wanted: string): VariantChoice {
+export function pickVariant(
+  page: ShopPage,
+  wanted: string,
+  options: { allowOutOfStock?: boolean } = {},
+): VariantChoice {
+  const allowOutOfStock = Boolean(options.allowOutOfStock);
+  // An exact name match (e.g. "DSP" vs "NON DSP") always beats a superset variant.
+  const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+  const exact = page.variants.find((variant) => norm(variant.name) === norm(wanted));
+  if (exact) {
+    return exact.in_stock || allowOutOfStock
+      ? { variant: exact, fits: true, note: null }
+      : { variant: null, fits: false, note: `Varian "${exact.name}" STOKNYA HABIS.` };
+  }
+
   const words = tokens(wanted);
   const numbers = words.filter(isNumber);
   const needed = numbers.length > 0 ? numbers : words;
@@ -52,10 +66,11 @@ export function pickVariant(page: ShopPage, wanted: string): VariantChoice {
   const fitting = named.filter(({ has }) => inVariants.every((word) => has.has(word)));
   if (fitting.length === 0) return { variant: null, fits: false, note: `"${wanted}" TIDAK ADA di antara variannya.` };
   const inStock = fitting.filter(({ variant }) => variant.in_stock);
-  if (inStock.length === 0) return { variant: null, fits: false, note: `Varian "${wanted}" STOKNYA HABIS.` };
+  const candidates = inStock.length > 0 ? inStock : allowOutOfStock ? fitting : [];
+  if (candidates.length === 0) return { variant: null, fits: false, note: `Varian "${wanted}" STOKNYA HABIS.` };
   const shared = ({ has }: { has: Set<string> }) => words.filter((word) => has.has(word)).length;
-  const best = Math.max(...inStock.map(shared));
-  const [{ variant }] = inStock
+  const best = Math.max(...candidates.map(shared));
+  const [{ variant }] = candidates
     .filter((candidate) => shared(candidate) === best)
     .sort((a, b) => (a.variant.price_idr ?? Infinity) - (b.variant.price_idr ?? Infinity));
   return {
