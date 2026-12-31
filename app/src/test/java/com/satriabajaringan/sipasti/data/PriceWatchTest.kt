@@ -619,4 +619,68 @@ class PriceWatchTest {
         val withoutProposal = withProposal.copy(proposal = null)
         assertEquals(listOf(proposed, other), cardsForAnswer(withoutProposal))
     }
+
+    @Test
+    fun `refresh lama yang datang lebih lambat dari refresh baru dibuang, termasuk di belakang layar`() {
+        // Refresh pertama dijawab lambat dengan status active; refresh kedua cepat dengan reached.
+        server.enqueue(
+            jsonBody(watchListJson(watchJson(status = "active", lastPriceIdr = 373_000)))
+                .setHeadersDelay(600, TimeUnit.MILLISECONDS),
+        )
+        server.enqueue(jsonBody(watchListJson(watchJson(status = "reached", lastPriceIdr = 335_000))))
+
+        val olderRefresh = app.asyncMain { app.watch.refreshNow(seenInApp = true) }
+        assertEquals("/api/v1/watches", server.takeRequest().path)
+
+        assertTrue(app.onMainSuspend { app.watch.refreshNow(seenInApp = true) })
+        assertEquals("/api/v1/watches", server.takeRequest().path)
+
+        assertTrue(runBlocking { olderRefresh.await() })
+        val current = app.watch.watches.value.single()
+        assertEquals(WatchStatus.REACHED, current.parsedStatus)
+        assertEquals(335_000L, current.lastPriceIdr)
+
+        // Hal yang sama untuk checkInBackground: daftar lama yang dibuang tidak memicu notifikasi.
+        val staleBgId = "prop-bg-stale"
+        server.enqueue(
+            jsonBody(watchListJson(watchJson(id = staleBgId, status = "reached", lastPriceIdr = 335_000)))
+                .setHeadersDelay(600, TimeUnit.MILLISECONDS),
+        )
+        server.enqueue(jsonBody(watchListJson(watchJson(id = staleBgId, status = "active", lastPriceIdr = 373_000))))
+
+        val olderBg = app.asyncMain { app.watch.checkInBackground() }
+        assertEquals("/api/v1/watches", server.takeRequest().path)
+
+        assertTrue(app.onMainSuspend { app.watch.refreshNow(seenInApp = true) })
+        assertEquals("/api/v1/watches", server.takeRequest().path)
+
+        val notified = runBlocking { olderBg.await() }
+        assertTrue(notified.isEmpty())
+        assertEquals(WatchStatus.ACTIVE, app.watch.watches.value.single().parsedStatus)
+    }
+
+    @Test
+    fun `refresh yang mulai sebelum approve dan datang sesudahnya tidak menghapus pantauan baru`() {
+        val id = "prop-race-approve"
+        askProposal(id)
+
+        // Daftar sebelum approve (kosong) terlambat datang sesudah approve selesai.
+        server.enqueue(jsonBody(watchListJson()).setHeadersDelay(600, TimeUnit.MILLISECONDS))
+        server.enqueue(jsonBody(watchJson(id = id, status = "active")))
+        // Refresh bawaan sesudah approve gagal, supaya terbukti approve-nya sendiri yang menolak daftar lama.
+        server.enqueue(MockResponse().setResponseCode(503))
+
+        val staleRefresh = app.asyncMain { app.watch.refreshNow(seenInApp = true) }
+        assertEquals("/api/v1/watches", server.takeRequest().path)
+
+        app.onMain { app.chat.approveProposal(1) }
+        waitProposalState(ProposalState.APPROVED)
+        assertEquals("/api/v1/watches/$id/approve", server.takeRequest().path)
+        assertEquals("/api/v1/watches", server.takeRequest().path)
+
+        assertTrue(runBlocking { staleRefresh.await() })
+        assertEquals(listOf(id), app.watch.watches.value.map { it.id })
+        assertEquals(ProposalState.APPROVED, lastAnswer().proposalState)
+        assertEquals(WatchStatus.ACTIVE, lastAnswer().approvedWatch?.parsedStatus)
+    }
 }

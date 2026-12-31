@@ -14,8 +14,10 @@ import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
@@ -66,6 +68,8 @@ class TestApp(
 
     fun <T> onMainSuspend(block: suspend () -> T): T = runBlocking { withContext(main) { block() } }
 
+    fun <T> asyncMain(block: suspend () -> T): Deferred<T> = scope.async { block() }
+
     fun waitForChat(condition: (ChatState) -> Boolean): ChatState =
         runBlocking { withTimeout(10_000) { chat.state.first(condition) } }
 
@@ -83,6 +87,7 @@ class TestApp(
     /** Menunggu semua simpanan selesai ditulis, lalu mematikan semuanya. */
     fun kill() {
         runBlocking {
+            withContext(main) {}
             withTimeout(10_000) { scope.coroutineContext.job.children.toList().forEach { it.join() } }
         }
         scope.cancel()

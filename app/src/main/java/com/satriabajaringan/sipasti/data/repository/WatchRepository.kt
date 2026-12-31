@@ -81,6 +81,9 @@ class WatchRepository(
 ) {
     private var cache: WatchCache = file.read() ?: WatchCache()
     private val listeners = mutableListOf<(WatchSyncEvent) -> Unit>()
+    /** Nomor urut permintaan daftar dan perubahan terbaru di main thread, supaya daftar lama tidak menimpa yang baru. */
+    private var listSequence = 0L
+    private var appliedSequence = 0L
 
     private val _watches = MutableStateFlow(cache.watches)
     private val _checkingIds = MutableStateFlow(emptySet<String>())
@@ -115,8 +118,12 @@ class WatchRepository(
 
     /** Mengambil daftar terbaru dari server. false kalau gagal; daftar lama tetap tampil. */
     suspend fun refreshNow(seenInApp: Boolean = true): Boolean = try {
+        val token = ++listSequence
         val latest = client.listWatches()
-        applyServerList(latest, seenInApp = seenInApp)
+        if (token > appliedSequence) {
+            appliedSequence = token
+            applyServerList(latest, seenInApp = seenInApp)
+        }
         true
     } catch (_: SiPastiException) {
         false
@@ -127,7 +134,10 @@ class WatchRepository(
      * Mengembalikan pantauan yang perlu diberi notifikasi, atau melempar SiPastiException kalau gagal.
      */
     suspend fun checkInBackground(): List<PriceWatch> {
+        val token = ++listSequence
         val latest = client.listWatches()
+        if (token <= appliedSequence) return emptyList()
+        appliedSequence = token
         val decision = decideWatchNotifications(cache.seenStatuses, latest, seenInApp = false)
         saveCache(
             next = WatchCache(watches = latest, seenStatuses = decision.updatedSeen),
@@ -148,6 +158,7 @@ class WatchRepository(
         return try {
             val watch = client.approveWatch(proposalId, targetPriceIdr, days)
             _proposalStates.update { it - proposalId }
+            appliedSequence = ++listSequence
             upsertWatch(watch, seenInApp = true)
             if (!hasAskedNotifications()) {
                 _needsNotificationPermission.value = true
@@ -167,6 +178,7 @@ class WatchRepository(
         return try {
             client.rejectWatch(proposalId)
             _proposalStates.update { it - proposalId }
+            appliedSequence = ++listSequence
             refreshNow(seenInApp = false)
             true
         } catch (e: SiPastiException) {
@@ -183,6 +195,7 @@ class WatchRepository(
         scope.launch {
             try {
                 val updated = client.checkWatch(id)
+                appliedSequence = ++listSequence
                 upsertWatch(updated, seenInApp = true)
                 refreshNow(seenInApp = true)
             } catch (e: SiPastiException) {
@@ -201,6 +214,7 @@ class WatchRepository(
         scope.launch {
             try {
                 client.deleteWatch(id)
+                appliedSequence = ++listSequence
                 val wasActive = cache.watches.find { it.id == id }?.isActive ?: true
                 saveCache(
                     next = WatchCache(
