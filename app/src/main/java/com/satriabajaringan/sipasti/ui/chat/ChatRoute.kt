@@ -1,10 +1,16 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -13,6 +19,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
+import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -33,6 +40,24 @@ fun ChatRoute(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val focusManager = LocalFocusManager.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        // Kalau ditolak, pantauan tetap jalan tanpa notifikasi.
+    }
+
+    LaunchedEffect(state.askNotificationPermission) {
+        if (state.askNotificationPermission) {
+            viewModel.consumeNotificationPermissionRequest()
+            if (
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
 
     ChatScreen(
         state = state,
@@ -72,6 +97,8 @@ fun ChatRoute(
             onCloseFeedback = viewModel::closeFeedback,
             onFeedbackTextChange = { feedbackText = it.take(MAX_COMMENT_LENGTH) },
             onSendFeedback = { viewModel.sendFeedback(feedbackText) },
+            onApproveProposal = viewModel::approveProposal,
+            onRefuseProposal = viewModel::refuseProposal,
         ),
     )
 }

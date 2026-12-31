@@ -2,14 +2,19 @@ package com.satriabajaringan.sipasti.ui.preview
 
 import com.satriabajaringan.sipasti.data.model.BasketItem
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.PriceWatch
+import com.satriabajaringan.sipasti.data.model.PriceWatchProposal
 import com.satriabajaringan.sipasti.data.model.ProductCard
+import com.satriabajaringan.sipasti.data.model.ProposalState
 import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Source
 import com.satriabajaringan.sipasti.data.model.Step
 import com.satriabajaringan.sipasti.ui.chat.ChatError
 import com.satriabajaringan.sipasti.ui.chat.ChatUiState
+import com.satriabajaringan.sipasti.ui.chat.ProposalUiState
 import com.satriabajaringan.sipasti.ui.home.HomeChat
 import com.satriabajaringan.sipasti.ui.home.HomeUiState
+import com.satriabajaringan.sipasti.ui.home.HomeWatch
 
 /** Data contoh untuk semua Preview. Aplikasinya sendiri tidak memakai file ini. */
 object SampleData {
@@ -107,4 +112,111 @@ object SampleData {
         ),
         hasOpenChat = true,
     )
+
+    val mouse = ProductCard(
+        title = "Logitech Pebble 2 M350s Silent Bluetooth Mouse - White",
+        priceIdr = 373_000,
+        variant = "White",
+        marketplace = "Tokopedia",
+        shop = "Logitech Official Store",
+        url = "https://www.tokopedia.com/contoh/logitech-pebble-2",
+    )
+
+    val watchProposal = PriceWatchProposal(
+        id = "7c1d3a52-6f0e-4b0e-9d55-2f1f6f0a9b11",
+        type = "price_watch",
+        product = mouse,
+        targetPriceIdr = 350_000,
+        checkEveryHours = 6,
+        days = 14,
+        expiresAt = "2027-01-02T10:00:00Z",
+    )
+
+    val activeWatch = PriceWatch(
+        id = watchProposal.id,
+        status = "active",
+        product = mouse,
+        startPriceIdr = 373_000,
+        targetPriceIdr = 350_000,
+        lastPriceIdr = 373_000,
+        checkEveryHours = 6,
+        approvedAt = "2027-01-01T10:05:00Z",
+        lastCheckedAt = "2027-01-01T10:05:01Z",
+        nextCheckAt = "2027-01-01T16:05:01Z",
+        endsAt = "2027-01-15T10:05:00Z",
+    )
+
+    val activeWatchFirstCheckFailed = activeWatch.copy(
+        id = "watch-no-price",
+        lastPriceIdr = null,
+        lastCheckedAt = null,
+    )
+
+    val reachedWatch = activeWatch.copy(
+        id = "watch-reached",
+        product = earphone,
+        startPriceIdr = 565_000,
+        targetPriceIdr = 500_000,
+        lastPriceIdr = 489_000,
+        status = "reached",
+        nextCheckAt = null,
+        reachedAt = "2027-01-02T04:05:00Z",
+    )
+
+    val unavailableWatch = activeWatch.copy(
+        id = "watch-unavailable",
+        product = cheapEarphone,
+        startPriceIdr = 21_999,
+        targetPriceIdr = 18_000,
+        status = "unavailable",
+        nextCheckAt = null,
+    )
+
+    val endedWatch = activeWatch.copy(
+        id = "watch-ended",
+        status = "ended",
+        nextCheckAt = null,
+    )
+
+    val proposalWaiting = ProposalUiState(proposal = watchProposal, state = ProposalState.WAITING)
+    val proposalBusy = ProposalUiState(proposal = watchProposal, state = ProposalState.WAITING, isBusy = true)
+    val proposalError = ProposalUiState(
+        proposal = watchProposal,
+        state = ProposalState.WAITING,
+        errorMessage = "Koneksi terputus. Cek internetmu, lalu coba lagi.",
+    )
+    val proposalApproved = ProposalUiState(
+        proposal = watchProposal,
+        state = ProposalState.APPROVED,
+        approvedWatch = activeWatch,
+    )
+    val proposalApprovedFailedCheck = ProposalUiState(
+        proposal = watchProposal,
+        state = ProposalState.APPROVED,
+        approvedWatch = activeWatchFirstCheckFailed,
+    )
+    val proposalRefused = ProposalUiState(proposal = watchProposal, state = ProposalState.REFUSED)
+
+    val answerWithProposal = ChatMessage.FromSiPasti(
+        answer = "Harganya sekarang **Rp373.000**. Aku bisa bantu pantau kalau turun ke **Rp350.000** atau kurang — setujui dulu di bawah ya.",
+        proposal = watchProposal,
+    )
+
+    val chatProposal = ChatUiState(
+        productName = mouse.title,
+        savedTitle = mouse.title.orEmpty(),
+        messages = listOf(
+            ChatMessage.FromUser("kemahalan, kabarin kalau di bawah 350 ribu", products = listOf(mouse)),
+            answerWithProposal,
+        ),
+    )
+
+    val homeWatches = listOf(
+        HomeWatch(watch = activeWatch, lastCheckedText = "1 Jan, 17.05"),
+        HomeWatch(watch = reachedWatch, lastCheckedText = "2 Jan, 11.05"),
+        HomeWatch(watch = unavailableWatch, lastCheckedText = "1 Jan, 23.05"),
+        HomeWatch(watch = endedWatch, lastCheckedText = "15 Jan, 17.05"),
+    )
+
+    val homeWithWatches = home.copy(watches = homeWatches.take(2))
 }

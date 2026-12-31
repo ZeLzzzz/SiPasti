@@ -45,6 +45,10 @@ fun HomeScreen(
     onAsk: () -> Unit,
     onOpenChat: (id: String) -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenWatchLink: (url: String) -> Unit = {},
+    onCheckWatch: (id: String) -> Unit = {},
+    onStopWatch: (id: String) -> Unit = {},
+    onDismissWatchError: () -> Unit = {},
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -59,7 +63,7 @@ fun HomeScreen(
                 showLogo = true,
                 rightButton = TopBarButton(R.drawable.ic_settings, "Pengaturan", onOpenSettings),
             )
-            if (state.chats.isEmpty()) {
+            if (state.watches.isEmpty() && state.chats.isEmpty()) {
                 EmptyHistory(Modifier.weight(1f))
             } else {
                 LazyColumn(
@@ -69,9 +73,33 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item { HistoryTitle(Modifier.padding(bottom = 4.dp)) }
-                    items(state.chats, key = { it.id }) { chat ->
-                        HistoryRow(chat, onClick = { onOpenChat(chat.id) })
+                    if (state.watches.isNotEmpty()) {
+                        item(key = "watch-section") {
+                            WatchList(
+                                watches = state.watches,
+                                errorMessage = state.watchError,
+                                onOpenProduct = onOpenWatchLink,
+                                onCheckNow = onCheckWatch,
+                                onStop = onStopWatch,
+                                onDismissError = onDismissWatchError,
+                                modifier = Modifier.padding(bottom = 12.dp),
+                            )
+                        }
+                    }
+                    item(key = "history-title") { HistoryTitle(Modifier.padding(bottom = 4.dp)) }
+                    if (state.chats.isEmpty()) {
+                        item(key = "history-empty") {
+                            Text(
+                                text = "Belum ada riwayat cek. Share barang dari Tokopedia atau Shopee buat mulai.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
+                    } else {
+                        items(state.chats, key = { it.id }) { chat ->
+                            HistoryRow(chat, onClick = { onOpenChat(chat.id) })
+                        }
                     }
                 }
             }
@@ -232,4 +260,22 @@ private fun HomeScreenHistoryLargeFontPreview() {
 @Composable
 private fun HomeScreenHistoryLandscapePreview() {
     SiPastiTheme { HomeScreen(PreviewHistory, onAsk = {}, onOpenChat = {}, onOpenSettings = {}) }
+}
+
+@Preview
+@Composable
+private fun HomeScreenWithWatchesPreview() {
+    SiPastiTheme { HomeScreen(SampleData.homeWithWatches, onAsk = {}, onOpenChat = {}, onOpenSettings = {}) }
+}
+
+@Preview(fontScale = 2f)
+@Composable
+private fun HomeScreenWithWatchesLargeFontPreview() {
+    SiPastiTheme { HomeScreen(SampleData.homeWithWatches, onAsk = {}, onOpenChat = {}, onOpenSettings = {}) }
+}
+
+@Preview(widthDp = 740, heightDp = 360)
+@Composable
+private fun HomeScreenWithWatchesLandscapePreview() {
+    SiPastiTheme { HomeScreen(SampleData.homeWithWatches, onAsk = {}, onOpenChat = {}, onOpenSettings = {}) }
 }

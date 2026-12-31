@@ -8,8 +8,13 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.satriabajaringan.sipasti.SiPastiApplication
 import com.satriabajaringan.sipasti.data.model.BasketItem
 import com.satriabajaringan.sipasti.data.model.ChatArchive
+import com.satriabajaringan.sipasti.data.model.PriceWatch
+import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.repository.BasketRepository
 import com.satriabajaringan.sipasti.data.repository.ChatRepository
+import com.satriabajaringan.sipasti.data.repository.WatchRepository
+import com.satriabajaringan.sipasti.util.isoTimeText
+import com.satriabajaringan.sipasti.util.messageFor
 import com.satriabajaringan.sipasti.util.timeText
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
@@ -18,16 +23,58 @@ import kotlinx.coroutines.flow.stateIn
 class HomeViewModel(
     private val chat: ChatRepository,
     basket: BasketRepository,
+    private val watch: WatchRepository,
 ) : ViewModel() {
-    val uiState = combine(chat.history, basket.items, ::toUiState).stateIn(
+    private data class WatchOverlay(
+        val watches: List<PriceWatch>,
+        val checkingIds: Set<String>,
+        val stoppingIds: Set<String>,
+        val error: SiPastiException?,
+    )
+
+    private val watchOverlay = combine(
+        watch.watches,
+        watch.checkingIds,
+        watch.stoppingIds,
+        watch.lastError,
+        ::WatchOverlay,
+    )
+
+    val uiState = combine(chat.history, basket.items, watchOverlay, ::toUiState).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = toUiState(chat.history.value, basket.items.value),
+        initialValue = toUiState(
+            chat.history.value,
+            basket.items.value,
+            WatchOverlay(
+                watches = watch.watches.value,
+                checkingIds = watch.checkingIds.value,
+                stoppingIds = watch.stoppingIds.value,
+                error = watch.lastError.value,
+            ),
+        ),
     )
 
     fun openChat(id: String) = chat.open(id)
+    fun refreshWatches() = watch.refresh()
+    fun checkWatch(id: String) = watch.checkNow(id)
+    fun stopWatch(id: String) = watch.stop(id)
+    fun dismissWatchError() = watch.dismissError()
 
-    private fun toUiState(archive: ChatArchive, basket: List<BasketItem>) = HomeUiState(
+    private fun toUiState(
+        archive: ChatArchive,
+        basket: List<BasketItem>,
+        watchState: WatchOverlay,
+    ) = HomeUiState(
+        watches = watchState.watches.map { item ->
+            HomeWatch(
+                watch = item,
+                lastCheckedText = item.lastCheckedAt?.let(::isoTimeText),
+                isChecking = item.id in watchState.checkingIds,
+                isStopping = item.id in watchState.stoppingIds,
+            )
+        },
+        watchError = watchState.error?.let(::messageFor),
         chats = archive.chats
             .sortedByDescending { it.isPinned } // selain itu urutannya tetap
             .map { HomeChat(it.id, it.title, timeText(it.lastUsedAt), it.isPinned) },
@@ -39,7 +86,7 @@ class HomeViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as SiPastiApplication
-                HomeViewModel(app.chatRepository, app.basketRepository)
+                HomeViewModel(app.chatRepository, app.basketRepository, app.watchRepository)
             }
         }
     }
