@@ -70,18 +70,55 @@ export class PostgresSessionStore implements SessionStore {
     });
   }
 
-  private async query<R extends pg.QueryResultRow>(sql: string, params: unknown[]): Promise<pg.QueryResult<R>> {
+  private async ensureMigrated(): Promise<pg.Pool> {
     if (!this.pool) throw new DatabaseUnavailableError("DATABASE_URL is not configured.");
     try {
       if (!this.migrated) {
         await runMigrations(this.pool);
         this.migrated = true;
       }
-      return await this.pool.query<R>(sql, params);
+      return this.pool;
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       throw new DatabaseUnavailableError(`PostgreSQL unavailable: ${msg}`);
     }
+  }
+
+  async runQuery<R extends pg.QueryResultRow>(sql: string, params: unknown[]): Promise<pg.QueryResult<R>> {
+    const pool = await this.ensureMigrated();
+    try {
+      return await pool.query<R>(sql, params);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new DatabaseUnavailableError(`PostgreSQL unavailable: ${msg}`);
+    }
+  }
+
+  async withTransaction<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    const pool = await this.ensureMigrated();
+    let client: pg.PoolClient;
+    try {
+      client = await pool.connect();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new DatabaseUnavailableError(`PostgreSQL unavailable: ${msg}`);
+    }
+    try {
+      await client.query("BEGIN");
+      const result = await fn(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => undefined);
+      const msg = error instanceof Error ? error.message : String(error);
+      throw new DatabaseUnavailableError(`PostgreSQL unavailable: ${msg}`);
+    } finally {
+      client.release();
+    }
+  }
+
+  private query<R extends pg.QueryResultRow>(sql: string, params: unknown[]): Promise<pg.QueryResult<R>> {
+    return this.runQuery<R>(sql, params);
   }
 
   async init(): Promise<boolean> {
@@ -117,7 +154,14 @@ export class PostgresSessionStore implements SessionStore {
 
   async deleteExpired(): Promise<number> {
     try {
-      return (await this.query("DELETE FROM chat_sessions WHERE expires_at <= NOW()", [])).rowCount ?? 0;
+      const sessions = (await this.query("DELETE FROM chat_sessions WHERE expires_at <= NOW()", [])).rowCount ?? 0;
+      await this.query(
+        `DELETE FROM price_watches
+         WHERE (status IN ('proposed', 'rejected') AND expires_at <= NOW())
+            OR (status IN ('reached', 'unavailable', 'ended') AND finished_at IS NOT NULL AND finished_at <= NOW() - INTERVAL '30 days')`,
+        [],
+      );
+      return sessions;
     } catch (error) {
       console.warn(`[SiPasti] Expired session cleanup error: ${String(error)}`);
       return 0;
