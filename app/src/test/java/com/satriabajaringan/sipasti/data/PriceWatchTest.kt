@@ -280,6 +280,8 @@ class PriceWatchTest {
         server.enqueue(jsonBody(watchListJson(approved)))
         app.onMain { app.chat.approveProposal(1) }
         waitProposalState(ProposalState.APPROVED)
+        assertEquals("/api/v1/watches/prop-approved/approve", server.takeRequest().path)
+        assertEquals("/api/v1/watches", server.takeRequest().path)
         val firstChatId = app.chat.state.value.id
 
         app.onMain { app.chat.newChat() }
@@ -288,6 +290,8 @@ class PriceWatchTest {
         server.enqueue(jsonBody(watchListJson(approved)))
         app.onMain { app.chat.rejectProposal(1) }
         waitProposalState(ProposalState.REFUSED)
+        assertEquals("/api/v1/watches/prop-refused/reject", server.takeRequest().path)
+        assertEquals("/api/v1/watches", server.takeRequest().path)
         val secondChatId = app.chat.state.value.id
 
         restart()
@@ -325,6 +329,7 @@ class PriceWatchTest {
         server.enqueue(jsonBody(watchListJson(active)))
         app.onMain { app.watch.refresh() }
         app.waitForWatches { it.size == 1 }
+        assertEquals("/api/v1/watches", server.takeRequest().path)
         assertTrue(app.activeScheduleHistory.last())
 
         // Bertahan di pantauan.json sesudah aplikasi dimatikan.
