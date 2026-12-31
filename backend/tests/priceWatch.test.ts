@@ -1239,7 +1239,7 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
       ],
     });
     const askRes = ChatResponseSchema.parse(
-      await (await req("POST", "/api/v1/chat", { body: { message: "kabarin di bawah 400rb", links: [{ url: parentUrl }] } })).json(),
+      await (await req("POST", "/api/v1/chat", { body: { message: "kemahalan, kabarin kalau di bawah 400000", links: [{ url: parentUrl }] } })).json(),
     );
     expect(askRes.proposal).toBeNull();
     const askTool = llmAsk.toolResults().at(-1)!;
@@ -1247,7 +1247,8 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     expect(askTool).toContain("NON DSP (Rp449.000, stok ada)");
     expect(askTool).toContain("@SARAN");
 
-    // 2. Follow-up choosing "DSP" (even if temporarily out of stock) picks exact DSP (565k), NOT cheaper NON DSP (449k)!
+    // 2. Follow-up choosing "DSP" (even if temporarily out of stock) picks exact DSP (565k), NOT cheaper NON DSP (449k),
+    // and still recognizes the bare 400000 limit named in the first message as the user's own limit!
     const oosDspHtml = noDefaultVariantHtml.replace(
       '"optionName": ["DSP"]',
       '"optionName": ["DSP"], "stock": {"stock": "0"}',
@@ -1267,6 +1268,7 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
       product: { variant: "DSP", price_idr: 565_000 },
     });
     expect(llmDsp.toolResults().at(-1)!).toContain("Stok varian ini sedang habis");
+    expect(llmDsp.toolResults().at(-1)!).not.toContain("adalah usulanmu sendiri");
 
     // 3. Page with exactly one variant and no default selection auto-picks that one variant.
     stubLlm({

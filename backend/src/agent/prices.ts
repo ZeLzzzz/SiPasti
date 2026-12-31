@@ -1,5 +1,8 @@
 import type { ShelfItem } from "../db/sessionStore.js";
 import { rupiah } from "../services/pages.js";
+import { findMeasureMistake } from "./measures.js";
+
+export { findMeasureMistake };
 
 interface Amount {
   value: number;
@@ -10,17 +13,38 @@ interface Amount {
 }
 
 const SCALE: Record<string, number> = { juta: 1e6, jt: 1e6, ribu: 1e3, rb: 1e3, k: 1e3 };
-const AMOUNT = /(rp\.?\s*)?(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)(?:\s*(juta|jt|ribu|rb|k)(?:an)?(?![a-z]))?/gi;
+const AMOUNT =
+  /(?<![a-z0-9._/-])(rp\.?\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)(?:\s*(juta|jt|ribu|rb|k)(?:an)?(?![a-z0-9]))?(?![a-z0-9])/gi;
+const URL_SPAN = /https?:\/\/\S+/gi;
+const BARE_INT = /^(?:[1-9]\d{4,8}|[1-9]\d{0,2}(?:\.\d{3})+)$/;
+const NON_PRICE_AFTER =
+  /^\s*(?:[+/×]|x\s*\d|(?:mah|wh|kwh|watt|w|dpi|pa|rpm|hz|khz|mhz|ghz|gram|gr|g|kg|mm|cm|m|meter|inci|inch|ml|liter|l|gb|mb|tb|kb|mbps|gbps|nits|lumen|lm|db|mp|jam|hari|bulan|tahun|menit|detik|ms|penilaian|ulasan|review|rating|terjual|pembeli|orang|buah|pcs|unit|biji|lembar|pasang|set|pak|pack|box|dus|botol|kali|bintang|stok|produk|barang|toko|item|transaksi|pesanan|km|kilometer)(?![a-z0-9]))/i;
+const NON_PRICE_BEFORE =
+  /(?:\b(?:terjual|stok|kode|no\.?|nomor|seri|model|tipe|type|resolusi|tahun|thn)\s*[:=]?\s*|\b[1-5][.,]\d\s+dari\s+)$/i;
 
-/** Rupiah amounts in a text. Ranges ("Rp1,5–1,7 juta") are left out: they do not compare. */
+function parseAmountDigits(digits: string, scale: string | undefined): number {
+  const s = scale?.toLowerCase();
+  if ((s === "juta" || s === "jt") && /^\d+\.\d{1,3}$/.test(digits)) return Number(digits);
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(digits)) return Number(digits.replaceAll(".", "").replace(",", "."));
+  return Number(digits.replace(",", "."));
+}
+
+/** Rupiah amounts in a text. Ranges ("Rp1,5–1,7 juta") and non-price numbers (years, models, counts) are left out. */
 export function findAmounts(text: string): Amount[] {
+  const urls = [...text.matchAll(URL_SPAN)].map((m) => [m.index, m.index + m[0].length] as const);
   const found = [...text.matchAll(AMOUNT)].flatMap((m): Amount[] => {
     const [whole, rp, digits, scale] = m;
-    if (!rp && !scale) return [];
-    const value = Math.round(Number(digits.replaceAll(".", "").replace(",", ".")) * (SCALE[scale?.toLowerCase() ?? ""] ?? 1));
-    const end = m.index + whole.length;
+    const start = m.index;
+    const end = start + whole.length;
+    if (urls.some(([a, b]) => start >= a && end <= b)) return [];
+    const value = Math.round(parseAmountDigits(digits, scale) * (SCALE[scale?.toLowerCase() ?? ""] ?? 1));
+    if (!Number.isFinite(value)) return [];
+    if (!rp && !scale) {
+      if (!BARE_INT.test(digits) || value < 10_000 || value > 1_000_000_000) return [];
+      if (NON_PRICE_AFTER.test(text.slice(end)) || NON_PRICE_BEFORE.test(text.slice(0, start))) return [];
+    }
     const per = text.slice(end).match(/^\s*(?:\/|per\s?)\s*([a-z]+)/i)?.[1].toLowerCase() ?? null;
-    return [{ value, per, start: m.index, end }];
+    return [{ value, per, start, end }];
   });
   return found.filter(({ start, end, value }) =>
     value >= 100 &&
@@ -205,306 +229,6 @@ export function findPriceMistake(
         ? `${rupiah(a.low)}${per} dan ${rupiah(b.low)}${per} itu sama`
         : `${rupiah(a.low)}${per} itu ${difference(a.low, b.low)} dari ${rupiah(b.low)}${per}`
       : `${rupiah(a.low)} sampai ${rupiah(a.high)} itu lebih ${saysCheaper ? "mahal" : "murah"} dari ${rupiah(b.low)}${b.low === b.high ? "" : ` sampai ${rupiah(b.high)}`}`;
-  }
-  return null;
-}
-
-type MeasureKind =
-  | "mass"
-  | "length"
-  | "time"
-  | "charge"
-  | "energy"
-  | "power"
-  | "data"
-  | "volume"
-  | "frequency"
-  | "bitrate"
-  | "datarate"
-  | "dpi"
-  | "mp"
-  | "nits"
-  | "db"
-  | "rpm"
-  | "pressure"
-  | "lumen";
-
-interface UnitSpec {
-  kind: MeasureKind;
-  factor: number;
-  /** Single-letter units that collide with uppercase tokens (5G, 2M, Indonesian "ah") require exact case. */
-  exactCase?: boolean;
-}
-
-const UNITS: ReadonlyArray<readonly [string, UnitSpec]> = [
-  ["kilogram", { kind: "mass", factor: 1_000 }],
-  ["miligram", { kind: "mass", factor: 0.001 }],
-  ["gram", { kind: "mass", factor: 1 }],
-  ["kilo", { kind: "mass", factor: 1_000 }],
-  ["ons", { kind: "mass", factor: 100 }],
-  ["kg", { kind: "mass", factor: 1_000 }],
-  ["mg", { kind: "mass", factor: 0.001 }],
-  ["gr", { kind: "mass", factor: 1 }],
-  ["g", { kind: "mass", factor: 1, exactCase: true }],
-
-  ["centimeter", { kind: "length", factor: 10 }],
-  ["sentimeter", { kind: "length", factor: 10 }],
-  ["milimeter", { kind: "length", factor: 1 }],
-  ["inches", { kind: "length", factor: 25.4 }],
-  ["inchi", { kind: "length", factor: 25.4 }],
-  ["inch", { kind: "length", factor: 25.4 }],
-  ["inci", { kind: "length", factor: 25.4 }],
-  ["meter", { kind: "length", factor: 1_000 }],
-  ["mm", { kind: "length", factor: 1 }],
-  ["cm", { kind: "length", factor: 10 }],
-  ["m", { kind: "length", factor: 1_000, exactCase: true }],
-
-  ["milidetik", { kind: "time", factor: 0.001 }],
-  ["minggu", { kind: "time", factor: 7 * 86_400 }],
-  ["pekan", { kind: "time", factor: 7 * 86_400 }],
-  ["detik", { kind: "time", factor: 1 }],
-  ["menit", { kind: "time", factor: 60 }],
-  ["bulan", { kind: "time", factor: 30 * 86_400 }],
-  ["tahun", { kind: "time", factor: 12 * 30 * 86_400 }],
-  ["hari", { kind: "time", factor: 86_400 }],
-  ["jam", { kind: "time", factor: 3_600 }],
-  ["dtk", { kind: "time", factor: 1 }],
-  ["mnt", { kind: "time", factor: 60 }],
-  ["bln", { kind: "time", factor: 30 * 86_400 }],
-  ["thn", { kind: "time", factor: 12 * 30 * 86_400 }],
-  ["ms", { kind: "time", factor: 0.001 }],
-
-  ["mah", { kind: "charge", factor: 1 }],
-  ["Ah", { kind: "charge", factor: 1_000, exactCase: true }],
-
-  ["kwh", { kind: "energy", factor: 1_000 }],
-  ["wh", { kind: "energy", factor: 1 }],
-
-  ["kilowatt", { kind: "power", factor: 1_000 }],
-  ["watt", { kind: "power", factor: 1 }],
-  ["kw", { kind: "power", factor: 1_000 }],
-  ["w", { kind: "power", factor: 1 }],
-
-  ["gb/s", { kind: "datarate", factor: 1_000 }],
-  ["mb/s", { kind: "datarate", factor: 1 }],
-  ["gbps", { kind: "bitrate", factor: 1_000 }],
-  ["mbps", { kind: "bitrate", factor: 1 }],
-  ["kbps", { kind: "bitrate", factor: 0.001 }],
-
-  ["tb", { kind: "data", factor: 1_000_000 }],
-  ["gb", { kind: "data", factor: 1_000 }],
-  ["mb", { kind: "data", factor: 1 }],
-  ["kb", { kind: "data", factor: 0.001 }],
-
-  ["mililiter", { kind: "volume", factor: 1 }],
-  ["liter", { kind: "volume", factor: 1_000 }],
-  ["ltr", { kind: "volume", factor: 1_000 }],
-  ["ml", { kind: "volume", factor: 1 }],
-  ["cc", { kind: "volume", factor: 1 }],
-  ["l", { kind: "volume", factor: 1_000 }],
-
-  ["ghz", { kind: "frequency", factor: 1_000_000_000 }],
-  ["mhz", { kind: "frequency", factor: 1_000_000 }],
-  ["khz", { kind: "frequency", factor: 1_000 }],
-  ["hz", { kind: "frequency", factor: 1 }],
-
-  ["megapixel", { kind: "mp", factor: 1 }],
-  ["mp", { kind: "mp", factor: 1 }],
-  ["desibel", { kind: "db", factor: 1 }],
-  ["db", { kind: "db", factor: 1 }],
-  ["lumens", { kind: "lumen", factor: 1 }],
-  ["lumen", { kind: "lumen", factor: 1 }],
-  ["lm", { kind: "lumen", factor: 1 }],
-  ["nits", { kind: "nits", factor: 1 }],
-  ["nit", { kind: "nits", factor: 1 }],
-  ["dpi", { kind: "dpi", factor: 1 }],
-  ["rpm", { kind: "rpm", factor: 1 }],
-  ["pa", { kind: "pressure", factor: 1 }],
-];
-
-const UNIT_PATTERN = [...UNITS]
-  .sort((a, b) => b[0].length - a[0].length)
-  .map(([unit]) => unit.replace("/", "\\/"))
-  .join("|");
-const MEASURE = new RegExp(
-  `(?<![a-z0-9.,/])([1-9]\\d{0,2}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)\\s*(${UNIT_PATTERN})(?![a-z0-9/])`,
-  "gi",
-);
-
-const UNIT_BY_LOWER = new Map<string, UnitSpec>();
-const UNIT_EXACT = new Map<string, UnitSpec>();
-for (const [token, spec] of UNITS) {
-  if (spec.exactCase) UNIT_EXACT.set(token, spec);
-  else UNIT_BY_LOWER.set(token.toLowerCase(), spec);
-}
-
-interface Measure {
-  value: number;
-  kind: MeasureKind;
-  raw: string;
-  start: number;
-  end: number;
-}
-
-function parseMeasureNumber(digits: string): number {
-  if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(digits)) {
-    return Number(digits.replaceAll(".", "").replace(",", "."));
-  }
-  return Number(digits.replace(",", "."));
-}
-
-function findMeasures(text: string): Measure[] {
-  const found: Measure[] = [];
-  for (const m of text.matchAll(MEASURE)) {
-    const [raw, digits, unit] = m;
-    const spec = UNIT_EXACT.get(unit) ?? UNIT_BY_LOWER.get(unit.toLowerCase());
-    if (!spec) continue;
-    const n = parseMeasureNumber(digits);
-    if (!Number.isFinite(n)) continue;
-    found.push({ value: n * spec.factor, kind: spec.kind, raw, start: m.index, end: m.index + raw.length });
-  }
-  return found;
-}
-
-const MEASURE_ADJ =
-  /\blebih\s+(tahan\s+lama|ringan|berat|tipis|tebal|kecil|besar|pendek|panjang|awet|lama|singkat|cepat|lambat|pelan|rendah|tinggi|sedikit|banyak|sempit|lebar|luas|lega|jauh|kuat|kencang|terang|senyap|hening|tenang|berisik|bising)\b/gi;
-const MEASURE_NEGATED = /\b(?:nggak|enggak|gak|ga|tidak|bukan|belum(?:\s+tentu)?)\s*(?:(?:terlalu|jauh|sedikit|agak|bisa)\s+)*[*_]*$/i;
-const MEASURE_RANGE_OR_DIM = /\d\s*(?:[-–—~x×]|sampai|s\/d|hingga)\s*\d/i;
-const MEASURE_JOINER_EXPLICIT = /(?:\b(?:lawan|dibanding(?:kan)?|sedangkan|sementara|daripada|dari\s+pada|ketimbang)\b|\bvs\.?(?=\s|$))/i;
-const MEASURE_JOINER_GAP_SAFE = /(?:\blawan\b|\bvs\.?(?=\s|$))/i;
-const MEASURE_BETWEEN1_BREAK = /\b(?:tapi|tetapi|namun|padahal|sedangkan|sementara|kalau|jika|bila|meski|walau|walaupun|bukan|lawan|vs|dibanding(?:kan)?|daripada|ketimbang)\b/i;
-const MEASURE_BETWEEN1_GAP = /^[\s*_]*(?:(?:sekitar|kira-kira|kurang\s+lebih|cuma|hanya|hingga|sampai)\s+)*[*_]*$/i;
-const MEASURE_COMMA_BLOCK = /\b(?:tapi|tetapi|namun|padahal|atau|bukan|alias|setara|sama\s+dengan|jadi|menjadi|termasuk|ditambah|plus|minus|kurang|selisih|beda|dari|naik|turun)\b/i;
-const MEASURE_PROPER = /\b(?:[A-Z][a-z0-9]*\d[a-z0-9]*|[A-Z]{2,}[a-z0-9]*|[A-Z][a-z]{2,})\b/g;
-const MEASURE_COMMON_CAPS = new Set(["berat", "bobot", "baterai", "daya", "ukuran", "kapasitas", "tebal", "panjang", "lebar", "tinggi", "sekitar", "cuma", "hanya", "yaitu", "yakni"]);
-
-const SPEED_RATE_KINDS = new Set<MeasureKind>(["power", "frequency", "bitrate", "datarate", "rpm", "dpi"]);
-const LEVEL_KINDS = new Set<MeasureKind>(["length", "power", "frequency", "bitrate", "datarate", "dpi", "mp", "nits", "db", "rpm", "pressure", "lumen"]);
-const AMOUNT_KINDS = new Set<MeasureKind>(["data", "volume", "charge", "energy", "mass", "time"]);
-const STRONG_KINDS = new Set<MeasureKind>(["power", "frequency", "bitrate", "datarate", "rpm", "pressure", "dpi", "lumen"]);
-
-function measureRule(adj: string, kind: MeasureKind): { dir: "smaller" | "larger"; opposite: string } | null {
-  switch (adj) {
-    case "ringan":
-      return kind === "mass" ? { dir: "smaller", opposite: "berat" } : null;
-    case "berat":
-      return kind === "mass" ? { dir: "larger", opposite: "ringan" } : null;
-    case "tipis":
-      return kind === "length" ? { dir: "smaller", opposite: "tebal" } : null;
-    case "tebal":
-      return kind === "length" ? { dir: "larger", opposite: "tipis" } : null;
-    case "pendek":
-      return kind === "length" || kind === "time" ? { dir: "smaller", opposite: "panjang" } : null;
-    case "panjang":
-      return kind === "length" || kind === "time" ? { dir: "larger", opposite: "pendek" } : null;
-    case "sempit":
-      return kind === "length" ? { dir: "smaller", opposite: "lebar" } : null;
-    case "lebar":
-      return kind === "length" ? { dir: "larger", opposite: "sempit" } : null;
-    case "jauh":
-      return kind === "length" ? { dir: "larger", opposite: "dekat" } : null;
-    case "singkat":
-      return kind === "time" ? { dir: "smaller", opposite: "lama" } : null;
-    case "lama":
-    case "awet":
-    case "tahan lama":
-      if (kind === "time") return { dir: "larger", opposite: "singkat" };
-      if (kind === "charge" || kind === "energy") return { dir: "larger", opposite: "kecil" };
-      return null;
-    case "kecil":
-      return { dir: "smaller", opposite: "besar" };
-    case "besar":
-      return { dir: "larger", opposite: "kecil" };
-    case "rendah":
-      return LEVEL_KINDS.has(kind) ? { dir: "smaller", opposite: "tinggi" } : null;
-    case "tinggi":
-      return LEVEL_KINDS.has(kind) ? { dir: "larger", opposite: "rendah" } : null;
-    case "sedikit":
-      return AMOUNT_KINDS.has(kind) ? { dir: "smaller", opposite: "banyak" } : null;
-    case "banyak":
-      return AMOUNT_KINDS.has(kind) ? { dir: "larger", opposite: "sedikit" } : null;
-    case "lega":
-      return kind === "data" || kind === "volume" || kind === "length" ? { dir: "larger", opposite: "kecil" } : null;
-    case "luas":
-      if (kind === "length") return { dir: "larger", opposite: "sempit" };
-      if (kind === "data" || kind === "volume") return { dir: "larger", opposite: "kecil" };
-      return null;
-    case "kuat":
-    case "kencang":
-      return STRONG_KINDS.has(kind) ? { dir: "larger", opposite: "kecil" } : null;
-    case "terang":
-      return kind === "nits" || kind === "lumen" ? { dir: "larger", opposite: "redup" } : null;
-    case "senyap":
-    case "hening":
-    case "tenang":
-      return kind === "db" ? { dir: "smaller", opposite: "berisik" } : null;
-    case "berisik":
-    case "bising":
-      return kind === "db" ? { dir: "larger", opposite: "senyap" } : null;
-    case "cepat":
-      if (kind === "time") return { dir: "smaller", opposite: "lama" };
-      if (SPEED_RATE_KINDS.has(kind)) return { dir: "larger", opposite: "lambat" };
-      return null;
-    case "lambat":
-    case "pelan":
-      if (kind === "time") return { dir: "larger", opposite: "cepat" };
-      if (SPEED_RATE_KINDS.has(kind)) return { dir: "smaller", opposite: "cepat" };
-      return null;
-    default:
-      return null;
-  }
-}
-
-/**
- * What is wrong in a sentence that compares two measures of the same kind after "lebih <adj>",
- * or null when right or unclear (ranges, three numbers, different units, or another subject first).
- */
-export function findMeasureMistake(sentence: string): string | null {
-  if (sentence.trimEnd().endsWith("?")) return null;
-  const matches = [...sentence.matchAll(MEASURE_ADJ)];
-  for (const [i, m] of matches.entries()) {
-    const from = i === 0 ? 0 : matches[i - 1].index + matches[i - 1][0].length;
-    const own = sentence.slice(from, m.index);
-    if (MEASURE_NEGATED.test(own)) continue;
-
-    const slice = sentence.slice(m.index + m[0].length, matches[i + 1]?.index);
-    if (MEASURE_RANGE_OR_DIM.test(slice)) continue;
-    const measures = findMeasures(slice);
-    if (measures.length !== 2) continue;
-
-    const [first, second] = measures;
-    if (first.kind !== second.kind) continue;
-    const adj = m[1].toLowerCase().replace(/\s+/g, " ");
-    const rule = measureRule(adj, first.kind);
-    if (!rule) continue;
-
-    const between1 = slice.slice(0, first.start);
-    if (between1.length > 55 || /[;.!?]/.test(between1) || MEASURE_BETWEEN1_BREAK.test(between1)) continue;
-    const ownLower = own.toLowerCase();
-    const otherSubject = [...between1.matchAll(MEASURE_PROPER)].some(([token]) => {
-      const lower = token.toLowerCase();
-      return !MEASURE_COMMON_CAPS.has(lower) && !ownLower.includes(lower);
-    });
-    if (otherSubject) continue;
-
-    const between2 = slice.slice(first.end, second.start);
-    const hasExplicit = MEASURE_JOINER_EXPLICIT.test(between2);
-    const hasComma = between2.includes(",");
-    if (!hasExplicit && !hasComma) continue;
-    if (MEASURE_BETWEEN1_GAP.test(between1) && !MEASURE_JOINER_GAP_SAFE.test(between2)) continue;
-    if (hasExplicit) {
-      if (between2.length > 65 || /[;!?]/.test(between2) || /\bbukan\s*[*_]*$/i.test(between2)) continue;
-    } else {
-      if (between2.length > 50 || /[;.!?]/.test(between2) || MEASURE_COMMA_BLOCK.test(between2)) continue;
-    }
-
-    const eps = Math.max(Math.abs(first.value), Math.abs(second.value)) * 1e-9;
-    const equal = Math.abs(first.value - second.value) <= eps;
-    const wrong = equal || (rule.dir === "smaller" ? first.value > second.value + eps : first.value < second.value - eps);
-    if (!wrong) continue;
-    return equal
-      ? `${first.raw} dan ${second.raw} itu sama`
-      : `${first.raw} itu lebih ${rule.opposite} dari ${second.raw}`;
   }
   return null;
 }

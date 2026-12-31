@@ -23,6 +23,18 @@ describe("findAmounts", () => {
     expect(read("Rp2.095 per lembar atau Rp12.500/kg")).toEqual(["2095/lembar", "12500/kg"]);
     expect(read("Rp1,5–1,7 juta, Rp500.000 sampai Rp600.000, 65W, 4,9 dari 1.949, 5000 mAh, 2 kg")).toEqual([]);
   });
+
+  it("reads plain and abbreviated rupiah limits, and ignores years, models, counts, and URLs", () => {
+    const read = (text: string) => findAmounts(text).map((a) => a.value);
+    expect(read("di bawah 1750000, 1.750.000, 1,75 juta, 1.75jt, 1750k, 350rb, 350 ribu")).toEqual([
+      1_750_000, 1_750_000, 1_750_000, 1_750_000, 1_750_000, 350_000, 350_000,
+    ]);
+    expect(
+      read(
+        "tahun 2025 atau 2026, Logitech Pebble 2 M350s, SIMGOT EW300, beli 2, 10 pcs, 20000 mAh, 16000 DPI, 15.000 terjual, https://shopee.co.id/product/171064051/25935268986",
+      ),
+    ).toEqual([]);
+  });
 });
 
 describe("findPriceMistake", () => {
