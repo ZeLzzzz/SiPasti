@@ -6,6 +6,8 @@ import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.model.ChatRequest
 import com.satriabajaringan.sipasti.data.model.FeedbackRequest
 import com.satriabajaringan.sipasti.data.model.MAX_TITLE_LENGTH
+import com.satriabajaringan.sipasti.data.model.PriceWatch
+import com.satriabajaringan.sipasti.data.model.ProposalState
 import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.SavedChat
 import com.satriabajaringan.sipasti.data.model.Step
@@ -49,6 +51,7 @@ class ChatRepository(
     private val basket: BasketRepository,
     private val file: JsonFile<ChatArchive>,
     private val scope: CoroutineScope,
+    private val watches: WatchRepository? = null,
 ) {
     private val archive = MutableStateFlow(file.read() ?: ChatArchive())
     private val _state = MutableStateFlow(savedState(archive.value.currentId) ?: ChatState())
@@ -60,6 +63,13 @@ class ChatRepository(
 
     /** Jempol yang sedang dikirim, menurut feedbackId. Masuk ke jawabannya sesudah diterima server. */
     val pendingRatings = _pendingRatings.asStateFlow()
+
+    init {
+        watches?.let { repo ->
+            reconcileWithWatches(repo.watches.value)
+            repo.addListener(::reconcileWithWatches)
+        }
+    }
 
     /** Mengirim pertanyaan bersama semua barang di keranjang. false kalau belum bisa dikirim. */
     fun send(text: String): Boolean {
@@ -160,6 +170,83 @@ class ChatRepository(
             FeedbackRequest(id = id, kind = "general", comment = comment, sessionId = state.value.sessionId),
         )
 
+    /** Menyetujui pengajuan pantauan pada jawaban di urutan ke-index. */
+    fun approveProposal(index: Int, targetPriceIdr: Long? = null, days: Int? = null) {
+        val chat = state.value
+        val answer = chat.messages.getOrNull(index) as? ChatMessage.FromSiPasti ?: return
+        val proposal = answer.proposal ?: return
+        if (answer.proposalState != ProposalState.WAITING) return
+        val watchRepo = watches ?: return
+        scope.launch {
+            val approved = watchRepo.approve(proposal.id, targetPriceIdr, days) ?: return@launch
+            changeAnswer(chat.id, index) {
+                it.copy(proposalState = ProposalState.APPROVED, approvedWatch = approved)
+            }
+        }
+    }
+
+    /** Menolak pengajuan pantauan pada jawaban di urutan ke-index. */
+    fun rejectProposal(index: Int) {
+        val chat = state.value
+        val answer = chat.messages.getOrNull(index) as? ChatMessage.FromSiPasti ?: return
+        val proposal = answer.proposal ?: return
+        if (answer.proposalState != ProposalState.WAITING) return
+        val watchRepo = watches ?: return
+        scope.launch {
+            if (!watchRepo.reject(proposal.id)) return@launch
+            changeAnswer(chat.id, index) {
+                it.copy(proposalState = ProposalState.REFUSED)
+            }
+        }
+    }
+
+    /**
+     * Kalau jawaban approve sempat hilang di jalan tapi server sudah memantau, daftar pantauan dari
+     * server akan memuat id yang sama; kartunya langsung diubah jadi "Dipantau".
+     */
+    private fun reconcileWithWatches(watches: List<PriceWatch>) {
+        if (watches.isEmpty()) return
+        val byId = watches.associateBy { it.id }
+        fun reconcile(messages: List<ChatMessage>): List<ChatMessage>? {
+            var changed = false
+            val updated = messages.map { message ->
+                if (
+                    message is ChatMessage.FromSiPasti &&
+                    message.proposal != null &&
+                    message.proposalState == ProposalState.WAITING
+                ) {
+                    val match = byId[message.proposal.id]
+                    if (match != null) {
+                        changed = true
+                        message.copy(proposalState = ProposalState.APPROVED, approvedWatch = match)
+                    } else {
+                        message
+                    }
+                } else {
+                    message
+                }
+            }
+            return if (changed) updated else null
+        }
+
+        reconcile(_state.value.messages)?.let { updated ->
+            _state.update { it.copy(messages = updated) }
+        }
+        var archiveChanged = false
+        val updatedChats = archive.value.chats.map { chat ->
+            val updated = reconcile(chat.messages)
+            if (updated != null) {
+                archiveChanged = true
+                chat.copy(messages = updated)
+            } else {
+                chat
+            }
+        }
+        if (archiveChanged) {
+            setArchive(archive.value.copy(chats = updatedChats))
+        }
+    }
+
     private fun ask() {
         _state.update {
             it.copy(
@@ -202,8 +289,12 @@ class ChatRepository(
                 _state.update {
                     it.copy(
                         sessionId = response.sessionId,
-                        messages = it.messages +
-                            ChatMessage.FromSiPasti(response.answer, response.cards, response.sources),
+                        messages = it.messages + ChatMessage.FromSiPasti(
+                            answer = response.answer,
+                            cards = response.cards,
+                            sources = response.sources,
+                            proposal = response.proposal,
+                        ),
                         isWorking = false,
                         steps = emptyList(),
                         writing = "",
