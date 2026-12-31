@@ -8,6 +8,8 @@ import { loadConfig } from "../src/config.js";
 import { PostgresSessionStore } from "../src/db/sessionStore.js";
 import { ChatResponseSchema, PreviewResponseSchema } from "../src/schemas.js";
 import { extractSharedPrice, nameFromSharedText } from "../src/services/links.js";
+import { openPage } from "../src/services/pages.js";
+import { asOneCaller } from "../src/services/shopQueue.js";
 import { STUB_LLM_ENV, stubLlm } from "./stubLlm.js";
 
 const baseUrl = process.env.DATABASE_URL?.trim();
@@ -239,6 +241,77 @@ describe("AC-5: /api/v1/preview timeout and slow logging", () => {
     expect(slowLogs[0]).not.toContain("abc1234");
     expect(slowLogs[0]).not.toContain("SIMGOT");
   });
+
+  it("lets a second caller finish when the first caller aborts mid-request on the same product or short link", async () => {
+    const config = loadConfig({ DATABASE_URL: "", TAVILY_API_KEY: "dummy-tavily-key" });
+
+    // 1. Two callers open the same product page at once; first aborts mid-fetch; second retries and gets the page without Tavily.
+    const productUrl = "https://www.tokopedia.com/urbangeeks/concurrent-product-test";
+    const productCalls: string[] = [];
+    let productAttempt = 0;
+    const productStarted = Promise.withResolvers<void>();
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      productCalls.push(url);
+      if (url === productUrl && ++productAttempt === 1) {
+        productStarted.resolve();
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("The operation was aborted.", "AbortError")),
+            { once: true },
+          );
+        });
+      }
+      if (url === productUrl) return new Response(TOKOPEDIA_HTML, { headers: { "Content-Type": "text/html" } });
+      return new Response("", { status: 404 });
+    });
+
+    const c1 = new AbortController();
+    const c2 = new AbortController();
+    const p1 = asOneCaller(c1.signal, () => openPage(productUrl, config));
+    await productStarted.promise;
+    const p2 = asOneCaller(c2.signal, () => openPage(productUrl, config));
+    c1.abort();
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.status).toBe("unreadable");
+    expect(r2).toMatchObject({ status: "read", product: { price_idr: 565_000, variant: "DSP" } });
+    expect(productCalls.every((u) => !u.includes("tavily"))).toBe(true);
+
+    // 2. Two callers open the same short link at once; first aborts mid-redirect; second retries and gets the Shopee product page.
+    const shortUrl = "https://id.shp.ee/concurrent-short-test";
+    const shortCalls: string[] = [];
+    let shortAttempt = 0;
+    const shortStarted = Promise.withResolvers<void>();
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      shortCalls.push(url);
+      if (url === shortUrl && ++shortAttempt === 1) {
+        shortStarted.resolve();
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("The operation was aborted.", "AbortError")),
+            { once: true },
+          );
+        });
+      }
+      if (url === shortUrl) return new Response(null, { status: 302, headers: { location: SHOPEE_URL } });
+      if (url === SHOPEE_URL) return new Response(SHOPEE_HTML, { headers: { "Content-Type": "text/html" } });
+      return new Response("", { status: 404 });
+    });
+
+    const s1 = new AbortController();
+    const s2 = new AbortController();
+    const sp1 = asOneCaller(s1.signal, () => openPage(shortUrl, config));
+    await shortStarted.promise;
+    const sp2 = asOneCaller(s2.signal, () => openPage(shortUrl, config));
+    s1.abort();
+    const [sr1, sr2] = await Promise.all([sp1, sp2]);
+    expect(sr1.status).toBe("unreadable");
+    expect(sr2).toMatchObject({ status: "read", url: SHOPEE_URL, product: { marketplace: "Shopee" } });
+    expect(shortCalls.every((u) => !u.includes("tavily"))).toBe(true);
+  });
 });
 
 describe.skipIf(!testDbUrl)("AC-1 & AC-2 across turns in stored chats (sipasti_test)", () => {
@@ -254,8 +327,12 @@ describe.skipIf(!testDbUrl)("AC-1 & AC-2 across turns in stored chats (sipasti_t
     await pool.query("TRUNCATE TABLE chat_sessions, search_cache");
   });
   afterAll(async () => {
-    await store.close();
-    await pool.end();
+    try {
+      await pool.query("TRUNCATE TABLE chat_sessions, search_cache");
+    } finally {
+      await store.close();
+      await pool.end();
+    }
   });
 
   it("keeps Shopee shared price in later turns (also when re-read) and reminds model to compare both attached products", async () => {

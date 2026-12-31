@@ -14,7 +14,7 @@ import {
 } from "./links.js";
 import { DESKTOP_USER_AGENT, NotPublicError, publicFetch, readLimited } from "./publicFetch.js";
 import { readShopPage, shopProductUrl, type ShopPage, type ShopVariant } from "./shopPage.js";
-import { asOneCaller } from "./shopQueue.js";
+import { LeftQueueError, asOneCaller, currentCaller } from "./shopQueue.js";
 import { PRICE_TTL_S, isSearchPaused, lookup, tavilyReadPage } from "./tavily.js";
 
 const MAX_HOPS = 6;
@@ -49,25 +49,38 @@ export async function openPage(rawUrl: string, config: AppConfig): Promise<Opene
   const shopUrl = shopProductUrl(url);
   if (shopUrl) return openShopProduct(shopUrl, config);
 
-  const opened = await lookup<{ shop: string } | OpenedPage>(
-    ["open-page", url],
-    PRICE_TTL_S,
-    null,
-    config,
-    async () => {
-      const link = await followLink(url);
-      if (link.kind === "shop") return { value: { shop: link.url }, keep: true, paid: false };
-      if (link.kind === "gone") {
-        return { value: { status: "gone", url: link.url, reason: "halamannya sudah tidak ada" }, keep: false, paid: false };
-      }
-      const page = link.kind === "page" ? readText(link) : null;
-      if (page) return { value: page, keep: page.status === "read", paid: false };
-      const reason = link.kind === "refused" ? link.reason : "halamannya kosong atau memblokir pembaca otomatis";
-      return { value: { status: "unreadable", url: link.url, reason }, keep: false, paid: false };
-    },
-  );
+  let opened: { shop: string } | OpenedPage;
+  try {
+    opened = await lookup<{ shop: string } | OpenedPage>(
+      ["open-page", url],
+      PRICE_TTL_S,
+      null,
+      config,
+      async () => {
+        const link = await followLink(url);
+        if (link.kind === "shop") return { value: { shop: link.url }, keep: true, paid: false };
+        if (link.kind === "gone") {
+          return { value: { status: "gone", url: link.url, reason: "halamannya sudah tidak ada" }, keep: false, paid: false };
+        }
+        const page = link.kind === "page" ? readText(link) : null;
+        if (page) return { value: page, keep: page.status === "read", paid: false };
+        const reason = link.kind === "refused" ? link.reason : "halamannya kosong atau memblokir pembaca otomatis";
+        return { value: { status: "unreadable", url: link.url, reason }, keep: false, paid: false };
+      },
+    );
+  } catch (error) {
+    if (error instanceof LeftQueueError) {
+      // Another caller may have aborted the shared lookup while this one still waits.
+      if (!currentCaller().signal.aborted) return openPage(rawUrl, config);
+      return { status: "unreadable", url, reason: "permintaan dibatalkan" };
+    }
+    throw error;
+  }
   if ("shop" in opened) return openShopProduct(opened.shop, config);
-  return opened.status === "unreadable" ? ((await openViaTavily(opened.url, config)) ?? opened) : opened;
+  if (opened.status === "unreadable" && !currentCaller().signal.aborted) {
+    return (await openViaTavily(opened.url, config)) ?? opened;
+  }
+  return opened;
 }
 
 async function followLink(start: string): Promise<FollowedLink> {
@@ -97,6 +110,7 @@ async function followLink(start: string): Promise<FollowedLink> {
     }
     return { kind: "refused", url, reason: "link-nya berputar-putar" };
   } catch (error) {
+    if (error instanceof LeftQueueError) throw error;
     if (error instanceof NotPublicError) return { kind: "refused", url, reason: error.message };
     console.warn(`[SiPasti] Page not opened (${new URL(url).hostname}): ${String(error).slice(0, 160)}`);
     return { kind: "refused", url, reason: "situsnya tidak bisa dihubungi" };
@@ -232,6 +246,7 @@ async function openShopProduct(url: string, config: AppConfig): Promise<OpenedPa
   const result = await readShopPage(url, config);
   if (result.status === "gone") return { status: "gone", url, reason: "toko menjawab produk ini sudah tidak ada" };
   if (result.status === "unreadable") {
+    if (currentCaller().signal.aborted) return { status: "unreadable", url, reason: "permintaan dibatalkan" };
     const fallback = await openViaTavily(url, config);
     return fallback ?? { status: "unreadable", url, reason: "tokonya sedang menolak dibaca" };
   }

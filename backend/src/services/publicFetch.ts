@@ -1,7 +1,7 @@
 import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { Agent } from "undici";
-import { currentCaller } from "./shopQueue.js";
+import { LeftQueueError, currentCaller } from "./shopQueue.js";
 
 /** Shopee and Tokopedia send the full product data to ordinary mobile browsers only. */
 export const MOBILE_USER_AGENT =
@@ -80,6 +80,9 @@ export async function publicFetch(
   options: { userAgent: string; timeoutMs: number; /** Sent as JSON with POST. */ json?: unknown },
 ): Promise<Response> {
   assertPublicUrl(new URL(url));
+  const caller = currentCaller().signal;
+  if (caller.aborted) throw new LeftQueueError();
+  const timeout = AbortSignal.timeout(options.timeoutMs);
   try {
     return await fetch(url, {
       dispatcher,
@@ -91,10 +94,11 @@ export async function publicFetch(
         "Accept-Language": "id-ID,id;q=0.9,en;q=0.8",
         ...(options.json === undefined ? {} : { "Content-Type": "application/json" }),
       },
-      signal: AbortSignal.any([AbortSignal.timeout(options.timeoutMs), currentCaller().signal]),
+      signal: AbortSignal.any([timeout, caller]),
     } as unknown as RequestInit);
   } catch (error) {
     if (error instanceof Error && error.cause instanceof NotPublicError) throw error.cause;
+    if (caller.aborted && !timeout.aborted) throw new LeftQueueError();
     throw error;
   }
 }
@@ -102,10 +106,17 @@ export async function publicFetch(
 export async function readLimited(response: Response): Promise<string> {
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for await (const chunk of response.body ?? []) {
-    size += chunk.byteLength;
-    if (size > MAX_PAGE_BYTES) throw new Error("halamannya terlalu besar");
-    chunks.push(chunk);
+  try {
+    for await (const chunk of response.body ?? []) {
+      size += chunk.byteLength;
+      if (size > MAX_PAGE_BYTES) throw new Error("halamannya terlalu besar");
+      chunks.push(chunk);
+    }
+  } catch (error) {
+    if (currentCaller().signal.aborted && !(error instanceof Error && error.name === "TimeoutError")) {
+      throw new LeftQueueError();
+    }
+    throw error;
   }
   return Buffer.concat(chunks).toString("utf8");
 }
