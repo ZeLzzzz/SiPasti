@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.GradleException
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -8,7 +9,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// local.properties tidak ikut ke git. Tanpa file atau kuncinya, build tetap jalan.
+// local.properties tidak ikut ke git. Tanpa file atau kuncinya, build debug tetap jalan.
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) file.inputStream().use { load(it) }
@@ -18,6 +19,16 @@ fun localValue(name: String, default: String): String =
     localProperties.getProperty(name, default).trim().trim('"')
 
 val liveUrl = "https://sipasti-api.zelzz.dev"
+val sipastiApiKey = localValue("SIPASTI_API_KEY", "")
+val releaseStoreFilePath = localValue("RELEASE_STORE_FILE", "")
+val releaseStorePassword = localValue("RELEASE_STORE_PASSWORD", "")
+val releaseKeyAlias = localValue("RELEASE_KEY_ALIAS", "")
+val releaseKeyPassword = localValue("RELEASE_KEY_PASSWORD", "")
+val releaseStoreFile = if (releaseStoreFilePath.isNotEmpty()) rootProject.file(releaseStoreFilePath) else null
+val hasReleaseSigning = releaseStoreFile != null &&
+    releaseStorePassword.isNotEmpty() &&
+    releaseKeyAlias.isNotEmpty() &&
+    releaseKeyPassword.isNotEmpty()
 
 android {
     namespace = "com.satriabajaringan.sipasti"
@@ -30,8 +41,19 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        buildConfigField("String", "SIPASTI_API_KEY", "\"${localValue("SIPASTI_API_KEY", "")}\"")
+        buildConfigField("String", "SIPASTI_API_KEY", "\"$sipastiApiKey\"")
         buildConfigField("String", "SIPASTI_BASE_URL", "\"$liveUrl\"")
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
@@ -40,6 +62,9 @@ android {
             buildConfigField("String", "SIPASTI_BASE_URL", "\"${localValue("SIPASTI_BASE_URL", liveUrl)}\"")
         }
         release {
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -63,6 +88,37 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+}
+
+val verifyReleaseConfig = tasks.register("verifyReleaseConfig") {
+    val missing = buildList {
+        if (sipastiApiKey.isEmpty()) add("SIPASTI_API_KEY")
+        if (releaseStoreFilePath.isEmpty()) add("RELEASE_STORE_FILE")
+        if (releaseStorePassword.isEmpty()) add("RELEASE_STORE_PASSWORD")
+        if (releaseKeyAlias.isEmpty()) add("RELEASE_KEY_ALIAS")
+        if (releaseKeyPassword.isEmpty()) add("RELEASE_KEY_PASSWORD")
+    }
+    val keystoreExists = releaseStoreFile?.isFile == true
+    doLast {
+        if (missing.isNotEmpty()) {
+            throw GradleException(
+                "Build release butuh ${missing.joinToString(", ")} diisi di local.properties."
+            )
+        }
+        if (!keystoreExists) {
+            throw GradleException(
+                "File keystore RELEASE_STORE_FILE di local.properties tidak ditemukan."
+            )
+        }
+    }
+}
+
+tasks.matching {
+    it.name == "preReleaseBuild" ||
+        it.name == "validateSigningRelease" ||
+        it.name == "assembleRelease"
+}.configureEach {
+    dependsOn(verifyReleaseConfig)
 }
 
 kotlin {

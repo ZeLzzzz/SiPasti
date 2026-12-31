@@ -20,7 +20,7 @@ Sudah jalan di laptop Arch Linux dengan JDK 17, kecuali yang ditandai.
 | Pasang di HP | `./gradlew installDebug` (USB debugging aktif) |
 | Tes | `./gradlew testDebugUnitTest` |
 | Lint | `./gradlew lintDebug` |
-| APK release | `./gradlew assembleRelease` (sesudah T-010) *(belum dicek)* |
+| APK release | `./gradlew assembleRelease` (butuh `SIPASTI_API_KEY`, `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` di `local.properties`) |
 | Seluruh alur di emulator | Actions > Emulator > Run workflow |
 
 ## Struktur folder
