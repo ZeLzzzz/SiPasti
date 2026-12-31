@@ -51,6 +51,29 @@ const CHAT_REQUEST_BODY = {
   },
 };
 
+const WATCH_DEVICE_HEADER = {
+  name: "X-Device-Id",
+  in: "header",
+  required: true,
+  description: "UUID acak buatan aplikasi untuk memisahkan pantauan tiap HP.",
+  schema: { type: "string", format: "uuid" },
+} as const;
+
+const WATCH_ID_PARAM = {
+  name: "id",
+  in: "path",
+  required: true,
+  description: "UUID pengajuan atau pantauan harga.",
+  schema: { type: "string", format: "uuid" },
+} as const;
+
+const WATCH_COMMON_ERRORS = {
+  "400": errorResponse("Header `X-Device-Id` tidak ada atau bukan UUID (`DEVICE_ID_REQUIRED`)"),
+  "401": errorResponse("Header X-API-Key tidak ada atau tidak valid"),
+  "429": errorResponse("Terlalu banyak permintaan; lihat header `Retry-After`"),
+  "503": errorResponse("Database mati (`DATABASE_UNAVAILABLE`)"),
+};
+
 export function buildOpenApiSpec() {
   return {
     openapi: "3.0.3",
@@ -58,7 +81,7 @@ export function buildOpenApiSpec() {
       title: "SiPasti API",
       version: "2.0.0",
       description:
-        "Backend SiPasti: asisten yang membantu memutuskan sebelum checkout. Satu endpoint chat untuk pesan pertama maupun lanjutan. Semua endpoint `/api/v1/*` butuh header `X-API-Key` dan dibatasi per IP (bawaan 15 permintaan/menit; `/api/v1/feedback` punya jatah sendiri, 60/menit). Simpan `session_id` dari respons pertama dan kirim lagi di pesan berikutnya (berlaku 7 hari sejak terakhir dipakai).",
+        "Backend SiPasti: asisten yang membantu memutuskan sebelum checkout. Satu endpoint chat untuk pesan pertama maupun lanjutan. Semua endpoint `/api/v1/*` butuh header `X-API-Key` dan dibatasi per IP (bawaan 15 permintaan/menit; `/api/v1/feedback` dan `/api/v1/watches/*` punya jatah sendiri, 60/menit). Simpan `session_id` dari respons pertama dan kirim lagi di pesan berikutnya (berlaku 7 hari sejak terakhir dipakai).",
     },
     servers: [
       {
@@ -69,6 +92,7 @@ export function buildOpenApiSpec() {
     tags: [
       { name: "System", description: "Status layanan, database, & konfigurasi runtime" },
       { name: "Chat", description: "Tanya jawab soal barang (JSON & SSE) dan kartu produk" },
+      { name: "Watches", description: "Persetujuan dan pengecekan pantau harga" },
       { name: "Feedback", description: "Jempol dan masukan dari aplikasi" },
       { name: "Devices", description: "Identifikasi perangkat & spesifikasi dari foto (Vision)" },
     ],
@@ -114,7 +138,7 @@ export function buildOpenApiSpec() {
         },
         ChatResponse: {
           type: "object",
-          required: ["session_id", "answer", "cards", "sources", "suggestions"],
+          required: ["session_id", "answer", "cards", "sources", "suggestions", "proposal"],
           properties: {
             session_id: {
               type: "string",
@@ -150,6 +174,70 @@ export function buildOpenApiSpec() {
               description: "Pesan lanjutan yang bisa langsung dikirim user. Boleh kosong.",
               example: ["ada yang lebih murah?"],
             },
+            proposal: {
+              allOf: [{ $ref: "#/components/schemas/WatchProposal" }],
+              nullable: true,
+              description: "Pengajuan pantau harga yang menunggu persetujuan user, atau `null`.",
+            },
+          },
+        },
+        WatchProposal: {
+          type: "object",
+          required: ["id", "type", "product", "target_price_idr", "check_every_hours", "days", "expires_at"],
+          properties: {
+            id: { type: "string", format: "uuid" },
+            type: { type: "string", enum: ["price_watch"] },
+            product: { $ref: "#/components/schemas/ProductCard" },
+            target_price_idr: { type: "integer", minimum: 1, maximum: 2000000000, example: 350000 },
+            check_every_hours: { type: "integer", example: 6 },
+            days: { type: "integer", enum: [7, 14, 30], example: 14 },
+            expires_at: { type: "string", format: "date-time" },
+          },
+        },
+        ApproveWatchRequest: {
+          type: "object",
+          description: "Keduanya opsional; kosongkan untuk memakai nilai bawaan pengajuan.",
+          properties: {
+            target_price_idr: { type: "integer", minimum: 1, maximum: 2000000000, example: 340000 },
+            days: { type: "integer", enum: [7, 14, 30], example: 14 },
+          },
+        },
+        Watch: {
+          type: "object",
+          required: [
+            "id",
+            "status",
+            "product",
+            "start_price_idr",
+            "target_price_idr",
+            "last_price_idr",
+            "check_every_hours",
+            "approved_at",
+            "last_checked_at",
+            "next_check_at",
+            "ends_at",
+            "reached_at",
+          ],
+          properties: {
+            id: { type: "string", format: "uuid" },
+            status: { type: "string", enum: ["active", "reached", "unavailable", "ended"] },
+            product: { $ref: "#/components/schemas/ProductCard" },
+            start_price_idr: { type: "integer", example: 373000 },
+            target_price_idr: { type: "integer", example: 350000 },
+            last_price_idr: { type: "integer", nullable: true, example: 373000 },
+            check_every_hours: { type: "integer", example: 6 },
+            approved_at: { type: "string", format: "date-time" },
+            last_checked_at: { type: "string", format: "date-time", nullable: true },
+            next_check_at: { type: "string", format: "date-time", nullable: true },
+            ends_at: { type: "string", format: "date-time" },
+            reached_at: { type: "string", format: "date-time", nullable: true },
+          },
+        },
+        WatchListResponse: {
+          type: "object",
+          required: ["watches"],
+          properties: {
+            watches: { type: "array", items: { $ref: "#/components/schemas/Watch" } },
           },
         },
         PreviewRequest: {
@@ -443,6 +531,100 @@ export function buildOpenApiSpec() {
             "401": errorResponse("Header X-API-Key tidak ada atau tidak valid"),
             "429": errorResponse("Terlalu banyak permintaan; lihat header `Retry-After`"),
             "503": errorResponse("Database mati (`DATABASE_UNAVAILABLE`); masukannya tidak tersimpan"),
+          },
+        },
+      },
+      "/api/v1/watches": {
+        get: {
+          tags: ["Watches"],
+          summary: "Daftar pantauan harga milik HP ini",
+          description:
+            "Mengembalikan semua pantauan milik `X-Device-Id`, yang `active` dulu lalu yang terbaru. Pengajuan yang belum disetujui atau ditolak tidak pernah ikut. Jatahnya terpisah dari chat: 60 permintaan per menit per IP.",
+          security: [{ ApiKeyAuth: [] }],
+          parameters: [WATCH_DEVICE_HEADER],
+          responses: {
+            "200": {
+              description: "Daftar pantauan",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/WatchListResponse" } } },
+            },
+            ...WATCH_COMMON_ERRORS,
+          },
+        },
+      },
+      "/api/v1/watches/{id}/approve": {
+        post: {
+          tags: ["Watches"],
+          summary: "Setujui pengajuan pantau harga dan jalankan cek pertama",
+          description:
+            "Satu-satunya cara memulai pemantauan. Menjalankan pengecekan pertama langsung ke toko (batas ~15 detik) sebelum menjawab. Menyetujui ulang dari HP yang sama menjawab pantauan yang sama.",
+          security: [{ ApiKeyAuth: [] }],
+          parameters: [WATCH_DEVICE_HEADER, WATCH_ID_PARAM],
+          requestBody: {
+            required: false,
+            content: {
+              "application/json": {
+                schema: { $ref: "#/components/schemas/ApproveWatchRequest" },
+              },
+            },
+          },
+          responses: {
+            "200": {
+              description: "Pantauan setelah cek pertama",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/Watch" } } },
+            },
+            ...WATCH_COMMON_ERRORS,
+            "404": errorResponse("Pengajuan tidak dikenal, sudah ditolak, lewat 24 jam, atau milik HP lain (`WATCH_NOT_FOUND`)"),
+            "409": errorResponse("Sudah ada 5 pantauan aktif di HP ini (`WATCH_LIMIT`)"),
+            "422": {
+              description: "Isi permintaan tidak valid",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/ValidationErrorResponse" } } },
+            },
+          },
+        },
+      },
+      "/api/v1/watches/{id}/reject": {
+        post: {
+          tags: ["Watches"],
+          summary: "Tolak pengajuan pantau harga",
+          description:
+            "Selalu menjawab 204 agar aman diulang. Jika HP yang sama sudah sempat menyetujuinya, pantauannya dihentikan; pantauan milik HP lain tidak tersentuh.",
+          security: [{ ApiKeyAuth: [] }],
+          parameters: [WATCH_DEVICE_HEADER, WATCH_ID_PARAM],
+          responses: {
+            "204": { description: "Ditolak atau sudah tidak aktif, tanpa isi" },
+            ...WATCH_COMMON_ERRORS,
+          },
+        },
+      },
+      "/api/v1/watches/{id}/check": {
+        post: {
+          tags: ["Watches"],
+          summary: "Cek harga sekarang untuk satu pantauan",
+          description:
+            "Jika kurang dari 1 menit sejak cek terakhir, mengembalikan keadaan terakhir tanpa membuka toko lagi.",
+          security: [{ ApiKeyAuth: [] }],
+          parameters: [WATCH_DEVICE_HEADER, WATCH_ID_PARAM],
+          responses: {
+            "200": {
+              description: "Keadaan pantauan terbaru",
+              content: { "application/json": { schema: { $ref: "#/components/schemas/Watch" } } },
+            },
+            ...WATCH_COMMON_ERRORS,
+            "404": errorResponse("Pantauan tidak dikenal atau milik HP lain (`WATCH_NOT_FOUND`)"),
+          },
+        },
+      },
+      "/api/v1/watches/{id}": {
+        delete: {
+          tags: ["Watches"],
+          summary: "Hentikan dan hapus satu pantauan",
+          description:
+            "Selalu menjawab 204, juga jika sudah tidak ada. Pantauan milik HP lain tidak tersentuh.",
+          security: [{ ApiKeyAuth: [] }],
+          parameters: [WATCH_DEVICE_HEADER, WATCH_ID_PARAM],
+          responses: {
+            "204": { description: "Dihentikan, tanpa isi" },
+            ...WATCH_COMMON_ERRORS,
           },
         },
       },
