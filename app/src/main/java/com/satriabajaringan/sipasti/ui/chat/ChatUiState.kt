@@ -35,6 +35,8 @@ data class ChatUiState(
     val proposalActions: Map<String, ProposalActionUiState> = emptyMap(),
     /** Minta izin notifikasi sekali sesudah persetujuan pantauan pertama. */
     val askNotificationPermission: Boolean = false,
+    /** Waktu sekarang untuk menentukan "Dicek barusan" pada kartu pantauan. */
+    val nowMillis: Long = System.currentTimeMillis(),
 ) {
     val canSend get() = !isWorking && basket.all { it.isReady }
 }

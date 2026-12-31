@@ -1,5 +1,6 @@
 package com.satriabajaringan.sipasti.util
 
+import java.time.Instant
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -44,5 +45,20 @@ class FormatTest {
         assertNull(variantReminder("https://www.tokopedia.com/contoh/mouse", "   ", "Tokopedia"))
         assertNull(variantReminder("https://shopee.co.id/product/1", "Putih", "Shopee"))
         assertNull(variantReminder("https://tokopedia.com.example.com/item", "Putih", null))
+    }
+
+    @Test
+    fun `waktu cek kurang dari semenit tampil Dicek barusan lalu berubah jadi jam`() {
+        val checkedIso = "2027-01-01T10:05:00.000Z"
+        val checkedMillis = Instant.parse(checkedIso).toEpochMilli()
+
+        assertEquals("Dicek barusan", checkedTimeLabel(checkedIso, checkedMillis, ZoneOffset.UTC))
+        assertEquals("Dicek barusan", checkedTimeLabel(checkedIso, checkedMillis + 59_999L, ZoneOffset.UTC))
+        assertEquals(1L, millisUntilCheckTimeAges(checkedIso, checkedMillis + 59_999L))
+
+        assertEquals("Dicek terakhir 1 Jan, 10.05", checkedTimeLabel(checkedIso, checkedMillis + 60_000L, ZoneOffset.UTC))
+        assertEquals("Dicek 1 Jan, 10.05", checkedTimeLabel(checkedIso, checkedMillis + 60_000L, ZoneOffset.UTC, prefix = "Dicek "))
+        assertNull(millisUntilCheckTimeAges(checkedIso, checkedMillis + 60_000L))
+        assertNull(checkedTimeLabel("bukan waktu", checkedMillis, ZoneOffset.UTC))
     }
 }

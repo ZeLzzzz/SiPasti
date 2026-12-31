@@ -226,7 +226,7 @@ private fun WatchItemCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = item.lastCheckedText?.let { "Dicek terakhir $it" } ?: "Belum dicek",
+                    text = item.lastCheckedText ?: "Belum dicek",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.sipastiColors.onSurfaceMuted,
                 )
@@ -371,7 +371,11 @@ private fun WatchListBusyAndErrorPreview() {
         Surface {
             WatchList(
                 watches = listOf(
-                    HomeWatch(watch = SampleData.activeWatch, lastCheckedText = "1 Jan, 17.05", isChecking = true),
+                    HomeWatch(
+                        watch = SampleData.activeWatch,
+                        lastCheckedText = "Dicek barusan",
+                        isChecking = true,
+                    ),
                     HomeWatch(watch = SampleData.activeWatchFirstCheckFailed, lastCheckedText = null),
                 ),
                 errorMessage = "Koneksi terputus. Cek internetmu, lalu coba lagi.",

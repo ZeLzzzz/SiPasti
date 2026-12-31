@@ -2,6 +2,7 @@ package com.satriabajaringan.sipasti.data
 
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.model.PriceWatch
+import com.satriabajaringan.sipasti.data.model.PriceWatchProposal
 import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.ProposalState
 import com.satriabajaringan.sipasti.data.model.WatchStatus
@@ -9,6 +10,7 @@ import com.satriabajaringan.sipasti.data.remote.SiPastiClient
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.remote.SiPastiJson
 import com.satriabajaringan.sipasti.data.repository.decideWatchNotifications
+import com.satriabajaringan.sipasti.ui.chat.cardsForAnswer
 import com.satriabajaringan.sipasti.ui.chat.isFirstWatchCheck
 import com.satriabajaringan.sipasti.ui.home.watchRemoveCopy
 import com.satriabajaringan.sipasti.util.messageFor
@@ -592,5 +594,29 @@ class PriceWatchTest {
             assertEquals("Hapus dari daftar?", copy.dialogTitle)
             assertEquals("Hapus", copy.dialogConfirm)
         }
+    }
+
+    @Test
+    fun `kartu produk dengan url yang sama seperti pengajuan tidak diulang, kartu lain tetap tampil`() {
+        val proposed = ProductCard(title = "Mouse", url = "https://www.tokopedia.com/contoh/mouse")
+        val other = ProductCard(title = "Earphone", url = "https://www.tokopedia.com/contoh/earphone")
+        val proposal = PriceWatchProposal(
+            id = PROPOSAL_ID,
+            type = "price_watch",
+            product = proposed,
+            targetPriceIdr = 350_000,
+            checkEveryHours = 6,
+            days = 14,
+            expiresAt = "2027-01-02T10:00:00Z",
+        )
+        val withProposal = ChatMessage.FromSiPasti(
+            answer = "Harganya Rp373.000.",
+            cards = listOf(proposed, other),
+            proposal = proposal,
+        )
+        assertEquals(listOf(other), cardsForAnswer(withProposal))
+
+        val withoutProposal = withProposal.copy(proposal = null)
+        assertEquals(listOf(proposed, other), cardsForAnswer(withoutProposal))
     }
 }

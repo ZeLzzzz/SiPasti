@@ -53,7 +53,7 @@ import com.satriabajaringan.sipasti.ui.components.ProductImage
 import com.satriabajaringan.sipasti.ui.preview.SampleData
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import com.satriabajaringan.sipasti.ui.theme.sipastiColors
-import com.satriabajaringan.sipasti.util.isoTimeText
+import com.satriabajaringan.sipasti.util.checkedTimeLabel
 import com.satriabajaringan.sipasti.util.rupiah
 import java.time.Duration
 import java.time.Instant
@@ -64,6 +64,7 @@ data class ProposalUiState(
     val state: ProposalState = ProposalState.WAITING,
     val approvedWatch: PriceWatch? = null,
     val firstCheckedAt: String? = null,
+    val nowMillis: Long = System.currentTimeMillis(),
     val isBusy: Boolean = false,
     val errorMessage: String? = null,
 )
@@ -223,6 +224,7 @@ fun WatchProposalCard(
                         proposal = proposal,
                         watch = state.approvedWatch,
                         firstCheckedAt = state.firstCheckedAt,
+                        nowMillis = state.nowMillis,
                     )
                 }
 
@@ -311,6 +313,7 @@ private fun ApprovedSummary(
     proposal: PriceWatchProposal,
     watch: PriceWatch?,
     firstCheckedAt: String?,
+    nowMillis: Long,
 ) {
     val status = watch?.parsedStatus ?: WatchStatus.ACTIVE
     val (iconRes, heading, tint) = when (status) {
@@ -354,13 +357,17 @@ private fun ApprovedSummary(
         )
 
         val hours = watch?.checkEveryHours ?: proposal.checkEveryHours
-        val checkedAt = watch?.lastCheckedAt?.let { isoTimeText(it) }
+        val checkedLabel = watch?.lastCheckedAt?.let { iso ->
+            checkedTimeLabel(
+                iso = iso,
+                nowMillis = nowMillis,
+                prefix = if (status == WatchStatus.ACTIVE && isFirst) "Dicek " else "Dicek terakhir ",
+            )
+        }
         val timeLine = when {
-            status == WatchStatus.ACTIVE && checkedAt != null && isFirst -> "Dicek $checkedAt, tiap $hours jam"
-            status == WatchStatus.ACTIVE && checkedAt != null -> "Dicek terakhir $checkedAt, tiap $hours jam"
+            status == WatchStatus.ACTIVE && checkedLabel != null -> "$checkedLabel, tiap $hours jam"
             status == WatchStatus.ACTIVE -> "Dicek tiap $hours jam"
-            checkedAt != null -> "Dicek terakhir $checkedAt"
-            else -> null
+            else -> checkedLabel
         }
         if (timeLine != null) {
             Text(
@@ -547,6 +554,21 @@ private fun WatchProposalCardApprovedPreview() {
         Surface {
             WatchProposalCard(
                 state = SampleData.proposalApproved,
+                onApprove = { _, _ -> },
+                onRefuse = {},
+                modifier = Modifier.padding(16.dp),
+            )
+        }
+    }
+}
+
+@Preview
+@Composable
+private fun WatchProposalCardApprovedJustNowPreview() {
+    SiPastiTheme {
+        Surface {
+            WatchProposalCard(
+                state = SampleData.proposalApprovedJustNow,
                 onApprove = { _, _ -> },
                 onRefuse = {},
                 modifier = Modifier.padding(16.dp),

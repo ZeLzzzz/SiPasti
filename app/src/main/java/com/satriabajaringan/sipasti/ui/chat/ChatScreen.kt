@@ -403,6 +403,7 @@ private fun MessageList(
                             onOpenLink = actions.onOpenLink,
                             onOpenProduct = actions.onOpenProduct,
                             proposalAction = message.proposal?.let { state.proposalActions[it.id] },
+                            nowMillis = state.nowMillis,
                             onApproveProposal = { targetPriceIdr, days ->
                                 actions.onApproveProposal(index, targetPriceIdr, days)
                             },

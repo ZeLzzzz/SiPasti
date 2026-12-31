@@ -18,10 +18,13 @@ import com.satriabajaringan.sipasti.data.repository.ProposalActionState
 import com.satriabajaringan.sipasti.data.repository.WatchRepository
 import com.satriabajaringan.sipasti.util.feedbackMessageFor
 import com.satriabajaringan.sipasti.util.messageFor
+import com.satriabajaringan.sipasti.util.millisUntilCheckTimeAges
 import java.util.UUID
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -41,6 +44,27 @@ class ChatViewModel(
 
     private val feedback = MutableStateFlow(newFeedback())
     private var feedbackJob: Job? = null
+    private val clockTick = MutableStateFlow(System.currentTimeMillis())
+
+    init {
+        // Memperbarui waktu sekali begitu kartu pantauan melewati satu menit ("Dicek barusan" -> jam).
+        viewModelScope.launch {
+            chat.state.collectLatest { state ->
+                val checkedTimes = state.messages
+                    .filterIsInstance<ChatMessage.FromSiPasti>()
+                    .mapNotNull { it.approvedWatch?.lastCheckedAt }
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    clockTick.value = now
+                    val nextDelay = checkedTimes
+                        .mapNotNull { millisUntilCheckTimeAges(it, now) }
+                        .minOrNull()
+                        ?: break
+                    delay(nextDelay + 50L)
+                }
+            }
+        }
+    }
 
     private data class Overlay(
         val pendingRatings: Map<String, Rating>,
@@ -59,7 +83,7 @@ class ChatViewModel(
         ::Overlay,
     )
 
-    val uiState = combine(chat.state, basket.items, overlay, ::toUiState).stateIn(
+    val uiState = combine(chat.state, basket.items, overlay, clockTick, ::toUiState).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = toUiState(
@@ -72,6 +96,7 @@ class ChatViewModel(
                 proposalStates = watch.proposalStates.value,
                 askNotificationPermission = watch.needsNotificationPermission.value,
             ),
+            clockTick.value,
         ),
     )
 
@@ -139,6 +164,7 @@ class ChatViewModel(
         chat: ChatState,
         basket: List<BasketItem>,
         overlay: Overlay,
+        nowMillis: Long,
     ): ChatUiState {
         val askedProducts = chat.messages.filterIsInstance<ChatMessage.FromUser>().flatMap { it.products }
         return ChatUiState(
@@ -168,6 +194,7 @@ class ChatViewModel(
                 )
             },
             askNotificationPermission = overlay.askNotificationPermission,
+            nowMillis = nowMillis,
         )
     }
 

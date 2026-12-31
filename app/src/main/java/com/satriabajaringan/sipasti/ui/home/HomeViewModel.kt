@@ -13,18 +13,42 @@ import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.repository.BasketRepository
 import com.satriabajaringan.sipasti.data.repository.ChatRepository
 import com.satriabajaringan.sipasti.data.repository.WatchRepository
-import com.satriabajaringan.sipasti.util.isoTimeText
+import com.satriabajaringan.sipasti.util.checkedTimeLabel
 import com.satriabajaringan.sipasti.util.messageFor
+import com.satriabajaringan.sipasti.util.millisUntilCheckTimeAges
 import com.satriabajaringan.sipasti.util.timeText
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 class HomeViewModel(
     private val chat: ChatRepository,
     basket: BasketRepository,
     private val watch: WatchRepository,
 ) : ViewModel() {
+    private val clockTick = MutableStateFlow(System.currentTimeMillis())
+
+    init {
+        // Memperbarui label sekali saat pantauan melewati satu menit ("Dicek barusan" -> jam).
+        viewModelScope.launch {
+            watch.watches.collectLatest { list ->
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    clockTick.value = now
+                    val nextDelay = list
+                        .mapNotNull { it.lastCheckedAt?.let { iso -> millisUntilCheckTimeAges(iso, now) } }
+                        .minOrNull()
+                        ?: break
+                    delay(nextDelay + 50L)
+                }
+            }
+        }
+    }
+
     private data class WatchOverlay(
         val watches: List<PriceWatch>,
         val checkingIds: Set<String>,
@@ -40,7 +64,7 @@ class HomeViewModel(
         ::WatchOverlay,
     )
 
-    val uiState = combine(chat.history, basket.items, watchOverlay, ::toUiState).stateIn(
+    val uiState = combine(chat.history, basket.items, watchOverlay, clockTick, ::toUiState).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = toUiState(
@@ -52,6 +76,7 @@ class HomeViewModel(
                 stoppingIds = watch.stoppingIds.value,
                 error = watch.lastError.value,
             ),
+            clockTick.value,
         ),
     )
 
@@ -65,11 +90,12 @@ class HomeViewModel(
         archive: ChatArchive,
         basket: List<BasketItem>,
         watchState: WatchOverlay,
+        nowMillis: Long,
     ) = HomeUiState(
         watches = watchState.watches.map { item ->
             HomeWatch(
                 watch = item,
-                lastCheckedText = item.lastCheckedAt?.let(::isoTimeText),
+                lastCheckedText = item.lastCheckedAt?.let { checkedTimeLabel(it, nowMillis) },
                 isChecking = item.id in watchState.checkingIds,
                 isStopping = item.id in watchState.stoppingIds,
             )

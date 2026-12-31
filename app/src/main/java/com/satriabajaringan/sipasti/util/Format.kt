@@ -8,6 +8,7 @@ import java.time.format.DateTimeParseException
 import java.util.Locale
 
 private val INDONESIA: Locale = Locale.forLanguageTag("id-ID")
+private const val JUST_NOW_MILLIS = 60_000L
 
 /** 565000 menjadi "Rp565.000". */
 fun rupiah(value: Long): String = "Rp" + NumberFormat.getIntegerInstance(INDONESIA).format(value)
@@ -27,4 +28,41 @@ fun isoTimeText(iso: String, zone: ZoneId = ZoneId.systemDefault()): String? = t
     timeText(Instant.parse(iso).toEpochMilli(), zone)
 } catch (_: DateTimeParseException) {
     null
+}
+
+/**
+ * Waktu cek pantauan: "Dicek barusan" kalau kurang dari satu menit, selain itu "<prefix>28 Des, 14.05".
+ * null kalau waktu ISO dari server tidak terbaca.
+ */
+fun checkedTimeLabel(
+    iso: String,
+    nowMillis: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+    prefix: String = "Dicek terakhir ",
+): String? {
+    val checkedMillis = try {
+        Instant.parse(iso).toEpochMilli()
+    } catch (_: DateTimeParseException) {
+        return null
+    }
+    val ageMillis = nowMillis - checkedMillis
+    return if (ageMillis in -JUST_NOW_MILLIS until JUST_NOW_MILLIS) {
+        "Dicek barusan"
+    } else {
+        prefix + timeText(checkedMillis, zone)
+    }
+}
+
+/**
+ * Sisa waktu (ms) sampai "Dicek barusan" berganti menjadi jam, atau null kalau sudah lewat satu menit.
+ */
+fun millisUntilCheckTimeAges(iso: String, nowMillis: Long = System.currentTimeMillis()): Long? {
+    val checkedMillis = try {
+        Instant.parse(iso).toEpochMilli()
+    } catch (_: DateTimeParseException) {
+        return null
+    }
+    val ageMillis = nowMillis - checkedMillis
+    if (ageMillis !in -JUST_NOW_MILLIS until JUST_NOW_MILLIS) return null
+    return (JUST_NOW_MILLIS - ageMillis).coerceAtLeast(1L)
 }

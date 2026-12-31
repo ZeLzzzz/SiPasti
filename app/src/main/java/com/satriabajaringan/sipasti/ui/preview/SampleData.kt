@@ -186,17 +186,32 @@ object SampleData {
         state = ProposalState.WAITING,
         errorMessage = "Koneksi terputus. Cek internetmu, lalu coba lagi.",
     )
+    /** Waktu tetap 10 detik sesudah activeWatch.lastCheckedAt, untuk Preview "Dicek barusan". */
+    private const val SAMPLE_JUST_NOW_MS = 1_798_797_911_000L
+
+    /** Waktu tetap 2 jam sesudah activeWatch.lastCheckedAt, untuk Preview jam cek. */
+    private const val SAMPLE_LATER_MS = 1_798_805_101_000L
+
     val proposalApproved = ProposalUiState(
         proposal = watchProposal,
         state = ProposalState.APPROVED,
         approvedWatch = activeWatch,
         firstCheckedAt = activeWatch.lastCheckedAt,
+        nowMillis = SAMPLE_LATER_MS,
+    )
+    val proposalApprovedJustNow = ProposalUiState(
+        proposal = watchProposal,
+        state = ProposalState.APPROVED,
+        approvedWatch = activeWatch,
+        firstCheckedAt = activeWatch.lastCheckedAt,
+        nowMillis = SAMPLE_JUST_NOW_MS,
     )
     val proposalApprovedFailedCheck = ProposalUiState(
         proposal = watchProposal,
         state = ProposalState.APPROVED,
         approvedWatch = activeWatchFirstCheckFailed,
         firstCheckedAt = "",
+        nowMillis = SAMPLE_LATER_MS,
     )
     val proposalReached = ProposalUiState(
         proposal = watchProposal,
@@ -209,6 +224,7 @@ object SampleData {
             reachedAt = "2027-01-02T04:05:00.000Z",
         ),
         firstCheckedAt = activeWatch.lastCheckedAt,
+        nowMillis = SAMPLE_LATER_MS,
     )
     val proposalStopped = ProposalUiState(
         proposal = watchProposal,
@@ -222,20 +238,24 @@ object SampleData {
         proposal = watchProposal,
     )
 
+    val answerWithProposalAndCards = answerWithProposal.copy(
+        cards = listOf(mouse, earphone),
+    )
+
     val chatProposal = ChatUiState(
         productName = mouse.title,
         savedTitle = mouse.title.orEmpty(),
         messages = listOf(
             ChatMessage.FromUser("kemahalan, kabarin kalau di bawah 350 ribu", products = listOf(mouse)),
-            answerWithProposal,
+            answerWithProposalAndCards,
         ),
     )
 
     val homeWatches = listOf(
-        HomeWatch(watch = activeWatch, lastCheckedText = "1 Jan, 17.05"),
-        HomeWatch(watch = reachedWatch, lastCheckedText = "2 Jan, 11.05"),
-        HomeWatch(watch = unavailableWatch, lastCheckedText = "1 Jan, 23.05"),
-        HomeWatch(watch = endedWatch, lastCheckedText = "15 Jan, 17.05"),
+        HomeWatch(watch = activeWatch, lastCheckedText = "Dicek barusan"),
+        HomeWatch(watch = reachedWatch, lastCheckedText = "Dicek terakhir 2 Jan, 11.05"),
+        HomeWatch(watch = unavailableWatch, lastCheckedText = "Dicek terakhir 1 Jan, 23.05"),
+        HomeWatch(watch = endedWatch, lastCheckedText = "Dicek terakhir 15 Jan, 17.05"),
     )
 
     val homeWithWatches = home.copy(watches = homeWatches.take(2))
