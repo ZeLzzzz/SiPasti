@@ -123,7 +123,7 @@ class PriceWatchTest {
     }
 
     private fun lastAnswer(): ChatMessage.FromSiPasti =
-        app.chat.state.value.messages.last() as ChatMessage.FromSiPasti
+        app.onMain { app.chat.state.value.messages.last() as ChatMessage.FromSiPasti }
 
     private fun waitProposalState(expected: ProposalState) =
         app.waitForChat { (it.messages.lastOrNull() as? ChatMessage.FromSiPasti)?.proposalState == expected }

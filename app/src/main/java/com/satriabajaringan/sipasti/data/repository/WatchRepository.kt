@@ -275,13 +275,13 @@ class WatchRepository(
         cache = next
         file.write(next)
         syncSchedule()
+        _watches.value = next.watches
         val event = WatchSyncEvent(
             watches = next.watches,
             isFullServerList = isFullServerList,
             stoppedId = stoppedId,
         )
         listeners.forEach { it(event) }
-        _watches.value = next.watches
     }
 
     private fun syncSchedule() {
