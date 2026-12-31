@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -372,14 +373,21 @@ private fun MessageList(
 ) {
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
+    var follow by remember(lastQuestion) { mutableStateOf(ScrollFollow.QUESTION) }
     val showScrollDown by remember { derivedStateOf { listState.canScrollForward } }
-    ChatAutoScroll(listState, state)
+    ChatAutoScroll(
+        listState = listState,
+        state = state,
+        follow = follow,
+        onUserDrag = { follow = ScrollFollow.MANUAL },
+    )
 
     Box(modifier = modifier) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
-            contentPadding = PaddingValues(top = topInset, bottom = 24.dp),
+            contentPadding = PaddingValues(top = topInset, bottom = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             itemsIndexed(state.messages) { index, message ->
@@ -393,6 +401,7 @@ private fun MessageList(
                         is ChatMessage.FromSiPasti -> AnswerView(
                             answer = message,
                             onOpenLink = actions.onOpenLink,
+                            onOpenProduct = actions.onOpenProduct,
                             proposalAction = message.proposal?.let { state.proposalActions[it.id] },
                             onApproveProposal = { targetPriceIdr, days ->
                                 actions.onApproveProposal(index, targetPriceIdr, days)
@@ -436,6 +445,10 @@ private fun MessageList(
                     }
                 }
             }
+            // Penanda paling bawah: animateScrollToItem ke sini selalu sampai ujung jawaban terakhir.
+            item(key = "chat-bottom") {
+                Spacer(Modifier.height(0.dp))
+            }
         }
 
         val bg = MaterialTheme.colorScheme.background
@@ -460,8 +473,14 @@ private fun MessageList(
                     .size(48.dp)
                     .clip(CircleShape)
                     .clickable(role = Role.Button) {
-                        val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
-                        scope.launch { listState.animateScrollToItem(lastIndex) }
+                        follow = ScrollFollow.BOTTOM
+                        scope.launch {
+                            val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                            listState.animateScrollToItem(lastIndex)
+                            if (listState.canScrollForward) {
+                                listState.scrollToItem(lastIndex)
+                            }
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {

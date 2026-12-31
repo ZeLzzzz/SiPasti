@@ -9,33 +9,56 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 
+/** Mode gulungan otomatis di daftar pesan chat. */
+internal enum class ScrollFollow {
+    /** Menjaga pertanyaan terakhir di atas layar, supaya jawaban terbaca dari awal. */
+    QUESTION,
+
+    /** Mengikuti ujung paling bawah daftar, sesudah user menekan "Ke pesan terbaru". */
+    BOTTOM,
+
+    /** User menggulung sendiri. */
+    MANUAL,
+}
+
 /**
- * Menggulung daftar supaya pertanyaan terakhir naik ke atas dan jawabannya terbaca dari awal.
+ * Menggulung daftar supaya pertanyaan terakhir naik ke atas dan jawabannya terbaca dari awal,
+ * atau mengikuti ujung bawah sesudah user menekan "Ke pesan terbaru".
  * Berhenti begitu user menggulung sendiri, sampai pertanyaan berikutnya. Juga menjaga letaknya saat keyboard terbuka.
  */
 @Composable
-fun ChatAutoScroll(listState: LazyListState, state: ChatUiState) {
+internal fun ChatAutoScroll(
+    listState: LazyListState,
+    state: ChatUiState,
+    follow: ScrollFollow,
+    onUserDrag: () -> Unit,
+) {
     val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
-    var isFollowing by remember(lastQuestion) { mutableStateOf(true) }
 
     // Seberapa jauh daftarnya sudah digeser karena keyboard terbuka.
     val keyboardShift = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(isDragged) {
-        if (isDragged) isFollowing = false
+        if (isDragged) onUserDrag()
     }
     LaunchedEffect(lastQuestion, state.messages.size, state.steps, state.writing, state.error) {
-        if (isFollowing && lastQuestion >= 0) {
-            listState.scrollToItem(lastQuestion)
-            keyboardShift.floatValue = 0f
+        when (follow) {
+            ScrollFollow.QUESTION -> if (lastQuestion >= 0) {
+                listState.scrollToItem(lastQuestion)
+                keyboardShift.floatValue = 0f
+            }
+            ScrollFollow.BOTTOM -> {
+                val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+                listState.scrollToItem(lastIndex)
+                keyboardShift.floatValue = 0f
+            }
+            ScrollFollow.MANUAL -> Unit
         }
     }
     KeepBottomAboveKeyboard(listState, keyboardShift)
