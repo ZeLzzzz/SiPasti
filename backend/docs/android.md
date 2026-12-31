@@ -1544,9 +1544,10 @@ Contoh isi pantauan (`Watch`):
 
 ### Catatan perilaku
 
-- **Aman diulang saat sinyal putus:** menyetujui ulang dari HP yang sama menjawab `200` dengan pantauan yang sama tanpa membuat duplikat. `reject` dan `DELETE` selalu menjawab `204` walau id sudah tidak ada, dan tidak menyentuh pantauan milik HP lain. Jika HP yang sama memanggil `reject` pada pantauan yang sempat aktif (misalnya jawaban `approve` sempat hilang di jalan), pantauan itu dihentikan.
+- **Aman diulang saat sinyal putus:** menyetujui ulang dari HP yang sama dengan isi yang sama atau body kosong menjawab `200` dengan pantauan yang sama tanpa membuat duplikat. Jika pantauannya masih `active` dan user mengubah `target_price_idr` atau `days` lalu menekan lagi, nilai baru disimpan dan cek pertama dijalankan ulang. `reject` dan `DELETE` selalu menjawab `204` walau id sudah tidak ada, dan tidak menyentuh pantauan milik HP lain. Jika HP yang sama memanggil `reject` pada pantauan yang sempat aktif (misalnya jawaban `approve` sempat hilang di jalan), pantauan itu dihentikan.
 - **Cek pertama di `approve` punya batas waktu ~15 detik.** Jika halaman toko sedang lambat atau gagal dibuka, `approve` tetap menjawab `200` dengan `status: "active"`, `last_price_idr: null`, `last_checked_at: null`, dan mencoba lagi 1 jam kemudian.
-- **Varian dan stok:** server mencocokkan varian yang sama dengan saat diajukan. Varian lain yang lebih murah tidak memicu `reached`, dan harga yang turun saat stok habis tetap `active`.
+- **Cek manual (`POST /check`) yang gagal membaca halaman tidak mengubah jadwal maupun hitungan gagal.** Hanya pengecekan terjadwal yang dihitung menuju batas 8 kali gagal. Barang yang sudah dihapus tetap langsung jadi `unavailable`.
+- **Varian dan stok:** server mencocokkan varian yang sama dengan saat diajukan (user juga bisa menyebut varian lain di chat). Varian lain yang lebih murah tidak memicu `reached`, dan harga yang turun saat stok habis tetap `active`.
 - **Masa simpan:** pengajuan yang tidak disetujui dihapus setelah 24 jam; pantauan yang sudah selesai (`reached`, `unavailable`, `ended`) dihapus setelah 30 hari.
 
 Model Kotlin tambahan di `Models.kt` (tambahkan juga `val proposal: WatchProposal? = null` di `ChatResponse`):

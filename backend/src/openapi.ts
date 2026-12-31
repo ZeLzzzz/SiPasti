@@ -556,7 +556,7 @@ export function buildOpenApiSpec() {
           tags: ["Watches"],
           summary: "Setujui pengajuan pantau harga dan jalankan cek pertama",
           description:
-            "Satu-satunya cara memulai pemantauan. Menjalankan pengecekan pertama langsung ke toko (batas ~15 detik) sebelum menjawab. Menyetujui ulang dari HP yang sama menjawab pantauan yang sama.",
+            "Satu-satunya cara memulai pemantauan. Menjalankan pengecekan pertama langsung ke toko (batas ~15 detik) sebelum menjawab. Menyetujui ulang dari HP yang sama dengan nilai sama/body kosong menjawab pantauan yang sama; jika masih `active` dengan batas harga atau hari baru, nilai baru disimpan dan cek pertama dijalankan ulang.",
           security: [{ ApiKeyAuth: [] }],
           parameters: [WATCH_DEVICE_HEADER, WATCH_ID_PARAM],
           requestBody: {
@@ -601,7 +601,7 @@ export function buildOpenApiSpec() {
           tags: ["Watches"],
           summary: "Cek harga sekarang untuk satu pantauan",
           description:
-            "Jika kurang dari 1 menit sejak cek terakhir, mengembalikan keadaan terakhir tanpa membuka toko lagi.",
+            "Jika kurang dari 1 menit sejak cek terakhir, mengembalikan keadaan terakhir tanpa membuka toko lagi. Gagal membaca halaman saat cek manual tidak mengubah jadwal maupun hitungan gagal; barang yang dihapus tetap menjadi `unavailable`.",
           security: [{ ApiKeyAuth: [] }],
           parameters: [WATCH_DEVICE_HEADER, WATCH_ID_PARAM],
           responses: {
