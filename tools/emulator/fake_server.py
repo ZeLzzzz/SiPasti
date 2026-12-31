@@ -169,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         if "superpanjang" in message:
             return self.stream_long(pause_mid="mengalir" in message)
         if "kabarin" in message:
-            return self.stream_proposal()
+            return self.stream_proposal(include_other_card="350" in message)
         self.stream("stream-banding.txt" if body.get("session_id") or "panjang" in body["message"] else "stream-tanya.txt")
 
     def handle_watch_post(self, watch_id, action, body):
@@ -297,7 +297,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
         Handler.answered += 1
 
-    def stream_proposal(self):
+    def stream_proposal(self, include_other_card=False):
         now = datetime.now(timezone.utc)
         proposal_id = str(uuid.uuid4())
         proposal = {
@@ -317,10 +317,13 @@ class Handler(BaseHTTPRequestHandler):
             "Aku bisa ajukan pantauan kalau harganya turun ke **Rp350.000** atau kurang, "
             "setujui dulu lewat kartu di bawah ya."
         )
+        cards = [dict(PROPOSAL_PRODUCT)]
+        if include_other_card:
+            cards.append(dict(PROPOSAL_OTHER_PRODUCT))
         done_payload = {
             "session_id": "ses_pantau",
             "answer": answer,
-            "cards": [dict(PROPOSAL_PRODUCT), dict(PROPOSAL_OTHER_PRODUCT)],
+            "cards": cards,
             "sources": [],
             "suggestions": [],
             "proposal": proposal,

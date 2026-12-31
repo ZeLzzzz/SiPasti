@@ -730,6 +730,7 @@ def price_watch():
     wait("Setujui", exact=True)
     wait("Ubah", exact=True)
     wait("Nggak usah", exact=True)
+    gone("Ke pesan terbaru")
     shot("80-pantau-kartu-pengajuan")
     scroll_to("Buka di Tokopedia")
     seen = nodes()
@@ -836,11 +837,13 @@ def price_watch():
     gone("Pantauan harga")
     shot("92-pantau-sesudah-hapus")
 
-    # Kartu yang sama di panel Share: setujui dulu, lalu hentikan lewat Beranda dan cek kartu di chat.
+    # Kartu yang sama di panel Share sesudah percakapan panjang: ketiga tombol tidak tertutup panah ke bawah.
     shop()
     share(SHARE_1)
     wait("Tutup panel")
     wait("Moondrop")
+    ask("jawaban superpanjang")
+    wait("Ke pesan terbaru")
     ask("kabarin kalau turun")
     for _ in range(4):
         if any(t == "Nggak usah" for t, _, _ in nodes()):
@@ -851,6 +854,7 @@ def price_watch():
     wait("Setujui", exact=True)
     wait("Ubah", exact=True)
     wait("Nggak usah", exact=True)
+    gone("Ke pesan terbaru")
     shot("93-pantau-panel-share")
     tap("Setujui")
     wait("Dipantau")
