@@ -1,7 +1,6 @@
 package com.satriabajaringan.sipasti.ui.chat
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -20,10 +19,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.core.content.ContextCompat
-import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.satriabajaringan.sipasti.data.model.MAX_COMMENT_LENGTH
+import com.satriabajaringan.sipasti.util.openLink
+import com.satriabajaringan.sipasti.util.openProduct
 import com.satriabajaringan.sipasti.util.plainText
 
 /** Menyambungkan ChatViewModel ke ChatScreen. Tampilannya ada di ChatScreen.kt. */
@@ -76,7 +76,8 @@ fun ChatRoute(
             onRetry = viewModel::retry,
             onNewChat = viewModel::newChat,
             onClose = onClose,
-            onOpenLink = context::openLink,
+            onOpenLink = { url -> context.openLink(url) },
+            onOpenProduct = context::openProduct,
             onRemoveProduct = viewModel::removeProduct,
             onReloadProduct = viewModel::reloadProduct,
             onProductNameChange = viewModel::typeProductName,
@@ -101,15 +102,6 @@ fun ChatRoute(
             onRefuseProposal = viewModel::refuseProposal,
         ),
     )
-}
-
-/** Membuka aplikasi toko kalau terpasang, atau browser. */
-private fun Context.openLink(url: String) {
-    try {
-        startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
-    } catch (e: ActivityNotFoundException) {
-        toast("Tidak ada aplikasi untuk membuka link ini.")
-    }
 }
 
 private fun Context.shareText(text: String) {

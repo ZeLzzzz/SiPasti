@@ -33,6 +33,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Source
 import com.satriabajaringan.sipasti.ui.components.MarkdownText
@@ -54,6 +55,7 @@ fun AnswerView(
     answer: ChatMessage.FromSiPasti,
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenProduct: (ProductCard) -> Unit = { product -> product.url?.let(onOpenLink) },
     proposalAction: ProposalActionUiState? = null,
     onApproveProposal: (targetPriceIdr: Long?, days: Int?) -> Unit = { _, _ -> },
     onRefuseProposal: () -> Unit = {},
@@ -68,7 +70,7 @@ fun AnswerView(
             modifier = Modifier.fillMaxWidth(),
         )
         answer.cards.forEach { product ->
-            ProductCardView(product, onClick = { product.url?.let(onOpenLink) })
+            ProductCardView(product, onClick = { onOpenProduct(product) })
         }
         answer.proposal?.takeIf { it.type == "price_watch" }?.let { proposal ->
             WatchProposalCard(

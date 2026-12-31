@@ -36,6 +36,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.PriceWatch
+import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.WatchStatus
 import com.satriabajaringan.sipasti.ui.components.MessageBox
 import com.satriabajaringan.sipasti.ui.components.ProductImage
@@ -73,7 +74,7 @@ internal fun watchRemoveCopy(watch: PriceWatch): WatchRemoveCopy = if (watch.isA
 fun WatchList(
     watches: List<HomeWatch>,
     errorMessage: String?,
-    onOpenProduct: (url: String) -> Unit,
+    onOpenProduct: (ProductCard) -> Unit,
     onCheckNow: (id: String) -> Unit,
     onStop: (id: String) -> Unit,
     onDismissError: () -> Unit,
@@ -127,7 +128,7 @@ fun WatchList(
 @Composable
 private fun WatchItemCard(
     item: HomeWatch,
-    onOpenProduct: (url: String) -> Unit,
+    onOpenProduct: (ProductCard) -> Unit,
     onCheckNow: () -> Unit,
     onRequestStop: () -> Unit,
 ) {
@@ -153,7 +154,7 @@ private fun WatchItemCard(
                     .fillMaxWidth()
                     .then(
                         if (url != null) {
-                            Modifier.clickable(role = Role.Button) { onOpenProduct(url) }
+                            Modifier.clickable(role = Role.Button) { onOpenProduct(watch.product) }
                         } else {
                             Modifier
                         },

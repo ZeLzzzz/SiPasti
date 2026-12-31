@@ -2,6 +2,7 @@ package com.satriabajaringan.sipasti.ui.chat
 
 import com.satriabajaringan.sipasti.data.model.BasketItem
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Step
 
@@ -63,6 +64,7 @@ data class ChatActions(
     val onNewChat: () -> Unit = {},
     val onClose: () -> Unit = {},
     val onOpenLink: (url: String) -> Unit = {},
+    val onOpenProduct: (ProductCard) -> Unit = {},
     val onRemoveProduct: (url: String) -> Unit = {},
     val onReloadProduct: (url: String) -> Unit = {},
     val onProductNameChange: (url: String, name: String) -> Unit = { _, _ -> },
