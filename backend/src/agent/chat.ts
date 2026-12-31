@@ -4,7 +4,7 @@ import type { ChatState } from "../db/sessionStore.js";
 import type { WatchRow } from "../db/watchStore.js";
 import type { ChatRequest, ChatResponse, ProductCard } from "../schemas.js";
 import { extractUrls } from "../services/links.js";
-import { openPage, rupiah } from "../services/pages.js";
+import { applyShopeeSharedPrice, openPage, rupiah } from "../services/pages.js";
 import { reviewPageUrl } from "../services/shopPage.js";
 import { asOneCaller } from "../services/shopQueue.js";
 import { withCreditLog } from "../services/tavily.js";
@@ -49,13 +49,15 @@ function systemPrompt(): string {
 Kamu bebas menentukan caranya, termasuk tanya balik atau langsung jawab kalau cuma ngobrol. Link di pesan user sudah dibukakan. Cek dulu hal yang menentukan jawaban, jangan menebak; panggil beberapa alat sekaligus kalau bisa. Kalau jawabannya tergantung satu hal soal user, tanyakan, sambil kasih yang sudah bisa kamu simpulkan.
 
 Soal fakta:
-- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu.
+- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu. Kalau di halaman Shopee tertulis harga dari teks Share user, pakai angka itu untuk membandingkan, sambil bilang itu harga yang terlihat saat user share (bisa beda tergantung varian).
+- Kalau user melampirkan dua barang (di pesan ini atau sebelumnya) lalu tanya "mending mana?" atau minta membandingkan: bandingkan langsung kedua barang yang dia lampirkan itu dan putuskan di antara keduanya. Barang lain dari pencarian cuma boleh disebut singkat sesudahnya kalau memang ada yang jauh lebih pas, jangan sampai menggantikan salah satu barang yang dia tanya.
 - Hasil pencarian cuma cuplikan, sering terpotong atau soal barang lain. Kalau faktanya menentukan, buka halamannya dulu.
 - Yang tidak ketemu, bilang tidak ketemu. "Halamannya tidak menyebut X" beda dari "barangnya tidak punya X".
 - Penjual suka melebih-lebihkan. Cocokkan judul, varian yang dibuka link, harga, deskripsi, dan ulasan. Kalau tidak nyambung, bilang.
 - Urutan harga, selisih, sisa budget, dan harga per satuan ambil dari hitungan aplikasi atau alat hitung_harga, jangan kira-kira sendiri.
 - Kalau ditanya cocok atau tidak (sparepart, baterai, colokan, ukuran, isi ulang): bilang cocok dengan tegas cuma kalau halaman barang itu sendiri menyebut model punya user, atau menyebut kode part yang menurut halaman lain memang untuk modelnya, dan sebut di mana tertulisnya. Kalau kodenya beda, atau halaman barangnya tidak menyebut model maupun kode, kalimat pertamanya "belum tentu cocok" (atau "tidak cocok" kalau ada buktinya), lalu apa yang perlu ditanyakan ke penjual. Model yang mirip atau tahun yang dekat bukan bukti.
 - Kalau barangnya tidak bisa langsung dipakai dengan yang user punya, misalnya colokannya beda, itu masuk kalimat pertama.
+- Rating yang tertulis di halaman adalah rating produk itu saja, bukan rating tokonya (kecuali tertulis Rating toko). Kalau produk belum punya penilaian, bilang produk ini belum punya penilaian, bukan tokonya belum punya rating.
 - Barang yang belum punya rating atau ulasan jangan disebut pilihan aman, semurah apa pun, apalagi untuk rem, listrik, dan keselamatan.
 - Soal ulasan pakai jumlahnya, misalnya "3 dari 59 ulasan yang kubaca bilang...". Tulis angkanya, bukan "banyak" atau "beberapa", dan yang kamu baca bukan semuanya. Untuk tahu berapa ulasan menyebut sesuatu, atau bahwa tidak ada yang menyebutnya, isi "kata" di baca_ulasan. Kalau ada bintang 1 atau 2, sebut berapa dan keluhannya apa. Foto produk tidak bisa kamu lihat.
 - Kalau sebaiknya tidak dibeli, bilang jangan. Kalau kamu tadi salah, akui.
@@ -246,6 +248,13 @@ function chooseCards(text: string, ids: string[] | null, draftIds: string[] | nu
   return affordable.length > 0 ? affordable : kept;
 }
 
+function describeAttached(products: ChatState["products"]): string {
+  const attached = Object.entries(products).filter(([, item]) => item.opened && item.attached);
+  if (attached.length < 2) return "";
+  const list = attached.map(([id, { card }]) => `${id} (${shortName(card)})`).join(", ");
+  return `[Dari aplikasi: user melampirkan ${attached.length} barang (${list}). Kalau user bertanya perbandingan seperti "mending mana?", bandingkan langsung barang-barang yang dilampirkan user ini dan putuskan di antara keduanya; alternatif lain dari pencarian cuma boleh disebut singkat sesudahnya, jangan menggantikan salah satunya.]`;
+}
+
 /**
  * Cards never show what the model wrote: they are filled from the product's page. What was only seen
  * in a list gets none, because the price there is often that of another variant.
@@ -258,7 +267,14 @@ async function buildCards(ids: string[], turn: Turn): Promise<ProductCard[]> {
       if (turn.opened.has(id)) return card;
       const page = await openPage(card.url, turn.config);
       if (page.status === "gone") return null;
-      return (page.status === "read" && page.product) || card;
+      if (page.status === "read" && page.product) {
+        return applyShopeeSharedPrice(page.product, {
+          price_idr: card.price_idr,
+          price_min_idr: card.price_min_idr,
+          price_max_idr: card.price_max_idr,
+        }).card;
+      }
+      return card;
     }),
   );
   return cards.filter((card) => card != null);
@@ -403,7 +419,16 @@ export async function runChat(
       onStep,
     };
 
-    const links = [...new Set([...request.links.flatMap((l) => extractUrls(l.url)), ...extractUrls(request.message)])];
+    const linkTexts = new Map<string, string | null>();
+    for (const attached of request.links) {
+      for (const url of extractUrls(attached.url)) {
+        if (!linkTexts.has(url) || attached.text) linkTexts.set(url, attached.text ?? null);
+      }
+    }
+    for (const url of extractUrls(request.message)) {
+      if (!linkTexts.has(url)) linkTexts.set(url, null);
+    }
+    const links = [...linkTexts.entries()].slice(0, MAX_OPENED_LINKS);
     const [photo, ...pages] = await Promise.all([
       request.image_base64
         ? describePhoto(request.image_base64, request.message, config).catch((error: unknown) => {
@@ -411,7 +436,7 @@ export async function runChat(
             return "FOTO TIDAK TERBACA. Bilang ke user bahwa fotonya gagal dibaca.";
           })
         : null,
-      ...links.slice(0, MAX_OPENED_LINKS).map((url) => openLink(turn, url)),
+      ...links.map(([url, sharedText]) => openLink(turn, url, 1, { sharedText, attached: true })),
     ]);
 
     const text = userText(request, photo);
@@ -421,7 +446,7 @@ export async function runChat(
       {
         role: "assistant",
         content: pages.map((_, i) => ({
-          type: "tool-call", toolCallId: `link_${started}_${i}`, toolName: "buka_halaman", input: { url: links[i] },
+          type: "tool-call", toolCallId: `link_${started}_${i}`, toolName: "buka_halaman", input: { url: links[i][0] },
         })),
       },
       {
@@ -472,8 +497,10 @@ export async function runChat(
             ? [...new Set([...userAmounts, turn.proposal.targetPriceIdr])]
             : userAmounts;
           const prices = describePrices(turn.products, amounts);
+          const attachedHint = describeAttached(turn.products);
           const hints = [
             ...(prices ? [`[Hitungan aplikasi, sudah pasti benar:\n${prices}]`] : []),
+            ...(attachedHint ? [attachedHint] : []),
             ...(turn.listed.size > 0 ? [describeChoice(turn)] : []),
             ...(late ? ["[Dari aplikasi: waktunya habis, alat tidak bisa dipakai lagi. Jawab sekarang dan tawarkan yang sudah dicek dan cocok, walaupun kurang dari yang diminta; bilang kalau belum semua calon sempat dicek.]"] : []),
           ];

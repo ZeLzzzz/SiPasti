@@ -49,6 +49,8 @@ export interface ShopPage {
   rating: number | null;
   /** Everyone who gave stars, with or without a written review. */
   rating_count: number | null;
+  /** Shop's own rating when the page data carries it; null when only product rating is present. */
+  shop_rating?: number | null;
   /** Ratings per star, one star first. */
   stars: number[] | null;
 }
@@ -343,9 +345,10 @@ export function parseShopeePage(html: string, itemId: string): ShopPageResult {
 
   const entries = Object.entries(state.DOMAIN_PDP?.data?.PDP_BFF_DATA?.cachedMap ?? {});
   const details = entries.find(([key]) => key.endsWith(`/${itemId}`))?.[1] as
-    | { shop_detailed?: { name?: unknown; account?: { username?: unknown } } }
+    | { shop_detailed?: { name?: unknown; rating_star?: unknown; account?: { username?: unknown } } }
     | undefined;
   const shop = details?.shop_detailed;
+  const rawShopRating = typeof shop?.rating_star === "number" && shop.rating_star > 0 ? Math.round(shop.rating_star * 10) / 10 : null;
   const total = item.item_rating?.rating_count[0] ?? 0;
   return {
     status: "read",
@@ -376,6 +379,7 @@ export function parseShopeePage(html: string, itemId: string): ShopPageResult {
       condition: null,
       rating: total > 0 ? Math.round(item.item_rating!.rating_star * 10) / 10 : null,
       rating_count: total > 0 ? total : null,
+      shop_rating: rawShopRating,
       stars: total > 0 ? item.item_rating!.rating_count.slice(1) : null,
     },
   };
@@ -578,6 +582,7 @@ export function parseTokopediaPage(html: string): ShopPageResult {
       // Named "review", but it is the number the shop shows as ratings.
       rating: stats && stats.countReview > 0 ? stats.rating : null,
       rating_count: stats && stats.countReview > 0 ? stats.countReview : null,
+      shop_rating: null,
       stars: null,
     },
   };
