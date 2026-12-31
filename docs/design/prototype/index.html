@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SiPasti · Prototipe UI 1:1 Kotlin</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="assets/app.css" />
+</head>
+<body>
+  <div class="prototype-shell">
+    <button class="toolbar-toggle" id="toolbar-toggle" type="button" aria-controls="toolbar" aria-expanded="false">
+      Kontrol prototipe
+    </button>
+
+    <aside class="toolbar" id="toolbar" aria-label="Kontrol prototipe (tooling, bukan UI aplikasi)">
+      <header class="toolbar-head">
+        <p class="toolbar-kicker">TOOLING · DI LUAR LAYAR APLIKASI</p>
+        <h1 class="toolbar-title">SiPasti · prototipe 1:1</h1>
+        <p class="toolbar-ref">Acuan: Compose <code>origin/main</code> @ <code>2c640d9</code> · versi 1.0.0</p>
+      </header>
+      <div class="toolbar-body" id="toolbar-body"></div>
+    </aside>
+
+    <main class="stage" id="stage">
+      <div class="phone-frame" data-phone-shell data-platform="android" id="phone-frame">
+        <span class="hardware-button volume" aria-hidden="true"></span>
+        <span class="hardware-button power" aria-hidden="true"></span>
+
+        <section class="phone-screen" data-phone-screen id="phone-screen" aria-label="Layar SiPasti">
+          <div class="status-bar" aria-hidden="true">
+            <span class="status-time" id="status-time">14.05</span>
+            <span class="status-cutout-zone"></span>
+            <span class="status-icons">
+              <svg class="wifi" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.8a15.5 15.5 0 0 1 19 0l-1.9 2.1a12.5 12.5 0 0 0-15.2 0L2.5 8.8Zm3.4 3.8a10.5 10.5 0 0 1 12.2 0l-1.9 2.2a7.5 7.5 0 0 0-8.4 0l-1.9-2.2Zm3.4 3.8a5.5 5.5 0 0 1 5.4 0L12 20l-2.7-3.6Z"/></svg>
+              <svg class="cellular" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h3v-5H3v5Zm5 0h3V11H8v9Zm5 0h3V7h-3v13Zm5 0h3V3h-3v17Z"/></svg>
+              <svg class="battery" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm0 2v14h10V5H7Zm3-5h4v2h-4V0Z"/><path d="M7.5 7h9v9h-9z"/></svg>
+            </span>
+          </div>
+          <div class="punch-hole" aria-hidden="true"></div>
+          <div class="gesture-indicator" aria-hidden="true"></div>
+          <div class="phone-app" id="phone-app"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <script src="assets/app.js"></script>
+</body>
+</html>
