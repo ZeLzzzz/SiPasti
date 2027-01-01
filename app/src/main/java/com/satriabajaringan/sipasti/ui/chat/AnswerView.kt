@@ -70,6 +70,7 @@ fun AnswerView(
     onOpenProduct: (ProductCard) -> Unit = { product -> product.url?.let(onOpenLink) },
     proposalAction: ProposalActionUiState? = null,
     nowMillis: Long = System.currentTimeMillis(),
+    proposalButtonsModifier: Modifier = Modifier,
     onApproveProposal: (targetPriceIdr: Long?, days: Int?) -> Unit = { _, _ -> },
     onRefuseProposal: () -> Unit = {},
     onCopy: () -> Unit = {},
@@ -98,6 +99,7 @@ fun AnswerView(
                 ),
                 onApprove = onApproveProposal,
                 onRefuse = onRefuseProposal,
+                buttonsModifier = proposalButtonsModifier,
             )
         }
         cards.forEach { product ->

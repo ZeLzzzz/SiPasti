@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,6 +29,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -52,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -60,9 +64,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.ProposalState
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.ui.components.MessageBox
 import com.satriabajaringan.sipasti.ui.preview.SampleData
@@ -422,6 +428,7 @@ internal fun shouldShowScrollDown(
 }
 
 /** Isi obrolan, dari yang paling lama, plus tombol cepat ke bawah. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageList(
     state: ChatUiState,
@@ -434,6 +441,8 @@ private fun MessageList(
     val scope = rememberCoroutineScope()
     val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
     var follow by remember(lastQuestion) { mutableStateOf(ScrollFollow.QUESTION) }
+    val proposalButtonsRequester = remember { BringIntoViewRequester() }
+    var proposalButtonsSize by remember(state.messages.lastIndex) { mutableStateOf(IntSize.Zero) }
     val density = LocalDensity.current
     val minHiddenPx = with(density) { SCROLL_DOWN_MIN_HIDDEN.roundToPx() }
     val showScrollDown by remember(minHiddenPx) {
@@ -455,6 +464,9 @@ private fun MessageList(
         state = state,
         follow = follow,
         followKeyboard = followKeyboard,
+        proposalButtonsRequester = proposalButtonsRequester,
+        proposalButtonsSize = { proposalButtonsSize },
+        isScrollDownShown = { showScrollDown },
         onUserDrag = { follow = ScrollFollow.MANUAL },
     )
 
@@ -473,20 +485,32 @@ private fun MessageList(
                 ) {
                     when (message) {
                         is ChatMessage.FromUser -> QuestionView(message)
-                        is ChatMessage.FromSiPasti -> AnswerView(
-                            answer = message,
-                            onOpenLink = actions.onOpenLink,
-                            onOpenProduct = actions.onOpenProduct,
-                            proposalAction = message.proposal?.let { state.proposalActions[it.id] },
-                            nowMillis = state.nowMillis,
-                            onApproveProposal = { targetPriceIdr, days ->
-                                actions.onApproveProposal(index, targetPriceIdr, days)
-                            },
-                            onRefuseProposal = { actions.onRefuseProposal(index) },
-                            onCopy = { actions.onCopyAnswer(message.answer) },
-                            onShare = { actions.onShareAnswer(message.answer) },
-                            onRate = { actions.onRate(index, it) },
-                        )
+                        is ChatMessage.FromSiPasti -> {
+                            val attachButtonsRequester = index == state.messages.lastIndex &&
+                                message.proposal?.type == "price_watch" &&
+                                message.proposalState == ProposalState.WAITING
+                            AnswerView(
+                                answer = message,
+                                onOpenLink = actions.onOpenLink,
+                                onOpenProduct = actions.onOpenProduct,
+                                proposalAction = message.proposal?.let { state.proposalActions[it.id] },
+                                nowMillis = state.nowMillis,
+                                proposalButtonsModifier = if (attachButtonsRequester) {
+                                    Modifier
+                                        .bringIntoViewRequester(proposalButtonsRequester)
+                                        .onSizeChanged { proposalButtonsSize = it }
+                                } else {
+                                    Modifier
+                                },
+                                onApproveProposal = { targetPriceIdr, days ->
+                                    actions.onApproveProposal(index, targetPriceIdr, days)
+                                },
+                                onRefuseProposal = { actions.onRefuseProposal(index) },
+                                onCopy = { actions.onCopyAnswer(message.answer) },
+                                onShare = { actions.onShareAnswer(message.answer) },
+                                onRate = { actions.onRate(index, it) },
+                            )
+                        }
                     }
                 }
             }

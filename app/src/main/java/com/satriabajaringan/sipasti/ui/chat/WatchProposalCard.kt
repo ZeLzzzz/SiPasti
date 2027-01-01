@@ -77,6 +77,7 @@ fun WatchProposalCard(
     onApprove: (targetPriceIdr: Long?, days: Int?) -> Unit,
     onRefuse: () -> Unit,
     modifier: Modifier = Modifier,
+    buttonsModifier: Modifier = Modifier,
 ) {
     var showEditDialog by rememberSaveable(state.proposal.id) { mutableStateOf(false) }
     val proposal = state.proposal
@@ -188,7 +189,7 @@ fun WatchProposalCard(
                     }
 
                     FlowRow(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = buttonsModifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
