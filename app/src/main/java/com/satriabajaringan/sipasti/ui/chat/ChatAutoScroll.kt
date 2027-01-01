@@ -10,6 +10,7 @@ import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import com.satriabajaringan.sipasti.data.model.ChatMessage
@@ -33,19 +34,6 @@ internal data class KeyboardResizeScroll(
     /** Sisa geseran sebelum `dispatchRawDelta` diterapkan (sudah dikurangi tarikan otomatis LazyColumn). */
     val baseShift: Float,
 )
-
-/**
- * Layar chat hanya memberi ruang keyboard (`imePadding`) saat kolom ketik chat sendiri yang fokus
- * di jendela aktif, atau sampai keyboard milik chat itu selesai turun sesudah fokus dilepas.
- * Keyboard milik dialog (Ubah, Ganti nama, Kirim masukan) terbuka saat kolom chat tidak fokus,
- * sehingga chat di belakang dialog tidak mengecil maupun bergeser.
- */
-internal fun shouldApplyChatIme(
-    isInputFocused: Boolean,
-    isWindowFocused: Boolean,
-    imeBottomPx: Int,
-    wasApplyingIme: Boolean,
-): Boolean = (isInputFocused && isWindowFocused) || (wasApplyingIme && imeBottomPx > 0)
 
 /**
  * Seberapa banyak `LazyColumn` sudah menarik daftar ke atas (konten turun, offset bertambah) saat
@@ -135,11 +123,8 @@ private fun KeepBottomAboveKeyboard(
 ) {
     val keyboard = WindowInsets.ime
     val density = LocalDensity.current
-    LaunchedEffect(listState, density, enabled) {
-        if (!enabled) {
-            shift.floatValue = 0f
-            return@LaunchedEffect
-        }
+    val followKeyboard by rememberUpdatedState(enabled)
+    LaunchedEffect(listState, density) {
         var lastHeight = 0
         var lastKeyboard = 0
         var lastOffsets = emptyMap<Int, Int>()
@@ -148,7 +133,9 @@ private fun KeepBottomAboveKeyboard(
             info.viewportSize.height to info.visibleItemsInfo.associate { it.index to it.offset }
         }.collect { (height, offsets) ->
             val keyboardHeight = keyboard.getBottom(density)
-            if (lastHeight != 0 && height != lastHeight && (keyboardHeight > 0 || lastKeyboard > 0)) {
+            val shrinkingForChatKeyboard = height < lastHeight && followKeyboard && (keyboardHeight > 0 || lastKeyboard > 0)
+            val growingWithShift = height > lastHeight && shift.floatValue > 0f
+            if (lastHeight != 0 && (shrinkingForChatKeyboard || growingWithShift)) {
                 val autoPulledBack = if (height > lastHeight) {
                     measuredAutoPullBack(lastOffsets, offsets)
                 } else {

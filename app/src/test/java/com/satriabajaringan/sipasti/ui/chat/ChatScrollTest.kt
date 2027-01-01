@@ -80,63 +80,6 @@ class ChatScrollTest {
     }
 
     @Test
-    fun `chat hanya memberi ruang keyboard saat kolom ketik chat fokus di jendela aktif`() {
-        // Diam tanpa dialog maupun keyboard.
-        assertFalse(
-            shouldApplyChatIme(
-                isInputFocused = false,
-                isWindowFocused = true,
-                imeBottomPx = 0,
-                wasApplyingIme = false,
-            ),
-        )
-        // Dialog terbuka (jendela chat kehilangan fokus) dan keyboard milik dialog naik: chat tidak ikut mengecil.
-        assertFalse(
-            shouldApplyChatIme(
-                isInputFocused = false,
-                isWindowFocused = false,
-                imeBottomPx = 770,
-                wasApplyingIme = false,
-            ),
-        )
-        // Kolom ketik chat sendiri punya fokus di jendela aktif: chat memberi ruang keyboard.
-        assertTrue(
-            shouldApplyChatIme(
-                isInputFocused = true,
-                isWindowFocused = true,
-                imeBottomPx = 0,
-                wasApplyingIme = false,
-            ),
-        )
-        assertTrue(
-            shouldApplyChatIme(
-                isInputFocused = true,
-                isWindowFocused = true,
-                imeBottomPx = 770,
-                wasApplyingIme = true,
-            ),
-        )
-        // Fokus kolom ketik dilepas (misalnya saat Kirim) sementara keyboard chat masih turun.
-        assertTrue(
-            shouldApplyChatIme(
-                isInputFocused = false,
-                isWindowFocused = true,
-                imeBottomPx = 400,
-                wasApplyingIme = true,
-            ),
-        )
-        // Begitu keyboard chat sudah habis turun, kembali tidak memakai imePadding.
-        assertFalse(
-            shouldApplyChatIme(
-                isInputFocused = false,
-                isWindowFocused = true,
-                imeBottomPx = 0,
-                wasApplyingIme = true,
-            ),
-        )
-    }
-
-    @Test
     fun `gulungan keyboard tidak menarik dua kali saat LazyColumn sudah menarik di ujung bawah`() {
         // Keyboard naik: tinggi viewport menyusut 770px, gulung maju 770px.
         val open = keyboardResizeScroll(lastHeight = 2000, height = 1230, shift = 0f, autoPulledBack = 0)

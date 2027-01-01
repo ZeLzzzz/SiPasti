@@ -88,25 +88,20 @@ fun ChatScreen(
     val ime = WindowInsets.ime
     val density = LocalDensity.current
     var wasApplyingIme by remember { mutableStateOf(false) }
-    val applyIme = shouldApplyChatIme(
-        isInputFocused = isInputFocused,
-        isWindowFocused = isWindowFocused,
-        imeBottomPx = if (wasApplyingIme) 1 else 0,
-        wasApplyingIme = wasApplyingIme,
-    )
+    // Ruang keyboard hanya untuk kolom ketik chat, sampai keyboard-nya selesai turun.
+    val isTyping = isInputFocused && isWindowFocused
+    val applyIme = isTyping || wasApplyingIme
 
     LaunchedEffect(isWindowFocused, isInputFocused) {
         if (!isWindowFocused && isInputFocused) {
             focusManager.clearFocus(force = true)
         }
     }
-    LaunchedEffect(isInputFocused, isWindowFocused, ime, density) {
-        if (isInputFocused && isWindowFocused) {
+    LaunchedEffect(isTyping, ime, density) {
+        if (isTyping) {
             wasApplyingIme = true
         } else if (wasApplyingIme) {
-            snapshotFlow { ime.getBottom(density) }.first {
-                !shouldApplyChatIme(isInputFocused, isWindowFocused, it, wasApplyingIme = true)
-            }
+            snapshotFlow { ime.getBottom(density) }.first { it == 0 }
             wasApplyingIme = false
         }
     }
