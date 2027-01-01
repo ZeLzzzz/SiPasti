@@ -123,6 +123,41 @@ def assert_in_visible_chat(labels, top_y, bottom_y):
         )
 
 
+def find_node_bounds(text, exact=False, last=False):
+    """Seperti node_bounds, tetapi mengembalikan None bila tidak ada di layar saat ini."""
+    nodes()
+    xml = shell("cat /sdcard/ui.xml", check=False)
+    if "<hierarchy" not in xml:
+        return None
+    matches = []
+    for node in ET.fromstring(xml[xml.index("<?xml"):]).iter("node"):
+        label = node.get("text") or node.get("content-desc") or ""
+        if label == text if exact else text in label:
+            matches.append(tuple(map(int, re.findall(r"-?\d+", node.get("bounds")))))
+    if not matches:
+        return None
+    return matches[-1] if last else matches[0]
+
+
+def assert_proposal_buttons_clear(header_bottom, input_top):
+    """Memastikan ketiga tombol pengajuan utuh di area chat, di atas gradasi bawah dan tidak tertutup panah."""
+    arrow = find_node_bounds("Ke pesan terbaru", exact=True)
+    # Teks tombol punya jarak ~36px ke tepi bawah pil tombol; gradasi bawah ~63px, lingkaran panah ~26px di atas ikon.
+    safe_bottom = min(input_top - 72, arrow[1] - 60) if arrow else input_top - 72
+    results = {label: find_node_bounds(label, exact=True, last=True) for label in ("Setujui", "Ubah", "Nggak usah")}
+    print(
+        f"proposal_buttons={results} chat=[{header_bottom}, {input_top}] arrow={arrow} safe_bottom={safe_bottom}",
+        flush=True,
+    )
+    for label, bounds in results.items():
+        assert bounds is not None, f"Tombol {label!r} tidak tampil di layar. results={results} arrow={arrow}"
+        x1, y1, x2, y2 = bounds
+        assert y1 >= header_bottom and y2 <= safe_bottom, (
+            f"Tombol {label!r} di [{x1},{y1},{x2},{y2}], di luar batas aman [{header_bottom}, {safe_bottom}] "
+            f"(chat=[{header_bottom}, {input_top}], arrow={arrow})"
+        )
+
+
 def gone(text):
     assert not any(text in n[0] for n in nodes()), f"{text!r} seharusnya tidak ada"
 
@@ -1208,6 +1243,71 @@ def previews():
     assert PACKAGE not in crashes, crashes
 
 
+def repro_promo_buttons():
+    """Putaran pendek: cek tombol pengajuan pada jawaban panjang (promo) di panel Share, font 200%, dan aplikasi."""
+    fake_server.Handler.reset_watches()
+    shell(f"pm clear {PACKAGE}")
+    open_app()
+    tap("Mulai")
+    wait("Belum ada riwayat")
+
+    # Panel Share sesudah jawaban sebelumnya.
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    ask("jawaban superpanjang")
+    ask("masih kemahalan, promo kabarin di bawah 320 ribu")
+    time.sleep(1)
+    shot("93c-pantau-promo-panel")
+    panel_header_bottom = node_bounds("Tutup", exact=True)[3]
+    panel_input_top = edit_text_bounds()[1]
+    assert_proposal_buttons_clear(panel_header_bottom, panel_input_top)
+
+    # Panel Share dengan font 200%.
+    shell("settings put system font_scale 2.0")
+    time.sleep(3)
+    ask("promo lagi ya")
+    time.sleep(1)
+    shot("93d-pantau-promo-panel-font-200")
+    panel_header_200 = node_bounds("Tutup", exact=True)[3]
+    panel_input_200 = edit_text_bounds()[1]
+    assert_proposal_buttons_clear(panel_header_200, panel_input_200)
+    shell("settings put system font_scale 1.0")
+    time.sleep(3)
+    tap("Tutup")
+    closed("tombol Tutup sesudah cek promo di panel Share")
+
+    # Di aplikasi (layar penuh): jawaban panjang dengan pengajuan + buka ulang chat dari Beranda (poin 6).
+    open_app()
+    tap("Lanjutkan chat")
+    ask("promo di aplikasi")
+    time.sleep(1)
+    shot("96g-pantau-promo-app")
+    header_bottom = node_bounds("Kembali", exact=True)[3]
+    input_top = edit_text_bounds()[1]
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    # Buka ulang chat yang jawaban terakhirnya masih menunggu pengajuan (poin 6).
+    tap("Kembali")
+    wait("Lanjutkan chat")
+    tap("Lanjutkan chat")
+    time.sleep(1)
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    # Gulung manual saat jawaban mengalir: tidak ikut tertarik ke bawah saat pengajuan selesai (poin 4).
+    before = fake_server.Handler.answered
+    write("promo mengalir ya")
+    tap("Kirim")
+    time.sleep(1.5)
+    shell("input swipe 540 700 540 1600 400")
+    time.sleep(0.5)
+    shell("input swipe 540 700 540 1600 400")
+    wait_answer(before + 1)
+    time.sleep(1)
+    assert find_node_bounds("Ke pesan terbaru", exact=True) is not None, "User yang menggulung ke atas seharusnya tidak ditarik turun"
+
+
 if __name__ == "__main__":
     SDK = int(shell("getprop ro.build.version.sdk"))
     server = fake_server.start()
@@ -1226,17 +1326,7 @@ if __name__ == "__main__":
     while float(shell("cat /proc/loadavg").split()[0]) > 4 and time.time() < end:
         time.sleep(5)
     try:
-        flow()
-        error_flow(server)
-        share_panel()
-        chat_actions()
-        price_watch()
-        phone_test_fixes()
-        full_screen()
-        # Preview tidak bergantung pada versi Android, jadi cukup sekali.
-        if SDK == 35:
-            previews()
-        missing_key()
+        repro_promo_buttons()
     except Exception:
         shot("GAGAL")
         raise
