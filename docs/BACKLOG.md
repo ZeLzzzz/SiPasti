@@ -46,6 +46,8 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 | T-014 | Pertanyaan dan jawaban | Adit | `ui/chat/QuestionView.kt`, `ui/chat/AnswerView.kt`, `ui/chat/WorkingView.kt`, `ui/components/MarkdownText.kt` | `style/t-014-messages` | done |
 | T-015 | Kartu barang | Adit | `ui/chat/BasketCards.kt`, `ui/components/ProductCardView.kt`, `ui/components/ProductImage.kt` | `style/t-015-product-cards` | done |
 | T-016 | Panel Share, susunan chat, dan kolom ketik | Adit | `ui/share/SharePanel.kt`, `ui/chat/ChatScreen.kt`, `ui/chat/ChatInput.kt`, `ui/components/MessageBox.kt` | `style/t-016-chat-layout` | done |
+| T-021 | [Kartu pengajuan dan Pantauan harga](specs/F-006-pantau-harga/spec.md) | belum dibagi | `ui/chat/WatchProposalCard.kt`, `ui/home/WatchList.kt` | `style/t-021-price-watch` | draft |
+| T-024 | [Kartu dan judul chat saat layar sempit](specs/F-005-desain-layar/spec.md) | belum dibagi | `ui/chat/ChatScreen.kt`, `ui/chat/BasketCards.kt` | `style/t-024-narrow-chat` | draft |
 
 ### Aplikasi dan rilis
 
@@ -54,7 +56,25 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 | T-001 | [Aplikasi lengkap dengan tampilan polos](specs/F-001-aplikasi-dasar/spec.md) | Hazel | — | [PR #2](https://github.com/ZeLzzzz/SiPasti/pull/2) | done |
 | T-017 | [Alur utama jalan di HP dengan toko asli](specs/F-004-rilis-demo/spec.md) | Hazel | T-001 | `test/t-017-real-phone` | in-progress |
 | T-018 | [Tombol di chat berfungsi](specs/F-005-desain-layar/spec.md) | Hazel | T-014, T-016 | `feat/t-018-chat-actions` | done |
-| T-010 | [APK release, gladi, dan video cadangan](specs/F-004-rilis-demo/spec.md) | Hazel, dibantu semua | semua ticket di atas | `build/t-010-release-demo` | draft |
+| T-019 | [Pantau harga: server](specs/F-006-pantau-harga/spec.md) | Hazel | — | `feat/t-019-price-watch-server` | done |
+| T-020 | [Pantau harga: aplikasi](specs/F-006-pantau-harga/spec.md) | Hazel | kontrak di F-006 | `feat/t-020-price-watch-app` | done |
+| T-022 | [Perbaikan server dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017 | `fix/t-022-phone-test-server` | done |
+| T-023 | [Perbaikan aplikasi dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017, T-020 | `fix/t-023-phone-test-app` | done |
+| T-025 | [Batas pertanyaan harian](specs/F-004-rilis-demo/spec.md) | Hazel | T-019, T-020 | `feat/t-025-daily-limit` | ready |
+| T-010 | [APK release, gladi, dan video cadangan](specs/F-004-rilis-demo/spec.md) | Hazel, dibantu semua | semua ticket di atas | `build/t-010-release-demo` | in-progress |
+
+### Berkas lomba
+
+Ketentuannya di [PRD, bagian "Syarat lomba"](PRD.md#syarat-lomba). Nama berkas mengikuti guidebook: `SoftDev_Nama Tim_Nama Ketua Tim_…`.
+
+| Berkas | Status |
+|---|---|
+| Proposal teknis | belum |
+| Poster | belum |
+| Video demonstrasi | belum direkam, naskahnya di [`demo.md`](demo.md) |
+| README sembilan bagian dan lisensi | belum |
+| Surat Pernyataan Orisinalitas | belum |
+| APK di GitHub Release | belum, sesudah T-025 |
 
 ## Ide
 
