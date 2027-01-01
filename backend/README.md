@@ -27,7 +27,7 @@ backend/
 │   │   ├── priceWatch.ts            # Direct price watch checks and 1-minute scheduler
 │   │   ├── links.ts                 # Finding and cleaning links
 │   │   └── tavily.ts                # Web search, page fallback, cache and quota
-│   ├── db/                          # Chats, feedback, price watches, search cache, migrations
+│   ├── db/                          # Chats, feedback, price watches, daily limits, search cache, migrations
 │   ├── middleware/security.ts       # X-API-Key and per-IP rate limit
 │   ├── app.ts                       # Routes, SSE, Swagger UI (/docs)
 │   ├── config.ts · schemas.ts · openapi.ts · index.ts
@@ -105,7 +105,8 @@ Never commit `.env`; it is in `.gitignore`.
   - `SIPASTI_API_KEY`: when non-empty, all `/api/v1/*` endpoints require header `X-API-Key: <key>` (verified via `crypto.timingSafeEqual`). `GET /health` and `OPTIONS` preflight remain open.
   - `POST /api/v1/feedback` and `/api/v1/watches/*` each have their own limit, 60 per window and IP, so thumbs and watch polling do not use up questions.
   - `RATE_LIMIT_WINDOW_MS` (default `60000`) and `RATE_LIMIT_MAX_REQUESTS` (default `15`): per-IP fixed-window rate limiter reading `CF-Connecting-IP` → first `X-Forwarded-For` → `"unknown"`, setting `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` on HTTP `429`.
-- `GET /health` reports the database, model, search configuration and this month's search usage, never keys, `DATABASE_URL` or queries.
+  - `DAILY_LIMIT_TOTAL` (default `300`) and `DAILY_LIMIT_PER_NETWORK` (default `40`): daily question limits per `Asia/Jakarta` calendar day for model-backed endpoints (`/api/v1/chat`, `/api/v1/chat/stream`, `/api/v1/identify-device`), counted atomically in PostgreSQL by IPv4 address or IPv6 `/64` prefix stored as a day+network HMAC keyed on `DATABASE_URL`. Refusals return HTTP `429` with `code: "DAILY_LIMIT"` and `Retry-After` until 00:00 WIB; `/preview`, `/watches/*`, and `/feedback` are never counted. Disabled when `DATABASE_URL` is unset, and rows from earlier days are removed by periodic cleanup.
+- `GET /health` reports the database, model, search configuration, this month's search usage, and today's `daily_questions` usage (`null` without a database), never keys, `DATABASE_URL` or queries.
 - `SIPASTI_ALLOW_MOCK_FALLBACK` only concerns `/api/v1/identify-device`: `false` returns an error instead of sample data when the vision model fails. The chat never uses sample data; without a model it answers 503 `LLM_UNAVAILABLE`.
 
 ## How the assistant works

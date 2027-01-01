@@ -25,7 +25,9 @@ const CHAT_ERRORS = {
     description: "Isi permintaan tidak valid",
     content: { "application/json": { schema: { $ref: "#/components/schemas/ValidationErrorResponse" } } },
   },
-  "429": errorResponse("Terlalu banyak permintaan; lihat header `Retry-After`"),
+  "429": errorResponse(
+    "Terlalu banyak permintaan per menit (tanpa `code`), atau batas pertanyaan harian tercapai (`code: \"DAILY_LIMIT\"`); lihat header `Retry-After` (detik sampai jendela berikutnya atau 00.00 WIB)",
+  ),
   "503": errorResponse("Database mati saat melanjutkan chat (`DATABASE_UNAVAILABLE`), atau server belum punya model (`LLM_UNAVAILABLE`)"),
 };
 
@@ -70,7 +72,9 @@ const WATCH_ID_PARAM = {
 const WATCH_COMMON_ERRORS = {
   "400": errorResponse("Header `X-Device-Id` tidak ada atau bukan UUID (`DEVICE_ID_REQUIRED`)"),
   "401": errorResponse("Header X-API-Key tidak ada atau tidak valid"),
-  "429": errorResponse("Terlalu banyak permintaan; lihat header `Retry-After`"),
+  "429": errorResponse(
+    "Terlalu banyak permintaan per menit (tanpa `code`), atau batas pertanyaan harian tercapai (`code: \"DAILY_LIMIT\"`); lihat header `Retry-After` (detik sampai jendela berikutnya atau 00.00 WIB)",
+  ),
   "503": errorResponse("Database mati (`DATABASE_UNAVAILABLE`)"),
 };
 
@@ -81,7 +85,7 @@ export function buildOpenApiSpec() {
       title: "SiPasti API",
       version: "2.0.0",
       description:
-        "Backend SiPasti: asisten yang membantu memutuskan sebelum checkout. Satu endpoint chat untuk pesan pertama maupun lanjutan. Semua endpoint `/api/v1/*` butuh header `X-API-Key` dan dibatasi per IP (bawaan 15 permintaan/menit; `/api/v1/feedback` dan `/api/v1/watches/*` punya jatah sendiri, 60/menit). Simpan `session_id` dari respons pertama dan kirim lagi di pesan berikutnya (berlaku 7 hari sejak terakhir dipakai).",
+        "Backend SiPasti: asisten yang membantu memutuskan sebelum checkout. Satu endpoint chat untuk pesan pertama maupun lanjutan. Semua endpoint `/api/v1/*` butuh header `X-API-Key` dan dibatasi per IP (bawaan 15 permintaan/menit; `/api/v1/feedback` dan `/api/v1/watches/*` punya jatah sendiri, 60/menit). Selain itu, endpoint yang memanggil model (`/chat`, `/chat/stream`, `/identify-device`) dibatasi harian per hari kalender WIB (bawaan 40/hari per jaringan dan 300/hari total) dengan HTTP 429 `DAILY_LIMIT`. Simpan `session_id` dari respons pertama dan kirim lagi di pesan berikutnya (berlaku 7 hari sejak terakhir dipakai).",
     },
     servers: [
       {
@@ -360,6 +364,18 @@ export function buildOpenApiSpec() {
               description: "`true` saat kuota pencarian habis dan provider sedang tidak dipanggil.",
               example: false,
             },
+            daily_questions: {
+              type: "object",
+              nullable: true,
+              description:
+                "Pemakaian pertanyaan hari ini (hari kalender WIB) dan batas aktifnya; `null` jika database tidak dikonfigurasi atau tidak bisa dibaca.",
+              required: ["used", "limit", "limit_per_network"],
+              properties: {
+                used: { type: "integer", example: 12 },
+                limit: { type: "integer", example: 300 },
+                limit_per_network: { type: "integer", example: 40 },
+              },
+            },
           },
         },
         ErrorResponse: {
@@ -529,7 +545,9 @@ export function buildOpenApiSpec() {
               content: { "application/json": { schema: { $ref: "#/components/schemas/ValidationErrorResponse" } } },
             },
             "401": errorResponse("Header X-API-Key tidak ada atau tidak valid"),
-            "429": errorResponse("Terlalu banyak permintaan; lihat header `Retry-After`"),
+            "429": errorResponse(
+    "Terlalu banyak permintaan per menit (tanpa `code`), atau batas pertanyaan harian tercapai (`code: \"DAILY_LIMIT\"`); lihat header `Retry-After` (detik sampai jendela berikutnya atau 00.00 WIB)",
+  ),
             "503": errorResponse("Database mati (`DATABASE_UNAVAILABLE`); masukannya tidak tersimpan"),
           },
         },
@@ -687,7 +705,8 @@ export function buildOpenApiSpec() {
               },
             },
             "429": {
-              description: "Melebihi batas rate limit per-IP",
+              description:
+                "Melebihi batas rate limit per-IP (tanpa `code`) atau batas pertanyaan harian (`code: \"DAILY_LIMIT\"`); lihat header `Retry-After`",
               content: {
                 "application/json": {
                   schema: { $ref: "#/components/schemas/ErrorResponse" },
