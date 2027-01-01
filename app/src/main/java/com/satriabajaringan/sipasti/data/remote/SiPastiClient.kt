@@ -210,7 +210,11 @@ internal fun Response.toException(): SiPastiException {
     val parsed = runCatching { SiPastiJson.decodeFromString(ErrorBody.serializer(), text) }.getOrNull()
     return when (code) {
         401 -> SiPastiException.WrongKey()
-        429 -> SiPastiException.TooManyRequests(header("Retry-After")?.toIntOrNull() ?: 60)
+        429 -> if (parsed?.code == "DAILY_LIMIT") {
+            SiPastiException.DailyLimitReached()
+        } else {
+            SiPastiException.TooManyRequests(header("Retry-After")?.toIntOrNull() ?: 60)
+        }
         else -> errorFor(parsed, code)
     }
 }

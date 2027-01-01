@@ -170,6 +170,13 @@ export const HealthResponseSchema = z.object({
     })
     .nullable(),
   search_paused: z.boolean(),
+  daily_questions: z
+    .object({
+      used: z.number().int().nonnegative(),
+      limit: z.number().int().positive(),
+      limit_per_network: z.number().int().positive(),
+    })
+    .nullable(),
 });
 
 export type ProductCard = z.infer<typeof ProductCardSchema>;

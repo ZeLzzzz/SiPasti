@@ -49,6 +49,7 @@ describe("SiPasti Hono API", () => {
       analysis_mode: "mock",
       search_usage: null,
       search_paused: false,
+      daily_questions: null,
     });
   });
 

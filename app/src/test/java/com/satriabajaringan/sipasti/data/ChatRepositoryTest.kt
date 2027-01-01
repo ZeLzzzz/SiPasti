@@ -5,6 +5,7 @@ import com.satriabajaringan.sipasti.data.model.ChatRequest
 import com.satriabajaringan.sipasti.data.remote.SiPastiClient
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.remote.SiPastiJson
+import com.satriabajaringan.sipasti.util.messageFor
 import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -165,6 +166,56 @@ class ChatRepositoryTest {
         assertTrue(app.ask("empat").error is SiPastiException.StorageDown)
 
         assertEquals(4, server.requestCount)
+    }
+
+    @Test
+    fun `429 DAILY_LIMIT punya pesan harian tanpa detik, sementara 429 biasa tetap TooManyRequests`() {
+        server.enqueue(
+            jsonBody(
+                """{"error":"Batas pertanyaan harian sudah tercapai. Coba lagi besok.","code":"DAILY_LIMIT"}""",
+                status = 429,
+            ).setHeader("Retry-After", "43200"),
+        )
+        val dailyFailed = app.ask("pertanyaan pas jatah habis")
+
+        assertTrue(dailyFailed.error is SiPastiException.DailyLimitReached)
+        assertEquals(
+            "Jatah pertanyaan hari ini udah habis. Coba lagi besok ya.",
+            messageFor(dailyFailed.error!!),
+        )
+        assertEquals(1, dailyFailed.messages.size)
+        assertEquals("pertanyaan pas jatah habis", (dailyFailed.messages.single() as ChatMessage.FromUser).text)
+        assertEquals(1, server.requestCount)
+        assertEquals("pertanyaan pas jatah habis", nextRequest().message)
+
+        // Kartu barang, riwayat, dan daftar pantauan tetap bisa dipakai walau jatah pertanyaan habis.
+        share(SHARED_TEXT, "preview-tokopedia-1.json")
+        assertTrue(app.chat.history.value.chats.isNotEmpty())
+        server.enqueue(jsonBody("""{"watches":[]}"""))
+        assertTrue(app.onMainSuspend { app.watch.refreshNow() })
+        assertEquals("/api/v1/watches", server.takeRequest().path)
+
+        // Coba lagi mengirim pertanyaan yang sama; 429 per menit (tanpa code) tetap TooManyRequests.
+        server.enqueue(
+            jsonBody(
+                """{"error":"Too many requests. Please try again shortly."}""",
+                status = 429,
+            ).setHeader("Retry-After", "42"),
+        )
+        app.onMain { app.chat.retry() }
+        val perMinuteFailed = app.waitForChat { !it.isWorking && it.error is SiPastiException.TooManyRequests }
+        val rateError = perMinuteFailed.error as SiPastiException.TooManyRequests
+        assertEquals(42, rateError.retryAfterSeconds)
+        assertEquals("Kebanyakan pertanyaan. Coba lagi 42 detik lagi.", messageFor(rateError))
+        assertEquals("pertanyaan pas jatah habis", nextRequest().message)
+
+        // 429 dengan code lain juga tetap TooManyRequests.
+        server.enqueue(
+            jsonBody("""{"error":"rate limited","code":"OTHER"}""", status = 429).setHeader("Retry-After", "17"),
+        )
+        val otherRate = app.ask("lagi").error as SiPastiException.TooManyRequests
+        assertEquals(17, otherRate.retryAfterSeconds)
+        assertEquals("lagi", nextRequest().message)
     }
 
     @Test

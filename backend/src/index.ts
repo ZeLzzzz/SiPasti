@@ -1,6 +1,7 @@
 import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
+import { PostgresDailyLimitStore } from "./db/dailyLimitStore.js";
 import { PostgresSessionStore } from "./db/sessionStore.js";
 import { PostgresWatchStore } from "./db/watchStore.js";
 import { PriceWatchService, WatchScheduler } from "./services/priceWatch.js";
@@ -10,6 +11,9 @@ const sessionStore = config.databaseConfigured
   ? new PostgresSessionStore(config.databaseUrl)
   : null;
 const watchStore = sessionStore ? new PostgresWatchStore(sessionStore) : null;
+const dailyLimitStore = sessionStore
+  ? new PostgresDailyLimitStore(sessionStore, config.databaseUrl)
+  : null;
 const watchService = watchStore
   ? new PriceWatchService({ store: watchStore, resolveConfig: () => config })
   : null;
@@ -22,7 +26,7 @@ if (sessionStore) {
   );
 }
 
-const app = createApp({ config, sessionStore, watchStore, watchService });
+const app = createApp({ config, sessionStore, watchStore, watchService, dailyLimitStore });
 
 if (watchScheduler) {
   watchScheduler.start();

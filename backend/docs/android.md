@@ -261,6 +261,7 @@ import okhttp3.Response
 sealed class SiPastiException(message: String) : Exception(message) {
     class WrongKey : SiPastiException("401")
     class SessionExpired : SiPastiException("404 SESSION_NOT_FOUND")
+    class DailyLimitReached : SiPastiException("429 DAILY_LIMIT")
     class TooManyRequests(val retryAfterSeconds: Int) : SiPastiException("429")
     class StorageDown : SiPastiException("503 DATABASE_UNAVAILABLE")
     class NoConnection : SiPastiException("tidak tersambung")
@@ -329,7 +330,11 @@ internal fun Response.toException(): SiPastiException {
     val parsed = runCatching { SiPastiJson.decodeFromString<ErrorBody>(text) }.getOrNull()
     return when (code) {
         401 -> SiPastiException.WrongKey()
-        429 -> SiPastiException.TooManyRequests(header("Retry-After")?.toIntOrNull() ?: 60)
+        429 -> if (parsed?.code == "DAILY_LIMIT") {
+            SiPastiException.DailyLimitReached()
+        } else {
+            SiPastiException.TooManyRequests(header("Retry-After")?.toIntOrNull() ?: 60)
+        }
         else -> errorFor(parsed, code)
     }
 }
@@ -935,6 +940,7 @@ class ChatViewModel(
 fun messageFor(e: SiPastiException) = when (e) {
     is SiPastiException.WrongKey -> "Kunci API salah atau belum diisi. Cek local.properties."
     is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau mulai ulang dengan barang yang sama?"
+    is SiPastiException.DailyLimitReached -> "Jatah pertanyaan hari ini udah habis. Coba lagi besok ya."
     is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
     is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
     is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."
@@ -1358,7 +1364,8 @@ class HistoryStore(private val file: File) {
 | Kunci salah atau kosong | 401 `{"error": …}` | `WrongKey`. Ini urusan developer, bukan user |
 | Obrolan tidak ada atau kedaluwarsa | 404, `SESSION_NOT_FOUND` | `SessionExpired`. Tawarkan mulai ulang |
 | Isi request salah | 400 atau 422 `{"detail": …}` | `ServerError`. Bug di aplikasi; baca `detail` di Logcat |
-| Terlalu sering | 429 dengan header `Retry-After` (detik) | `TooManyRequests` |
+| Terlalu sering | 429 tanpa `code`, dengan header `Retry-After` (detik) | `TooManyRequests` |
+| Jatah pertanyaan harian habis | 429, `DAILY_LIMIT`, dengan header `Retry-After` (detik sampai 00.00 WIB) | `DailyLimitReached` |
 | Jawaban gagal dibuat | 502, atau event `error`, `CHAT_FAILED` | `ServerError` |
 | Database mati | 503, `DATABASE_UNAVAILABLE` | `StorageDown`. Masukan tidak tersimpan. Chat lama tidak bisa dilanjutkan; chat baru masih dijawab, dengan `session_id: null` |
 | Model AI belum diatur di server | 503, `LLM_UNAVAILABLE` | `ServerError` |
@@ -1378,6 +1385,7 @@ Contoh asli:
 | Batas | |
 |---|---|
 | Permintaan | **15 per menit per alamat IP**, termasuk `/preview` dan yang gagal. Satu Wi-Fi biasanya berbagi satu IP, jadi jatahnya dibagi satu tim |
+| Pertanyaan harian | **40 per hari per jaringan** (satu IPv4 atau satu blok `/64` IPv6) dan **300 per hari untuk semua user**, reset pukul 00.00 WIB. Hanya menghitung `/chat`, `/chat/stream`, dan `/identify-device` yang lolos validasi. `/preview`, `/watches/*`, dan `/feedback` tidak dihitung dan tetap jalan saat batas harian habis |
 | `/feedback` | Jatah sendiri: 60 per menit per alamat IP. Tidak mengurangi jatah pertanyaan, dan tetap jalan saat jatah pertanyaan habis |
 | `message` | 4.000 huruf |
 | `links` | 3 per pesan; `text`-nya 1.000 huruf |

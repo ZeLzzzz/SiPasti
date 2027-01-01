@@ -9,6 +9,7 @@ fun messageFor(e: SiPastiException): String = when (e) {
     is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau mulai ulang dengan barang yang sama?"
     is SiPastiException.WatchNotFound -> "Pengajuannya udah kedaluwarsa. Minta SiPasti mengajukan lagi."
     is SiPastiException.WatchLimitReached -> "Udah ada 5 pantauan. Hentikan salah satu dulu di Beranda."
+    is SiPastiException.DailyLimitReached -> "Jatah pertanyaan hari ini udah habis. Coba lagi besok ya."
     is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
     is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
     is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."

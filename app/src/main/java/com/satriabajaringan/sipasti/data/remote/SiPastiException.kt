@@ -7,6 +7,7 @@ sealed class SiPastiException(message: String) : Exception(message) {
     class SessionExpired : SiPastiException("404 SESSION_NOT_FOUND")
     class WatchNotFound : SiPastiException("404 WATCH_NOT_FOUND")
     class WatchLimitReached : SiPastiException("409 WATCH_LIMIT")
+    class DailyLimitReached : SiPastiException("429 DAILY_LIMIT")
     class TooManyRequests(val retryAfterSeconds: Int) : SiPastiException("429")
     class StorageDown : SiPastiException("503 DATABASE_UNAVAILABLE")
     class NoConnection : SiPastiException("tidak tersambung")
