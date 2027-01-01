@@ -907,13 +907,34 @@ def price_watch():
     gone("Pantauan harga")
     shot("92-pantau-sesudah-hapus")
 
-    # Kartu yang sama di panel Share sesudah percakapan panjang: dialog Ubah + Batal, lalu Setujui di kartu.
+    # Kartu yang sama di panel Share sesudah percakapan panjang: jawaban promo (100% & 200%), lalu Ubah + Batal + Setujui.
     shop()
     share(SHARE_1)
     wait("Tutup panel")
     wait("Moondrop")
     ask("jawaban superpanjang")
     wait("Ke pesan terbaru")
+
+    # Jawaban panjang dua paragraf + 1 sumber: ketiga tombol langsung terlihat di atas gradasi & panah.
+    ask("masih kemahalan, promo kabarin di bawah 320 ribu")
+    time.sleep(1)
+    shot("93c-pantau-promo-panel")
+    panel_header_bottom = node_bounds("Tutup", exact=True)[3]
+    panel_input_top = edit_text_bounds()[1]
+    assert_proposal_buttons_clear(panel_header_bottom, panel_input_top)
+
+    # Ulangi di panel Share dengan ukuran font 200%.
+    shell("settings put system font_scale 2.0")
+    time.sleep(3)
+    ask("promo lagi ya")
+    time.sleep(1)
+    shot("93d-pantau-promo-panel-font-200")
+    panel_header_200 = node_bounds("Tutup", exact=True)[3]
+    panel_input_200 = edit_text_bounds()[1]
+    assert_proposal_buttons_clear(panel_header_200, panel_input_200)
+    shell("settings put system font_scale 1.0")
+    time.sleep(3)
+
     ask("kabarin kalau turun")
     for _ in range(4):
         if any(t == "Nggak usah" for t, _, _ in nodes()):
@@ -985,6 +1006,31 @@ def price_watch():
     time.sleep(2)
     gone("Pantauan harga")
     tap("Lanjutkan chat")
+
+    # Di aplikasi: jawaban promo panjang, buka ulang chat dari Beranda (poin 6), dan gulung manual saat mengalir (poin 4).
+    ask("promo di aplikasi")
+    time.sleep(1)
+    shot("96g-pantau-promo-app")
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    tap("Kembali")
+    wait("Lanjutkan chat")
+    tap("Lanjutkan chat")
+    time.sleep(1)
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    before = fake_server.Handler.answered
+    write("promo mengalir ya")
+    tap("Kirim")
+    time.sleep(1.5)
+    shell("input swipe 540 700 540 1600 400")
+    time.sleep(0.5)
+    shell("input swipe 540 700 540 1600 400")
+    wait_answer(before + 1)
+    time.sleep(1)
+    assert find_node_bounds("Ke pesan terbaru", exact=True) is not None, (
+        "User yang menggulung ke atas saat jawaban mengalir seharusnya tidak ditarik turun"
+    )
     scroll_to("Pantauan dihentikan")
     shot("95-pantau-chat-dihentikan")
 
@@ -1153,6 +1199,31 @@ def price_watch():
     gone("Pantauan harga")
     tap("Lanjutkan chat")
 
+    # Di aplikasi: jawaban promo panjang, buka ulang chat dari Beranda (poin 6), dan gulung manual saat mengalir (poin 4).
+    ask("promo di aplikasi")
+    time.sleep(1)
+    shot("96g-pantau-promo-app")
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    tap("Kembali")
+    wait("Lanjutkan chat")
+    tap("Lanjutkan chat")
+    time.sleep(1)
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    before = fake_server.Handler.answered
+    write("promo mengalir ya")
+    tap("Kirim")
+    time.sleep(1.5)
+    shell("input swipe 540 700 540 1600 400")
+    time.sleep(0.5)
+    shell("input swipe 540 700 540 1600 400")
+    wait_answer(before + 1)
+    time.sleep(1)
+    assert find_node_bounds("Ke pesan terbaru", exact=True) is not None, (
+        "User yang menggulung ke atas saat jawaban mengalir seharusnya tidak ditarik turun"
+    )
+
 
 def phone_test_fixes():
     """Cek T-023: tombol ke bawah di jawaban panjang (selesai & saat mengalir), dan dua link pendek ke barang sama."""
@@ -1243,71 +1314,6 @@ def previews():
     assert PACKAGE not in crashes, crashes
 
 
-def repro_promo_buttons():
-    """Putaran pendek: cek tombol pengajuan pada jawaban panjang (promo) di panel Share, font 200%, dan aplikasi."""
-    fake_server.Handler.reset_watches()
-    shell(f"pm clear {PACKAGE}")
-    open_app()
-    tap("Mulai")
-    wait("Belum ada riwayat")
-
-    # Panel Share sesudah jawaban sebelumnya.
-    shop()
-    share(SHARE_1)
-    wait("Tutup panel")
-    wait("Moondrop")
-    ask("jawaban superpanjang")
-    ask("masih kemahalan, promo kabarin di bawah 320 ribu")
-    time.sleep(1)
-    shot("93c-pantau-promo-panel")
-    panel_header_bottom = node_bounds("Tutup", exact=True)[3]
-    panel_input_top = edit_text_bounds()[1]
-    assert_proposal_buttons_clear(panel_header_bottom, panel_input_top)
-
-    # Panel Share dengan font 200%.
-    shell("settings put system font_scale 2.0")
-    time.sleep(3)
-    ask("promo lagi ya")
-    time.sleep(1)
-    shot("93d-pantau-promo-panel-font-200")
-    panel_header_200 = node_bounds("Tutup", exact=True)[3]
-    panel_input_200 = edit_text_bounds()[1]
-    assert_proposal_buttons_clear(panel_header_200, panel_input_200)
-    shell("settings put system font_scale 1.0")
-    time.sleep(3)
-    tap("Tutup")
-    closed("tombol Tutup sesudah cek promo di panel Share")
-
-    # Di aplikasi (layar penuh): jawaban panjang dengan pengajuan + buka ulang chat dari Beranda (poin 6).
-    open_app()
-    tap("Lanjutkan chat")
-    ask("promo di aplikasi")
-    time.sleep(1)
-    shot("96g-pantau-promo-app")
-    header_bottom = node_bounds("Kembali", exact=True)[3]
-    input_top = edit_text_bounds()[1]
-    assert_proposal_buttons_clear(header_bottom, input_top)
-
-    # Buka ulang chat yang jawaban terakhirnya masih menunggu pengajuan (poin 6).
-    tap("Kembali")
-    wait("Lanjutkan chat")
-    tap("Lanjutkan chat")
-    time.sleep(1)
-    assert_proposal_buttons_clear(header_bottom, input_top)
-
-    # Gulung manual saat jawaban mengalir: tidak ikut tertarik ke bawah saat pengajuan selesai (poin 4).
-    before = fake_server.Handler.answered
-    write("promo mengalir ya")
-    tap("Kirim")
-    time.sleep(1.5)
-    shell("input swipe 540 700 540 1600 400")
-    time.sleep(0.5)
-    shell("input swipe 540 700 540 1600 400")
-    wait_answer(before + 1)
-    time.sleep(1)
-    assert find_node_bounds("Ke pesan terbaru", exact=True) is not None, "User yang menggulung ke atas seharusnya tidak ditarik turun"
-
-
 if __name__ == "__main__":
     SDK = int(shell("getprop ro.build.version.sdk"))
     server = fake_server.start()
@@ -1326,7 +1332,17 @@ if __name__ == "__main__":
     while float(shell("cat /proc/loadavg").split()[0]) > 4 and time.time() < end:
         time.sleep(5)
     try:
-        repro_promo_buttons()
+        flow()
+        error_flow(server)
+        share_panel()
+        chat_actions()
+        price_watch()
+        phone_test_fixes()
+        full_screen()
+        # Preview tidak bergantung pada versi Android, jadi cukup sekali.
+        if SDK == 35:
+            previews()
+        missing_key()
     except Exception:
         shot("GAGAL")
         raise
