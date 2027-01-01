@@ -1,10 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { findMeasureMistake } from "../src/agent/measures.js";
-import { PriceGate, comparePrices, findAmounts, findPriceMistake } from "../src/agent/prices.js";
+import { PriceGate, comparePrices, describePrices, findAmounts, findPriceMistake } from "../src/agent/prices.js";
 import type { ShelfItem } from "../src/db/sessionStore.js";
 
-const item = (title: string, price_idr: number | null, range: [number, number] | null = null): ShelfItem => ({
+const item = (
+  title: string,
+  price_idr: number | null,
+  range: [number, number] | null = null,
+  shared_price_idr?: number,
+): ShelfItem => ({
   opened: true,
+  ...(shared_price_idr != null ? { shared_price_idr } : {}),
   card: {
     title, price_idr, price_min_idr: range?.[0] ?? null, price_max_idr: range?.[1] ?? null, variant: null,
     marketplace: "Tokopedia", shop: null, rating: null, rating_count: null, url: `https://toko.example/${title}`, image_url: null,
@@ -124,6 +130,33 @@ describe("PriceGate", () => {
     );
     const ok = "Oke. B170 lebih ringan, 70,5 gram dibanding 76 gram. Ambil Pebble 2.";
     expect(pass(ok, "stop").all).toBe(ok);
+  });
+
+  it("accepts a shop product's app share price and still catches inverted comparisons", () => {
+    const withAppPrice = {
+      BRG1: item("Logitech Pebble 2 M350s", 373_000, null, 348_000),
+      BRG2: item("Logitech B170", 126_000),
+    };
+    const described = describePrices(withAppPrice, [350_000])!;
+    // Product comparison uses public prices (373k vs 126k = 247k), budget notes the user's app price (348k).
+    expect(described).toContain("BRG2 dibanding BRG1: Rp247.000 lebih murah.");
+    expect(described).toContain("sisa Rp2.000 dari harga di aplikasi user Rp348.000");
+    expect(described).toContain("dari harga publik Rp373.000: kurang Rp23.000");
+
+    // Legitimate comparisons using both prices pass without false alarm.
+    expect(findPriceMistake("Di aplikasimu Rp348.000, Rp25.000 lebih murah dari harga publik Rp373.000.", withAppPrice)).toBeNull();
+    expect(findPriceMistake("Harganya Rp373.000 di halaman publik, lebih mahal Rp25.000 dari Pebble 2 di aplikasimu.", withAppPrice)).toBeNull();
+
+    // Inverted comparisons involving the second price are still caught.
+    expect(findPriceMistake("Harga publik Rp373.000 lebih murah dari Rp348.000 di aplikasimu.", withAppPrice)).toBe(
+      "Rp373.000 itu Rp25.000 lebih mahal dari Rp348.000",
+    );
+    expect(findPriceMistake("Di aplikasimu Rp348.000, lebih mahal dari harga publik Rp373.000.", withAppPrice)).toBe(
+      "Rp348.000 itu Rp25.000 lebih murah dari Rp373.000",
+    );
+    expect(findPriceMistake("Di aplikasimu Rp348.000, Rp25.000 lebih mahal dari Pebble 2.", withAppPrice)).toBe(
+      "Rp348.000 itu Rp25.000 lebih murah dari Rp373.000",
+    );
   });
 });
 

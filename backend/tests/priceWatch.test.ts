@@ -1321,4 +1321,173 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     expect(lastSentNamed).toContain("Rp65.000 di atas batas pantauan Rp500.000");
     expect(lastSentNamed).not.toContain("kurang Rp65.000");
   });
+
+  it("Tokopedia app share price: shows both prices to model, keeps public card/watch, persists across turns, and guards watch proposals", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+    const shortUrl = "https://tk.tokopedia.com/YSJ9XLed4s/";
+    const parentUrl = "https://www.tokopedia.com/logitech-indonesia/logitech-pebble-2-m350s-1729688092530870512";
+    const samePriceVariantsHtml = TOKOPEDIA_HTML
+      .replace('"name": "Moondrop CHU 2 DSP In Ear Monitor Earphone"', '"name": "Logitech Pebble 2 M350s"')
+      .replace('"productID": "1730999001"', '"productID": "9999999999"')
+      .replace('"value": 565000', '"value": 373000')
+      .replaceAll('"price": 565000', '"price": 373000')
+      .replaceAll('"price": 449000', '"price": 373000')
+      .replaceAll('"price": 499000', '"price": 373000')
+      .replace('"optionName": ["DSP"]', '"optionName": ["White"]')
+      .replace('"optionName": ["NON DSP"]', '"optionName": ["Rose"]')
+      .replace('"optionName": ["CHU 3 Black Jack 3.5"]', '"optionName": ["Graphite"]');
+
+    const promoShare = `Ada diskon 30% jadi Rp348.000, nih. Cek di Tokopedia sebelum diskonnya habis! ${shortUrl}`;
+    const sameShare = `Ada diskon 25% jadi Rp373.000, nih. Cek di Tokopedia! ${shortUrl}`;
+
+    const pebbleWeb = (url: string) => {
+      if (url === shortUrl) return new Response(null, { status: 302, headers: { location: parentUrl } });
+      if (url === parentUrl) return new Response(samePriceVariantsHtml, { headers: { "Content-Type": "text/html" } });
+      if (url === TOKOPEDIA_URL) return new Response(TOKOPEDIA_HTML, { headers: { "Content-Type": "text/html" } });
+      return new Response("", { status: 404 });
+    };
+
+    // 1. Promo share (Rp348.000 vs public Rp373.000): card stays Rp373.000, model sees one line right after Harga with Rp25.000 diff.
+    const llmTurn1 = stubLlm({
+      web: pebbleWeb,
+      steps: ["Cocok buat laptopmu. Di aplikasimu Rp348.000, di halaman publik Rp373.000.\n@KARTU: BRG1\n@SARAN:"],
+    });
+    const turn1 = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { message: "ini cocok gak?", links: [{ url: shortUrl, text: promoShare }] },
+        })
+      ).json(),
+    );
+    expect(turn1.cards[0]).toMatchObject({ price_idr: 373_000 });
+    const openedText = String(llmTurn1.requests[0].messages.find((m) => m.role === "tool")?.content ?? "");
+    expect(openedText).toMatch(/Harga[^\n]*Rp373\.000\nHarga di teks Share aplikasi user: Rp348\.000 \(Rp25\.000 lebih murah dari harga publik Rp373\.000/);
+
+    // 2. Turn 2 in same chat (no links/share text sent): app price is remembered, limit 320rb proposes watch on public price 373rb with promo disclaimer.
+    const llmTurn2 = stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 320_000, varian: "White" } }] },
+        "Siap, pengajuan untuk White Rp320.000 (pantauan cuma cek harga publik Rp373.000 tanpa promo akunmu).\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const turn2 = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { session_id: turn1.session_id, message: "kemahalan, kabarin kalau yang White di bawah 320 ribu" },
+        })
+      ).json(),
+    );
+    expect(turn2.proposal).toMatchObject({
+      target_price_idr: 320_000,
+      product: { variant: "White", price_idr: 373_000 },
+    });
+    expect(JSON.stringify(llmTurn2.requests[0].messages)).toContain("Rp348.000");
+    const watchToolText = llmTurn2.toolResults().at(-1)!;
+    expect(watchToolText).toContain("Rp348.000");
+    expect(watchToolText).toContain("promo");
+
+    // 3. New chat with promo (Rp348.000) and limit Rp350.000: app price already meets limit -> ajukan_pantauan refuses unless user asks anyway.
+    const llmLimitMet = stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 350_000, varian: "White" } }] },
+        "Di aplikasimu harganya sudah Rp348.000, sudah di bawah Rp350.000.\n@KARTU: BRG1\n@SARAN: tetap pantau harga publiknya",
+      ],
+    });
+    const limitMet = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { message: "kemahalan, kabarin kalau yang White di bawah 350 ribu", links: [{ url: shortUrl, text: promoShare }] },
+        })
+      ).json(),
+    );
+    expect(limitMet.proposal).toBeNull();
+    expect(llmLimitMet.toolResults().at(-1)!).toContain("Rp348.000");
+
+    // 3b. User asks to watch the public price anyway -> allowed with tetap_pantau_publik: true.
+    stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 350_000, varian: "White", tetap_pantau_publik: true } }] },
+        "Siap, pantau harga publik White di bawah Rp350.000.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const forced = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { session_id: limitMet.session_id, message: "tetap pantau harga publiknya aja" },
+        })
+      ).json(),
+    );
+    expect(forced.proposal).toMatchObject({
+      target_price_idr: 350_000,
+      product: { variant: "White", price_idr: 373_000 },
+    });
+
+    // 4. Share text equals another variant's price on that page (Rp449.000 = NON DSP variant on Moondrop): NOT a promo!
+    const llmVariantMatch = stubLlm({
+      web: pebbleWeb,
+      steps: ["Oke.\n@KARTU: BRG1\n@SARAN:"],
+    });
+    await req("POST", "/api/v1/chat", {
+      body: {
+        message: "bagus gak?",
+        links: [{ url: TOKOPEDIA_URL, text: `Ada diskon jadi Rp449.000, nih! ${TOKOPEDIA_URL}` }],
+      },
+    });
+    const variantOpened = String(llmVariantMatch.requests[0].messages.find((m) => m.role === "tool")?.content ?? "");
+    expect(variantOpened).not.toContain("Harga di teks Share aplikasi user");
+
+    // 5. Share text equals public price (Rp373.000): nothing changes, no app-price line, proposal at Rp350.000 works directly.
+    const llmSame = stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 350_000, varian: "White" } }] },
+        "Siap, pengajuan White Rp350.000.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const sameRes = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { message: "kemahalan, kabarin kalau yang White di bawah 350 ribu", links: [{ url: shortUrl, text: sameShare }] },
+        })
+      ).json(),
+    );
+    expect(sameRes.proposal).toMatchObject({ target_price_idr: 350_000, product: { variant: "White", price_idr: 373_000 } });
+    expect(String(llmSame.requests[0].messages.find((m) => m.role === "tool")?.content ?? "")).not.toContain("Harga di teks Share aplikasi user");
+    expect(llmSame.toolResults().at(-1)!).not.toContain("promo");
+
+    // 6. Old chat stored in DB without shared_price_idr keeps working.
+    const oldSessionId = "ses_old_without_shared_price";
+    await pool.query(
+      `INSERT INTO chat_sessions (session_id, messages, products, expires_at) VALUES ($1, $2::jsonb, $3::jsonb, NOW() + INTERVAL '1 day')`,
+      [
+        oldSessionId,
+        JSON.stringify([{ role: "user", content: "ini cocok gak?" }, { role: "assistant", content: "Cocok." }]),
+        JSON.stringify({
+          BRG1: {
+            opened: true,
+            card: {
+              title: "Logitech Pebble 2 M350s",
+              price_idr: 373_000,
+              price_min_idr: null,
+              price_max_idr: null,
+              variant: null,
+              marketplace: "Tokopedia",
+              shop: "Logitech Indonesia",
+              rating: 4.8,
+              rating_count: 205,
+              url: parentUrl,
+              image_url: null,
+            },
+          },
+        }),
+      ],
+    );
+    stubLlm({ web: pebbleWeb, steps: ["Masih aman.\n@KARTU: BRG1\n@SARAN:"] });
+    const oldRes = await req("POST", "/api/v1/chat", { body: { session_id: oldSessionId, message: "aman gak?" } });
+    expect(oldRes.status).toBe(200);
+  });
 });
