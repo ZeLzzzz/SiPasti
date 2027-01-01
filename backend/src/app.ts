@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
-import type { z } from "zod";
+import { z } from "zod";
 import { runChat, type ChatEvent } from "./agent/chat.js";
 import { resolveLanguageModel } from "./agent/models.js";
 import { identifyDeviceFromUpload } from "./agent/vision.js";
@@ -12,17 +12,31 @@ import {
   generateSessionId,
   type SessionStore,
 } from "./db/sessionStore.js";
+import {
+  PostgresWatchStore,
+  toProposal,
+  toWatch,
+  type WatchStore,
+} from "./db/watchStore.js";
 import { apiKeyAuth, rateLimiter } from "./middleware/security.js";
 import { buildOpenApiSpec, renderSwaggerUiHtml } from "./openapi.js";
 import {
+  ApproveWatchRequestSchema,
   ChatRequestSchema,
   FeedbackRequestSchema,
   HealthResponseSchema,
   PreviewRequestSchema,
   type ChatRequest,
   type ChatResponse,
+  type WatchProposal,
 } from "./schemas.js";
 import { previewProduct } from "./services/pages.js";
+import {
+  PriceWatchService,
+  systemClock,
+  type ShopPageReader,
+  type WatchClock,
+} from "./services/priceWatch.js";
 import { creditsUsed, isSearchPaused, monthlySearchUsage } from "./services/tavily.js";
 
 /** Reads and checks a JSON body; a Response means it was refused. */
@@ -41,6 +55,62 @@ async function parseBody<T extends z.ZodTypeAny>(
       errors: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
     },
     invalidStatus,
+  );
+}
+
+/** Reads and checks an optional JSON body (empty body counts as `{}`). */
+async function parseOptionalBody<T extends z.ZodTypeAny>(
+  c: Context,
+  schema: T,
+  invalidStatus: 400 | 422 = 422,
+): Promise<z.output<T> | Response> {
+  const raw = await c.req.text();
+  let body: unknown = {};
+  if (raw.trim().length > 0) {
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return c.json({ detail: "Invalid JSON request body." }, 400);
+    }
+  }
+  const parsed = schema.safeParse(body);
+  if (parsed.success) return parsed.data;
+  return c.json(
+    {
+      detail: "Validation error",
+      errors: parsed.error.issues.map((issue) => ({ path: issue.path.join("."), message: issue.message })),
+    },
+    invalidStatus,
+  );
+}
+
+const UUID_SCHEMA = z
+  .string()
+  .trim()
+  .uuid()
+  .transform((value) => value.toLowerCase());
+
+function parseDeviceId(c: Context): string | Response {
+  const parsed = UUID_SCHEMA.safeParse(c.req.header("x-device-id") ?? "");
+  if (parsed.success) return parsed.data;
+  return c.json(
+    { error: "Header X-Device-Id harus berupa UUID.", code: "DEVICE_ID_REQUIRED" },
+    400,
+  );
+}
+
+function parseWatchId(c: Context): string | null {
+  const parsed = UUID_SCHEMA.safeParse(c.req.param("id") ?? "");
+  return parsed.success ? parsed.data : null;
+}
+
+function watchDbError(c: Context, error: unknown): Response {
+  if (!(error instanceof DatabaseUnavailableError)) throw error;
+  // Without details or device ids: database errors may quote request values.
+  console.warn("[SiPasti] Watch storage unavailable");
+  return c.json(
+    { error: "Watch storage is temporarily unavailable. Please try again shortly.", code: "DATABASE_UNAVAILABLE" },
+    503,
   );
 }
 
@@ -64,31 +134,48 @@ function toChatError(error: unknown): ChatError {
 }
 
 const FEEDBACK_PATH = "/api/v1/feedback";
+const WATCHES_PATH = "/api/v1/watches";
 /** Per window and IP, apart from the limit on questions: a whole team often shares one IP. */
 const FEEDBACK_MAX_REQUESTS = 60;
+const WATCHES_MAX_REQUESTS = 60;
 
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 export interface CreateAppOptions {
   config?: AppConfig;
   sessionStore?: SessionStore | null;
+  watchStore?: WatchStore | null;
+  watchService?: PriceWatchService | null;
+  watchClock?: WatchClock;
+  watchReader?: ShopPageReader;
+  watchFirstCheckTimeoutMs?: number;
 }
 
 export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono {
   let configOverride: AppConfig | undefined;
   let sessionStoreOverride: SessionStore | null | undefined;
+  let watchStoreOverride: WatchStore | null | undefined;
+  let watchServiceOverride: PriceWatchService | null | undefined;
+  let watchClock: WatchClock = systemClock;
+  let watchReader: ShopPageReader | undefined;
+  let watchFirstCheckTimeoutMs: number | undefined;
 
   if (configOrOptions && "port" in configOrOptions) {
     configOverride = configOrOptions;
   } else if (configOrOptions) {
     configOverride = configOrOptions.config;
     sessionStoreOverride = configOrOptions.sessionStore;
+    watchStoreOverride = configOrOptions.watchStore;
+    watchServiceOverride = configOrOptions.watchService;
+    watchClock = configOrOptions.watchClock ?? systemClock;
+    watchReader = configOrOptions.watchReader;
+    watchFirstCheckTimeoutMs = configOrOptions.watchFirstCheckTimeoutMs;
   }
 
   const app = new Hono();
   const resolveConfig = (): AppConfig => configOverride ?? loadConfig();
 
-  let defaultStore: SessionStore | null = null;
+  let defaultStore: PostgresSessionStore | null = null;
   const resolveSessionStore = (): SessionStore | null => {
     if (sessionStoreOverride !== undefined) return sessionStoreOverride;
     if (!defaultStore) {
@@ -100,18 +187,53 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     return defaultStore;
   };
 
+  let defaultWatchStore: WatchStore | null = null;
+  const resolveWatchStore = (): WatchStore | null => {
+    if (watchStoreOverride !== undefined) return watchStoreOverride;
+    if (!defaultWatchStore) {
+      const store = resolveSessionStore();
+      if (store instanceof PostgresSessionStore && store.configured) {
+        defaultWatchStore = new PostgresWatchStore(store);
+      }
+    }
+    return defaultWatchStore;
+  };
+
+  let defaultWatchService: PriceWatchService | null = null;
+  const resolveWatchService = (): PriceWatchService | null => {
+    if (watchServiceOverride !== undefined) return watchServiceOverride;
+    if (!defaultWatchService) {
+      const watches = resolveWatchStore();
+      if (watches?.configured) {
+        defaultWatchService = new PriceWatchService({
+          store: watches,
+          resolveConfig,
+          clock: watchClock,
+          reader: watchReader,
+          firstCheckTimeoutMs: watchFirstCheckTimeoutMs,
+        });
+      }
+    }
+    return defaultWatchService;
+  };
+
   app.use(
     "*",
     cors({
       origin: "*",
-      allowMethods: ["GET", "POST", "OPTIONS"],
-      allowHeaders: ["Content-Type", "Authorization", "X-API-Key"],
+      allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
+      allowHeaders: ["Content-Type", "Authorization", "X-API-Key", "X-Device-Id"],
     }),
   );
 
   const limitQuestions = rateLimiter(resolveConfig);
   const limitFeedback = rateLimiter(resolveConfig, FEEDBACK_MAX_REQUESTS);
-  app.use("/api/v1/*", (c, next) => (c.req.path === FEEDBACK_PATH ? limitFeedback : limitQuestions)(c, next));
+  const limitWatches = rateLimiter(resolveConfig, WATCHES_MAX_REQUESTS);
+  app.use("/api/v1/*", (c, next) => {
+    if (c.req.path === FEEDBACK_PATH) return limitFeedback(c, next);
+    if (c.req.path === WATCHES_PATH || c.req.path.startsWith(`${WATCHES_PATH}/`)) return limitWatches(c, next);
+    return limitQuestions(c, next);
+  });
   app.use("/api/v1/*", apiKeyAuth(resolveConfig));
 
   app.get("/", (c) => c.redirect("/docs", 302));
@@ -171,18 +293,49 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
       signal.throwIfAborted();
       // Loaded again under the lock: another message may have been answered meanwhile.
       const state = await load();
-      const { response, turn } = await runChat(
-        { request, state, model: resolveLanguageModel(config), config, signal },
+      const watches = resolveWatchStore();
+      const now = watchClock.now();
+      const sessionWatches =
+        request.session_id && watches?.configured
+          ? await watches.listBySession(sessionId).catch(() => [])
+          : [];
+      const { response, turn, proposalDraft } = await runChat(
+        {
+          request,
+          state,
+          model: resolveLanguageModel(config),
+          config,
+          canProposeWatch: Boolean(watches?.configured),
+          sessionWatches,
+          now,
+          signal,
+        },
         onEvent,
       );
-      try {
-        if (!store) return { session_id: null, ...response };
-        await store.save(sessionId, turn);
-        return { session_id: sessionId, ...response };
-      } catch (error) {
-        console.warn(`[SiPasti] Chat not stored: ${String(error).slice(0, 200)}`);
-        return { session_id: null, ...response };
+      let savedSessionId: string | null = null;
+      if (store) {
+        try {
+          await store.save(sessionId, turn);
+          savedSessionId = sessionId;
+        } catch (error) {
+          console.warn(`[SiPasti] Chat not stored: ${String(error).slice(0, 200)}`);
+        }
       }
+      let proposal: WatchProposal | null = null;
+      if (proposalDraft && watches?.configured) {
+        try {
+          const row = await watches.createProposal({
+            sessionId: savedSessionId,
+            product: proposalDraft.product,
+            targetPriceIdr: proposalDraft.targetPriceIdr,
+            now: watchClock.now(),
+          });
+          proposal = toProposal(row);
+        } catch {
+          console.warn("[SiPasti] Price watch proposal not stored: database unavailable");
+        }
+      }
+      return { session_id: savedSessionId, ...response, proposal };
     };
     return (signal: AbortSignal, onEvent?: (event: ChatEvent) => void) =>
       store ? store.withSessionLock(sessionId, () => run(signal, onEvent)) : run(signal, onEvent);
@@ -243,6 +396,94 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
         { error: "Feedback storage is temporarily unavailable. Please try again shortly.", code: "DATABASE_UNAVAILABLE" },
         503,
       );
+    }
+  });
+
+  app.get(WATCHES_PATH, async (c) => {
+    const deviceId = parseDeviceId(c);
+    if (deviceId instanceof Response) return deviceId;
+    try {
+      const watches = resolveWatchStore();
+      if (!watches?.configured) throw new DatabaseUnavailableError();
+      const list = await watches.listByDevice(deviceId);
+      return c.json({ watches: list.map(toWatch) });
+    } catch (error) {
+      return watchDbError(c, error);
+    }
+  });
+
+  app.post(`${WATCHES_PATH}/:id/approve`, async (c) => {
+    const deviceId = parseDeviceId(c);
+    if (deviceId instanceof Response) return deviceId;
+    const body = await parseOptionalBody(c, ApproveWatchRequestSchema);
+    if (body instanceof Response) return body;
+    try {
+      const service = resolveWatchService();
+      if (!service) throw new DatabaseUnavailableError();
+      const id = parseWatchId(c);
+      if (!id) return c.json({ error: "Pantauan tidak ditemukan.", code: "WATCH_NOT_FOUND" }, 404);
+      const result = await service.approve(id, deviceId, {
+        targetPriceIdr: body.target_price_idr,
+        days: body.days,
+      });
+      if (result.kind === "not_found") {
+        return c.json({ error: "Pantauan tidak ditemukan.", code: "WATCH_NOT_FOUND" }, 404);
+      }
+      if (result.kind === "limit") {
+        return c.json(
+          { error: "Sudah ada 5 pantauan aktif. Hentikan salah satu dulu.", code: "WATCH_LIMIT" },
+          409,
+        );
+      }
+      return c.json(result.watch);
+    } catch (error) {
+      return watchDbError(c, error);
+    }
+  });
+
+  app.post(`${WATCHES_PATH}/:id/reject`, async (c) => {
+    const deviceId = parseDeviceId(c);
+    if (deviceId instanceof Response) return deviceId;
+    try {
+      const watches = resolveWatchStore();
+      if (!watches?.configured) throw new DatabaseUnavailableError();
+      const id = parseWatchId(c);
+      if (id) await watches.reject(id, deviceId, watchClock.now());
+      return c.body(null, 204);
+    } catch (error) {
+      return watchDbError(c, error);
+    }
+  });
+
+  app.post(`${WATCHES_PATH}/:id/check`, async (c) => {
+    const deviceId = parseDeviceId(c);
+    if (deviceId instanceof Response) return deviceId;
+    try {
+      const service = resolveWatchService();
+      if (!service) throw new DatabaseUnavailableError();
+      const id = parseWatchId(c);
+      if (!id) return c.json({ error: "Pantauan tidak ditemukan.", code: "WATCH_NOT_FOUND" }, 404);
+      const result = await service.manualCheck(id, deviceId);
+      if (result.kind === "not_found") {
+        return c.json({ error: "Pantauan tidak ditemukan.", code: "WATCH_NOT_FOUND" }, 404);
+      }
+      return c.json(result.watch);
+    } catch (error) {
+      return watchDbError(c, error);
+    }
+  });
+
+  app.delete(`${WATCHES_PATH}/:id`, async (c) => {
+    const deviceId = parseDeviceId(c);
+    if (deviceId instanceof Response) return deviceId;
+    try {
+      const watches = resolveWatchStore();
+      if (!watches?.configured) throw new DatabaseUnavailableError();
+      const id = parseWatchId(c);
+      if (id) await watches.remove(id, deviceId);
+      return c.body(null, 204);
+    } catch (error) {
+      return watchDbError(c, error);
     }
   });
 

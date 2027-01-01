@@ -56,6 +56,50 @@ export const ChatRequestSchema = z
     path: ["message"],
   });
 
+export const WATCH_DAYS = [7, 14, 30] as const;
+export const MAX_TARGET_PRICE_IDR = 2_000_000_000;
+export const DEFAULT_CHECK_EVERY_HOURS = 6;
+export const DEFAULT_WATCH_DAYS = 14;
+export const MAX_ACTIVE_WATCHES = 5;
+
+const WatchDaysSchema = z.union([z.literal(7), z.literal(14), z.literal(30)]);
+
+export const WatchProposalSchema = z.object({
+  id: z.string().uuid(),
+  type: z.literal("price_watch"),
+  product: ProductCardSchema,
+  target_price_idr: z.number().int().min(1).max(MAX_TARGET_PRICE_IDR),
+  check_every_hours: z.number().int().positive(),
+  days: WatchDaysSchema,
+  expires_at: z.string().datetime(),
+});
+
+export const WatchStatusSchema = z.enum(["active", "reached", "unavailable", "ended"]);
+
+export const WatchSchema = z.object({
+  id: z.string().uuid(),
+  status: WatchStatusSchema,
+  product: ProductCardSchema,
+  start_price_idr: z.number().int().positive(),
+  target_price_idr: z.number().int().min(1).max(MAX_TARGET_PRICE_IDR),
+  last_price_idr: z.number().int().nullable(),
+  check_every_hours: z.number().int().positive(),
+  approved_at: z.string().datetime(),
+  last_checked_at: z.string().datetime().nullable(),
+  next_check_at: z.string().datetime().nullable(),
+  ends_at: z.string().datetime(),
+  reached_at: z.string().datetime().nullable(),
+});
+
+export const WatchListResponseSchema = z.object({
+  watches: z.array(WatchSchema),
+});
+
+export const ApproveWatchRequestSchema = z.object({
+  target_price_idr: z.number().int().min(1).max(MAX_TARGET_PRICE_IDR).nullish().transform((v) => v ?? undefined),
+  days: WatchDaysSchema.nullish().transform((v) => v ?? undefined),
+});
+
 export const ChatResponseSchema = z.object({
   /** Null when the chat could not be stored: it can be read, not continued. */
   session_id: z.string().nullable(),
@@ -65,6 +109,8 @@ export const ChatResponseSchema = z.object({
   /** Pages that were really opened for this answer, without those of the products in `cards`. */
   sources: z.array(z.object({ title: z.string(), url: z.string() })),
   suggestions: z.array(z.string()),
+  /** Price watch proposal waiting for user approval, or null. */
+  proposal: WatchProposalSchema.nullable(),
 });
 
 /** Optional text; empty counts as absent. PostgreSQL text cannot hold NUL. */
@@ -127,6 +173,11 @@ export const HealthResponseSchema = z.object({
 });
 
 export type ProductCard = z.infer<typeof ProductCardSchema>;
+export type WatchProposal = z.infer<typeof WatchProposalSchema>;
+export type WatchStatus = z.infer<typeof WatchStatusSchema>;
+export type Watch = z.infer<typeof WatchSchema>;
+export type WatchListResponse = z.infer<typeof WatchListResponseSchema>;
+export type ApproveWatchRequest = z.infer<typeof ApproveWatchRequestSchema>;
 export type ChatRequest = z.infer<typeof ChatRequestSchema>;
 export type ChatResponse = z.infer<typeof ChatResponseSchema>;
 export type FeedbackRequest = z.infer<typeof FeedbackRequestSchema>;

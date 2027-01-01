@@ -2,10 +2,16 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { ShelfItem } from "../db/sessionStore.js";
-import type { ChatResponse, ProductCard } from "../schemas.js";
+import {
+  DEFAULT_CHECK_EVERY_HOURS,
+  DEFAULT_WATCH_DAYS,
+  MAX_TARGET_PRICE_IDR,
+  type ChatResponse,
+  type ProductCard,
+} from "../schemas.js";
 import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
 import { describeStars, describeVariants, openPage, rupiah, shopCard, type OpenedPage } from "../services/pages.js";
-import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
+import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readShopPageFresh, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
 import { untilAborted } from "../services/shopQueue.js";
 import { isSearchPaused, tavilySearch } from "../services/tavily.js";
 import { describeCopies, findCopiedTitles, pickVariant } from "./candidates.js";
@@ -44,17 +50,28 @@ export interface StepEvent {
   message: string;
 }
 
+export interface ProposalDraft {
+  product: ProductCard;
+  targetPriceIdr: number;
+}
+
 /** What the tools of one message share. */
 export interface Turn {
   config: AppConfig;
   products: Record<string, ShelfItem>;
   /** Ids of the products whose pages were opened for this message. */
   opened: Set<string>;
+  /** Raw shop pages opened in this message, used to pick variants without re-fetching. */
+  openedPages: Map<string, ShopPage>;
   /** Ids of the products that a search for this message returned, so what the list says is current. */
   listed: Set<string>;
   /** Everything those searches returned, also what the model did not get to see. */
   found: Map<string, ListedProduct>;
   sources: Map<string, ChatResponse["sources"][number]>;
+  /** True when the server has storage configured to persist a price watch proposal. */
+  canProposeWatch: boolean;
+  /** The proposal prepared during this turn (last one wins); stored only once the answer finishes. */
+  proposal: ProposalDraft | null;
   /** The highest price asked for in a list. */
   maxPrice: number;
   /** Paid searches so far. */
@@ -125,7 +142,10 @@ export function openLink(turn: Turn, rawUrl: string, part = 1): Promise<string> 
     const at = Math.min(Math.max(1, part), parts);
     const text = page.text.slice((at - 1) * PART_CHARS, at * PART_CHARS);
     const product = page.product ? shelve(turn, page.product, true) : null;
-    if (product) turn.opened.add(product);
+    if (product) {
+      turn.opened.add(product);
+      if (page.shopPage) turn.openedPages.set(product, page.shopPage);
+    }
     const expensive = product && at === 1 && (page.product!.price_idr ?? 0) >= EXPENSIVE_IDR;
     return [
       asData(
@@ -207,6 +227,7 @@ export function checkProducts(turn: Turn, candidates: Candidate[], needed: numbe
         if (known) turn.products[code] = { card, opened: true };
         taken.add(id);
         turn.opened.add(id);
+        turn.openedPages.set(id, page);
         if (listed) turn.found.set(card.url, listed);
         const isAffordable = !turn.maxPrice || (card.price_idr ?? 0) <= turn.maxPrice;
         if (isAffordable && (choice?.fits ?? true) && ++fitting >= enough) stop.abort();
@@ -387,6 +408,181 @@ function findProducts(turn: Turn, { query, shop, page = 1, ...limits }: ProductS
   });
 }
 
+function proposePriceWatch(
+  turn: Turn,
+  rawProduct: string,
+  rawLimit: number,
+  rawVariant?: string,
+): Promise<string> {
+  return step(turn, "Menyiapkan pengajuan pantau harga", async () => {
+    const url = toLink(turn, rawProduct);
+    if (!url) return [NOT_A_LINK, "Pengajuan pantau harga tidak dibuat"];
+    if (!turn.canProposeWatch) {
+      return [
+        "Pengajuan pantau harga tidak bisa dibuat karena penyimpanan server belum diatur.",
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    // Reuse only what was opened in this message; cards from saved history may have an old price.
+    const code = rawProduct.trim().toUpperCase();
+    const canonical = shopProductUrl(url);
+    let openedId: string | null = null;
+    if (turn.opened.has(code)) {
+      openedId = code;
+    } else {
+      for (const id of turn.opened) {
+        const item = turn.products[id];
+        if (!item) continue;
+        if (item.card.url === url || (canonical != null && shopProductUrl(item.card.url) === canonical)) {
+          openedId = id;
+          break;
+        }
+      }
+    }
+
+    let card: ProductCard;
+    let shopPage: ShopPage | null = openedId ? (turn.openedPages.get(openedId) ?? null) : null;
+    if (openedId) {
+      card = turn.products[openedId].card;
+    } else {
+      if (detectMarketplace(url) === "Shopee") {
+        return [
+          "Pantau harga cuma bisa untuk barang Tokopedia, karena harga di Shopee tidak bisa dibaca otomatis.",
+          "Pengajuan pantau harga tidak dibuat",
+        ];
+      }
+      if (canonical) {
+        const result = await readShopPageFresh(canonical, turn.config);
+        if (result.status !== "read") {
+          const message =
+            result.status === "gone"
+              ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
+              : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
+          return [message, "Pengajuan pantau harga tidak dibuat"];
+        }
+        shopPage = result.page;
+        card = await shopCard(shopPage, canonical);
+        turn.sources.set(card.url, { title: shopPage.title, url: card.url });
+      } else {
+        const page = await openPage(url, turn.config);
+        if (page.status !== "read") {
+          const message =
+            page.status === "gone"
+              ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
+              : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
+          return [message, "Pengajuan pantau harga tidak dibuat"];
+        }
+        if (!page.product) {
+          return [
+            "Pantau harga cuma bisa untuk halaman produk Tokopedia.",
+            "Pengajuan pantau harga tidak dibuat",
+          ];
+        }
+        card = page.product;
+        shopPage = page.shopPage ?? null;
+        turn.sources.set(page.url, { title: page.title, url: page.url });
+      }
+
+      if (code in turn.products) {
+        turn.products[code] = { card, opened: true };
+        openedId = code;
+      } else {
+        openedId = shelve(turn, card, true);
+      }
+      turn.opened.add(openedId);
+      if (shopPage) turn.openedPages.set(openedId, shopPage);
+    }
+
+    const productUrl = shopProductUrl(card.url);
+    if (card.marketplace !== "Tokopedia" || !productUrl) {
+      return [
+        "Pantau harga cuma bisa untuk barang Tokopedia, karena harga di Shopee dan toko lain tidak bisa dibaca otomatis.",
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    const wantedVariant = rawVariant?.trim();
+    if (wantedVariant) {
+      if (!shopPage) {
+        const fresh = await readShopPageFresh(productUrl, turn.config);
+        if (fresh.status !== "read") {
+          const message =
+            fresh.status === "gone"
+              ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
+              : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
+          return [message, "Pengajuan pantau harga tidak dibuat"];
+        }
+        shopPage = fresh.page;
+        if (openedId) turn.openedPages.set(openedId, shopPage);
+      }
+
+      if (shopPage.variants.length > 0) {
+        const choice = pickVariant(shopPage, wantedVariant);
+        if (!choice.variant) {
+          const available = shopPage.variants.map((v) => v.name).join(", ");
+          const reason = choice.note ?? `Varian "${wantedVariant}" tidak ada di halaman ini.`;
+          return [
+            `${reason} Varian yang tersedia: ${available}. Pakai nama varian dari daftar itu kalau memang sesuai, atau beri tahu user variannya tidak ada.`,
+            "Pengajuan pantau harga tidak dibuat",
+          ];
+        }
+        card = await shopCard(shopPage, productUrl, choice.variant);
+        if (openedId) turn.products[openedId] = { card, opened: true };
+      } else {
+        const choice = pickVariant(shopPage, wantedVariant);
+        if (!choice.fits) {
+          return [
+            `Produk ini tidak punya pilihan varian, dan "${wantedVariant}" tidak ada di halamannya.`,
+            "Pengajuan pantau harga tidak dibuat",
+          ];
+        }
+      }
+    }
+
+    if (card.price_idr == null || card.price_idr <= 0) {
+      return [
+        "Harga barang ini tidak terbaca di halamannya, jadi belum bisa dipantau.",
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    const target = Math.round(rawLimit);
+    if (!Number.isFinite(rawLimit) || target < 1 || target > MAX_TARGET_PRICE_IDR) {
+      return [
+        `Batas harga harus antara Rp1 sampai ${rupiah(MAX_TARGET_PRICE_IDR)}.`,
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    if (target >= card.price_idr) {
+      return [
+        `Batas harga (${rupiah(target)}) harus di bawah harga sekarang (${rupiah(card.price_idr)}), jadi tidak perlu dipantau. Jangan panggil ajukan_pantauan lagi dengan batas lain; cukup jelaskan ke user bahwa harganya sekarang sudah masuk batas yang dia minta.`,
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    if (
+      turn.proposal &&
+      turn.proposal.product.url === card.url &&
+      turn.proposal.product.variant === card.variant &&
+      turn.proposal.targetPriceIdr === target
+    ) {
+      return [
+        "Pengajuan untuk barang dan batas harga ini sudah siap. Langsung jawab user tanpa memanggil alat lagi, dan jangan bilang harganya sudah atau sedang dipantau sebelum user menekan tombol Setujui.",
+        "Menyiapkan pengajuan pantau harga",
+      ];
+    }
+
+    turn.proposal = { product: card, targetPriceIdr: target };
+    const variantNote = card.variant ? ` (varian ${card.variant})` : "";
+    return [
+      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga sekarang ${rupiah(card.price_idr)}), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari. Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
+      "Menyiapkan pengajuan pantau harga",
+    ];
+  });
+}
+
 export function createTools(turn: Turn) {
   const url = z.string().describe("Alamat lengkap, atau kode barang dari daftar, misalnya BRG3");
   return {
@@ -462,6 +658,17 @@ export function createTools(turn: Turn) {
         budget: z.number().positive().optional(),
       }),
       execute: ({ barang, budget }) => comparePrices(barang, budget ?? null),
+    }),
+    ajukan_pantauan: tool({
+      description:
+        "Ajukan pemantauan harga untuk satu barang Tokopedia. Cuma pakai kalau harga sekarang masih di atas batas yang diminta user. Kalau harga sekarang sudah di bawah atau sama dengan batas yang diminta user, JANGAN panggil alat ini sama sekali, cukup jawab langsung. Isi varian kalau user minta warna, ukuran, atau tipe yang beda dari varian bawaan link. Ini cuma menyiapkan pengajuan; pemantauan baru berjalan setelah user menekan Setujui di kartu.",
+      inputSchema: z.object({
+        barang: url.describe("Kode barang seperti BRG3, atau alamat lengkap halaman produk Tokopedia"),
+        batas_harga: z.number().describe("Batas harga dalam rupiah bulat, harus di bawah harga sekarang"),
+        varian: z.string().trim().min(1).optional()
+          .describe('Nama varian yang mau dipantau jika beda dari varian bawaan link, ambil dari daftar varian di halaman, misalnya "Graphite" atau "NON DSP"'),
+      }),
+      execute: (input) => proposePriceWatch(turn, input.barang, input.batas_harga, input.varian),
     }),
   };
 }

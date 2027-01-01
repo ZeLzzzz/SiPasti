@@ -2,11 +2,18 @@ import { serve } from "@hono/node-server";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { PostgresSessionStore } from "./db/sessionStore.js";
+import { PostgresWatchStore } from "./db/watchStore.js";
+import { PriceWatchService, WatchScheduler } from "./services/priceWatch.js";
 
 const config = loadConfig();
 const sessionStore = config.databaseConfigured
   ? new PostgresSessionStore(config.databaseUrl)
   : null;
+const watchStore = sessionStore ? new PostgresWatchStore(sessionStore) : null;
+const watchService = watchStore
+  ? new PriceWatchService({ store: watchStore, resolveConfig: () => config })
+  : null;
+const watchScheduler = watchService ? new WatchScheduler(watchService) : null;
 
 if (sessionStore) {
   const dbReady = await sessionStore.init();
@@ -15,7 +22,11 @@ if (sessionStore) {
   );
 }
 
-const app = createApp({ config, sessionStore });
+const app = createApp({ config, sessionStore, watchStore, watchService });
+
+if (watchScheduler) {
+  watchScheduler.start();
+}
 
 const server = serve(
   {
@@ -30,9 +41,15 @@ const server = serve(
   },
 );
 
+let shuttingDown = false;
 const shutdown = (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
   console.log(`[SiPasti] Received ${signal}, shutting down...`);
   server.close(async () => {
+    if (watchScheduler) {
+      await watchScheduler.stop().catch(() => undefined);
+    }
     if (sessionStore) {
       await sessionStore.close().catch(() => undefined);
     }

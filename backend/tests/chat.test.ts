@@ -431,7 +431,7 @@ describe("clients from before the memory was removed", () => {
     const llm = stubLlm({});
     const res = await send("/api/v1/chat", { message: "halo", about_user: ["HP: Samsung A30s", "x".repeat(500)] });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ session_id: null, answer: "Oke.", cards: [], sources: [], suggestions: [] });
+    expect(await res.json()).toEqual({ session_id: null, answer: "Oke.", cards: [], sources: [], suggestions: [], proposal: null });
     expect(JSON.stringify(llm.requests[0])).not.toContain("A30s");
   });
 });

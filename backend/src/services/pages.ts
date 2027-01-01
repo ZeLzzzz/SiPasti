@@ -20,6 +20,8 @@ export type OpenedPage =
       text: string;
       /** Set when the page sells one product. Every field comes from the page. */
       product: ProductCard | null;
+      /** Set when read directly from a shop product page (never persisted). */
+      shopPage?: ShopPage;
     }
   /** `gone`: the site says the page does not exist. */
   | { status: "gone" | "unreadable"; url: string; reason: string };
@@ -222,7 +224,7 @@ async function openShopProduct(url: string, config: AppConfig): Promise<OpenedPa
     return fallback ?? { status: "unreadable", url, reason: "tokonya sedang menolak dibaca" };
   }
   const { page } = result;
-  return { status: "read", url, title: page.title, text: describeShopPage(page, url), product: await shopCard(page, url) };
+  return { status: "read", url, title: page.title, text: describeShopPage(page, url), product: await shopCard(page, url), shopPage: page };
 }
 
 /** The card of a product, with the variant the link opens or another one of the page. */
@@ -240,7 +242,7 @@ export async function shopCard(page: ShopPage, url: string, variant: ShopVariant
     rating: page.rating,
     rating_count: page.rating_count,
     url: variant?.url ?? url,
-    image_url: variant?.image_url ?? (await lastingImageUrl(page.image_url)),
+    image_url: await lastingImageUrl(variant?.image_url ?? page.image_url),
   };
 }
 

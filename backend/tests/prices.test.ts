@@ -87,6 +87,18 @@ describe("PriceGate", () => {
     // The last word is only corrected when both prices are written there.
     expect(pass(text, "explain").all).toBe(text);
   });
+
+  it("treats a watch proposal's target price as a legitimate amount, also when chosen by the model", () => {
+    const gate = new PriceGate(
+      () => PRODUCTS,
+      "stop",
+      () => [508_500],
+    );
+    const sentence = "Moondrop CHU 2 DSP Rp565.000, sekitar Rp56.500 lebih mahal dari batas pantauan Moondrop CHU 2 DSP. Batasnya bisa kamu ubah di kartu.";
+    const out = [...sentence].map((char) => gate.push(char)).join("") + gate.finish();
+    expect(out).toBe(sentence);
+    expect(gate.mistake).toBeNull();
+  });
 });
 
 describe("comparePrices", () => {
