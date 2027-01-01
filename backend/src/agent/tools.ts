@@ -287,7 +287,7 @@ export function checkProducts(turn: Turn, candidates: Candidate[], needed: numbe
         if (result.status !== "read") return { text: `${kode}: TIDAK BISA DIBUKA, jadi tidak bisa jadi kartu. Ganti dengan yang lain.` };
         const { page } = result;
         const choice = varian ? pickVariant(page, varian) : null;
-        const card = await shopCard(page, url, choice?.variant);
+        const card = shopCard(page, url, choice?.variant);
         // The code now stands for the chosen variant; asked for twice, the second variant gets its own.
         const code = kode.trim().toUpperCase();
         const known = code in turn.products && !taken.has(code);
@@ -531,7 +531,7 @@ function proposePriceWatch(
           return [message, "Pengajuan pantau harga tidak dibuat"];
         }
         shopPage = result.page;
-        card = await shopCard(shopPage, canonical);
+        card = shopCard(shopPage, canonical);
         turn.sources.set(card.url, { title: shopPage.title, url: card.url });
       } else {
         const page = await openPage(url, turn.config);
@@ -598,7 +598,7 @@ function proposePriceWatch(
           ];
         }
         chosenOutOfStock = !choice.variant.in_stock;
-        card = await shopCard(shopPage, productUrl, choice.variant);
+        card = shopCard(shopPage, productUrl, choice.variant);
         if (openedId) turn.products[openedId] = { ...turn.products[openedId], card, opened: true };
       } else {
         const choice = pickVariant(shopPage, wantedVariant, { allowOutOfStock: true });
@@ -611,7 +611,7 @@ function proposePriceWatch(
       }
     } else if (card.variant == null && shopPage && shopPage.variants.length === 1) {
       chosenOutOfStock = !shopPage.variants[0].in_stock;
-      card = await shopCard(shopPage, productUrl, shopPage.variants[0]);
+      card = shopCard(shopPage, productUrl, shopPage.variants[0]);
       if (openedId) turn.products[openedId] = { ...turn.products[openedId], card, opened: true };
     } else if (card.variant == null && shopPage && shopPage.variants.length > 1) {
       const variantList = shopPage.variants
