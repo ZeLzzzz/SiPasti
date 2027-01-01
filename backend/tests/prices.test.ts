@@ -163,6 +163,8 @@ describe("PriceGate", () => {
 describe("findMeasureMistake", () => {
   it.each([
     ["Pebble 2 juga lebih ringan, 76 gram lawan 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
+    ["Pebble juga lebih ringkas, 76 gram lawan 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
+    ["Mouse A lebih ringkas, 120 mm lawan 100 mm.", "120 mm itu lebih besar dari 100 mm"],
     ["Pebble 2 lebih ringan, 76 gram, B170 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
     ["Pebble 2 lebih ringan, 76 gram sementara B170 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
     ["Pebble 2 lebih ringan, 76 gram vs. 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
@@ -186,6 +188,8 @@ describe("findMeasureMistake", () => {
 
   it.each([
     "B170 lebih ringan, 70,5 gram dibanding 76 gram.",
+    "B170 lebih ringkas, 70,5 gram lawan 76 gram.",
+    "Mouse B lebih ringkas, 100 mm dibanding 120 mm.",
     "Pebble 2 lebih berat, 76 gram lawan 70,5 gram.",
     "Pebble 2 lebih awet, 24 bulan dibanding B170 yang 12 bulan.",
     "Laptop A lebih ringan, 1,2 kg lawan 1.500 gram.",
