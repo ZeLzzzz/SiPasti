@@ -166,6 +166,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.handle_watch_post(watch_match.group(1), watch_match.group(2), body)
 
         message = body.get("message", "").lower()
+        if "promo" in message:
+            return self.stream_proposal(promo=True, pause_mid="mengalir" in message)
         if "superpanjang" in message:
             return self.stream_long(pause_mid="mengalir" in message)
         if "kabarin" in message:
@@ -297,14 +299,14 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
         Handler.answered += 1
 
-    def stream_proposal(self, include_other_card=False):
+    def stream_proposal(self, include_other_card=False, promo=False, pause_mid=False):
         now = datetime.now(timezone.utc)
         proposal_id = str(uuid.uuid4())
         proposal = {
             "id": proposal_id,
             "type": "price_watch",
             "product": dict(PROPOSAL_PRODUCT),
-            "target_price_idr": 350000,
+            "target_price_idr": 320000 if promo else 350000,
             "check_every_hours": 6,
             "days": 14,
             "expires_at": iso_utc(now + timedelta(hours=24)),
@@ -312,11 +314,28 @@ class Handler(BaseHTTPRequestHandler):
         with Handler.lock:
             Handler.proposals[proposal_id] = proposal
 
-        answer = (
-            "Harga Logitech Pebble 2 M350s sekarang **Rp373.000**. "
-            "Aku bisa ajukan pantauan kalau harganya turun ke **Rp350.000** atau kurang, "
-            "setujui dulu lewat kartu di bawah ya."
-        )
+        if promo:
+            part_1 = (
+                "Sekarang harganya memang masih di atas batasmu, jadi aku siapkan pengajuan pantauan "
+                "untuk varian White dengan batas Rp320.000. Tekan Setujui di kartu di bawah kalau mau, "
+                "karena sebelum itu belum ada yang berjalan."
+            )
+            part_2 = (
+                "\n\nSiPasti cuma bisa memantau harga publiknya, sekarang Rp373.000. "
+                "Harga di aplikasimu saat share Rp348.000, dan promo akunmu itu nggak ikut terpantau, "
+                "jadi bisa saja di aplikasimu sudah turun duluan tanpa aku kabari."
+            )
+            answer = part_1 + part_2
+            sources = [{"title": "Logitech Pebble 2 M350s - Tokopedia", "url": PROPOSAL_PRODUCT["url"]}]
+        else:
+            answer = (
+                "Harga Logitech Pebble 2 M350s sekarang **Rp373.000**. "
+                "Aku bisa ajukan pantauan kalau harganya turun ke **Rp350.000** atau kurang, "
+                "setujui dulu lewat kartu di bawah ya."
+            )
+            part_1 = answer
+            part_2 = ""
+            sources = []
         cards = [dict(PROPOSAL_PRODUCT)]
         if include_other_card:
             cards.append(dict(PROPOSAL_OTHER_PRODUCT))
@@ -324,23 +343,29 @@ class Handler(BaseHTTPRequestHandler):
             "session_id": "ses_pantau",
             "answer": answer,
             "cards": cards,
-            "sources": [],
+            "sources": sources,
             "suggestions": [],
             "proposal": proposal,
         }
-        events = [
-            'event: step\ndata: {"id":1,"status":"running","message":"Membuka halaman produk"}',
-            'event: step\ndata: {"id":1,"status":"done","message":"Membaca Logitech Pebble 2 M350s"}',
-            f'event: text\ndata: {json.dumps({"delta": answer})}',
-            f"event: done\ndata: {json.dumps(done_payload)}",
-        ]
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
-        for event in events:
+        for event in (
+            'event: step\ndata: {"id":1,"status":"running","message":"Membuka halaman produk"}',
+            'event: step\ndata: {"id":1,"status":"done","message":"Membaca Logitech Pebble 2 M350s"}',
+            f'event: text\ndata: {json.dumps({"delta": part_1})}',
+        ):
             self.wfile.write((event + "\n\n").encode())
             self.wfile.flush()
             time.sleep(0.3)
+        if part_2:
+            if pause_mid:
+                time.sleep(4.5)
+            self.wfile.write(f'event: text\ndata: {json.dumps({"delta": part_2})}\n\n'.encode())
+            self.wfile.flush()
+            time.sleep(0.3)
+        self.wfile.write(f"event: done\ndata: {json.dumps(done_payload)}\n\n".encode())
+        self.wfile.flush()
         Handler.answered += 1
 
     def stream(self, name):

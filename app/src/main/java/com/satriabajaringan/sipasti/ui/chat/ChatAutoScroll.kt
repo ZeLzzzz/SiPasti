@@ -1,9 +1,12 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
@@ -12,8 +15,37 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.ProposalState
+
+private val PROPOSAL_BUTTONS_SPACE_BELOW = 64.dp
+
+/** Baris tombol di kartu pengajuan yang masih menunggu, supaya chat bisa digulung sampai tombolnya kelihatan. */
+@OptIn(ExperimentalFoundationApi::class)
+internal class ProposalButtons {
+    private val requester = BringIntoViewRequester()
+    private var size = IntSize.Zero
+    val modifier: Modifier = Modifier.bringIntoViewRequester(requester).onSizeChanged { size = it }
+
+    /** Menyisakan [spaceBelow] px di bawah tombol, untuk panah "Ke pesan terbaru". */
+    suspend fun bringIntoView(spaceBelow: Float) {
+        if (size.width <= 0 || size.height <= 0) return
+        requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + spaceBelow))
+    }
+}
+
+/** true bila pesan ini adalah jawaban dengan pengajuan pantauan yang masih menunggu persetujuan. */
+internal fun ChatMessage.hasWaitingProposal(): Boolean =
+    this is ChatMessage.FromSiPasti &&
+        proposal?.type == "price_watch" &&
+        proposalState == ProposalState.WAITING
 
 /** Mode gulungan otomatis di daftar pesan chat. */
 internal enum class ScrollFollow {
@@ -75,6 +107,8 @@ internal fun keyboardResizeScroll(
 /**
  * Menggulung daftar supaya pertanyaan terakhir naik ke atas dan jawabannya terbaca dari awal,
  * atau mengikuti ujung bawah sesudah user menekan "Ke pesan terbaru".
+ * Bila jawaban terakhir membawa pengajuan pantauan yang masih menunggu, gulung secukupnya
+ * sampai baris tombolnya terlihat di atas panah "Ke pesan terbaru".
  * Berhenti begitu user menggulung sendiri, sampai pertanyaan berikutnya. Juga menjaga letaknya saat keyboard terbuka.
  */
 @Composable
@@ -83,10 +117,12 @@ internal fun ChatAutoScroll(
     state: ChatUiState,
     follow: ScrollFollow,
     followKeyboard: Boolean,
+    proposalButtons: ProposalButtons,
     onUserDrag: () -> Unit,
 ) {
     val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
+    val density = LocalDensity.current
 
     // Seberapa jauh daftarnya sudah digeser karena keyboard chat terbuka.
     val keyboardShift = remember { mutableFloatStateOf(0f) }
@@ -102,6 +138,16 @@ internal fun ChatAutoScroll(
             ScrollFollow.QUESTION -> if (lastQuestion >= 0) {
                 listState.scrollToItem(lastQuestion)
                 keyboardShift.floatValue = 0f
+                if (state.messages.lastOrNull()?.hasWaitingProposal() == true) {
+                    // Tunggu satu frame supaya scrollToItem(lastQuestion) selesai layout dulu sebelum mengecek visibilitas.
+                    withFrameNanos {}
+                    val answerIndex = state.messages.lastIndex
+                    if (listState.layoutInfo.visibleItemsInfo.none { it.index == answerIndex }) {
+                        listState.scrollToItem(answerIndex)
+                        withFrameNanos {}
+                    }
+                    proposalButtons.bringIntoView(with(density) { PROPOSAL_BUTTONS_SPACE_BELOW.toPx() })
+                }
             }
             ScrollFollow.BOTTOM -> {
                 val lastIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)

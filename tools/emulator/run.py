@@ -123,6 +123,58 @@ def assert_in_visible_chat(labels, top_y, bottom_y):
         )
 
 
+def find_node_bounds(text, exact=False, last=False):
+    """Seperti node_bounds, tetapi mengembalikan None bila tidak ada di layar saat ini."""
+    nodes()
+    xml = shell("cat /sdcard/ui.xml", check=False)
+    if "<hierarchy" not in xml:
+        return None
+    matches = []
+    for node in ET.fromstring(xml[xml.index("<?xml"):]).iter("node"):
+        label = node.get("text") or node.get("content-desc") or ""
+        if label == text if exact else text in label:
+            matches.append(tuple(map(int, re.findall(r"-?\d+", node.get("bounds")))))
+    if not matches:
+        return None
+    return matches[-1] if last else matches[0]
+
+
+def first_chat_text(top_y, bottom_y):
+    """Mengembalikan (teks, y1) teks pesan pertama yang terlihat penuh di area chat."""
+    nodes()
+    xml = shell("cat /sdcard/ui.xml", check=False)
+    for node in ET.fromstring(xml[xml.index("<?xml"):]).iter("node"):
+        if node.get("class") != "android.widget.TextView":
+            continue
+        text = node.get("text") or ""
+        if len(text) < 20:
+            continue
+        _, y1, _, y2 = map(int, re.findall(r"-?\d+", node.get("bounds")))
+        if y1 >= top_y and y2 <= bottom_y:
+            return text, y1
+    shot("GAGAL")
+    sys.exit("Tidak menemukan teks pesan di area chat")
+
+
+def assert_proposal_buttons_clear(header_bottom, input_top):
+    """Memastikan ketiga tombol pengajuan utuh di area chat, di atas gradasi bawah dan tidak tertutup panah."""
+    arrow = find_node_bounds("Ke pesan terbaru", exact=True)
+    # Teks tombol punya jarak ~36px ke tepi bawah pil tombol; gradasi bawah ~63px, lingkaran panah ~26px di atas ikon.
+    safe_bottom = min(input_top - 72, arrow[1] - 60) if arrow else input_top - 72
+    results = {label: find_node_bounds(label, exact=True, last=True) for label in ("Setujui", "Ubah", "Nggak usah")}
+    print(
+        f"proposal_buttons={results} chat=[{header_bottom}, {input_top}] arrow={arrow} safe_bottom={safe_bottom}",
+        flush=True,
+    )
+    for label, bounds in results.items():
+        assert bounds is not None, f"Tombol {label!r} tidak tampil di layar. results={results} arrow={arrow}"
+        x1, y1, x2, y2 = bounds
+        assert y1 >= header_bottom and y2 <= safe_bottom, (
+            f"Tombol {label!r} di [{x1},{y1},{x2},{y2}], di luar batas aman [{header_bottom}, {safe_bottom}] "
+            f"(chat=[{header_bottom}, {input_top}], arrow={arrow})"
+        )
+
+
 def gone(text):
     assert not any(text in n[0] for n in nodes()), f"{text!r} seharusnya tidak ada"
 
@@ -133,12 +185,48 @@ def tap(text, exact=True):
     time.sleep(1)
 
 
+def read_edit_text():
+    """Membaca (teks, tengah) dari EditText yang tampil di layar."""
+    return next((t, c) for t, kind, c in nodes() if kind == "android.widget.EditText")
+
+
 def write(text):
-    x, y = next(center for _, kind, center in nodes() if kind == "android.widget.EditText")
-    shell(f"input tap {x} {y}")
-    time.sleep(1)
-    shell(f"input text '{text.replace(' ', '%s')}'")
-    time.sleep(1)
+    """Mengetik ke kolom yang tampil, menunggu semua kata masuk dan stabil, lalu mengembalikan isi akhirnya."""
+    placeholders = {"", "Nama chat", "Batas harga", "Apa yang kurang, atau yang kamu suka?"}
+    numeric = text.isdigit()
+    expected_words = len(text.split())
+    last_seen = ""
+
+    for attempt in range(3):
+        _, (x, y) = read_edit_text()
+        shell(f"input tap {x} {y}")
+        time.sleep(0.5)
+        shell(f"input text '{text.replace(' ', '%s')}'")
+        end = time.time() + 10
+        previous = None
+        while time.time() < end:
+            time.sleep(0.5)
+            current, _ = read_edit_text()
+            last_seen = current
+            if numeric:
+                ready = "".join(ch for ch in current if ch.isdigit()) == text
+            else:
+                ready = current not in placeholders and len(current.split()) >= expected_words
+            if ready and current == previous:
+                return current.strip()
+            previous = current
+        if attempt < 2:
+            # Kosongkan kolom lalu ulangi kalau keyboard lambat melewatkan kata.
+            for _ in range(5):
+                cur, center = read_edit_text()
+                if cur in placeholders or (numeric and not any(ch.isdigit() for ch in cur)):
+                    break
+                shell(f"input tap {center[0]} {center[1]}")
+                shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * min(len(cur) + 10, 60))
+                time.sleep(0.5)
+
+    shot("GAGAL")
+    sys.exit(f"Gagal mengetik {text!r}; isi kolom terakhir: {last_seen!r}")
 
 
 def clear_field():
@@ -479,7 +567,7 @@ def share_panel():
 
     # Keyboard. Tombol kembali menutup keyboard dulu, baru panelnya.
     reopen()
-    write("jawaban panjang ya")
+    sent_long = write("jawaban panjang ya")
     assert keyboard_shown()
     settled(handle)  # panel tidak ikut naik
     shot("34-keyboard-satu-kartu")
@@ -499,14 +587,14 @@ def share_panel():
     shell("input swipe 540 700 540 1800 70")
     time.sleep(2)
     settled(handle)
-    wait("jawaban panjang ya")
+    wait(sent_long)
     shot("37-kembali-ke-atas")
     shell("input swipe 540 700 540 1800 600")
     closed("geser obrolan yang sudah di paling atas")
 
     # Ditutup saat menjawab, lalu dibuka lagi oleh Share berikutnya.
     reopen()
-    write("mending mana")
+    sent_mending = write("mending mana")
     before = fake_server.Handler.answered
     tap("Kirim")
     tap("Tutup")
@@ -515,7 +603,7 @@ def share_panel():
     assert in_front() == "com.android.settings"
     share(SHARE_1)
     wait("Hapus")
-    wait("mending mana")
+    wait(sent_mending)
     wait("Colokannya tidak disebut")
     shot("38-jawaban-selesai-saat-tertutup")
 
@@ -525,7 +613,7 @@ def share_panel():
     assert len([n for n in nodes() if n[0] == "Hapus"]) == 2
     wait("Mending yang mana?")  # tetap terlihat walaupun jawaban sebelumnya panjang
     shot("39-dua-kartu")
-    write("bedanya apa")
+    sent_beda = write("bedanya apa")
     shot("40-keyboard-dua-kartu")
     wait("Kirim", exact=True)
     shell("input keyevent KEYCODE_BACK")
@@ -535,7 +623,7 @@ def share_panel():
     time.sleep(4)
     shot("41-diputar")
     wait("Tutup panel")
-    wait("bedanya apa")
+    wait(sent_beda)
     x, y = next(center for _, kind, center in nodes() if kind == "android.widget.EditText")
     shell(f"input tap {x} {y}")
     time.sleep(2)
@@ -558,7 +646,7 @@ def share_panel():
     kill()
     shop()
     share(SHARE_1)
-    wait("mending mana")
+    wait(sent_mending)
     assert len([n for n in nodes_when("Hapus") if n[0] == "Hapus"]) == 2
     shot("44-sesudah-proses-mati")
     shell("input keyevent KEYCODE_BACK")
@@ -872,10 +960,42 @@ def price_watch():
     gone("Pantauan harga")
     shot("92-pantau-sesudah-hapus")
 
-    # Kartu yang sama di panel Share sesudah percakapan panjang: dialog Ubah + Batal, lalu Setujui di kartu.
+    # Cek promo di panel Share dijalankan di chat sendiri: adb shell input text keluar dari touch mode dan memfokuskan tombol Setujui pengajuan lama di atas layar saat dialog Ubah dibuka.
     shop()
     share(SHARE_1)
     wait("Tutup panel")
+    wait("Moondrop")
+    tap("Chat baru")
+    wait("Share barang dari")
+
+    # Jawaban panjang dua paragraf + 1 sumber di kerapatan HP asli (480 = 360x800 dp), font biasa.
+    shell("wm density 480")
+    time.sleep(3)
+    ask("masih kemahalan, promo kabarin di bawah 320 ribu")
+    time.sleep(1)
+    shot("93c-pantau-promo-panel")
+    panel_header_bottom = node_bounds("Tutup", exact=True)[3]
+    panel_input_top = edit_text_bounds()[1]
+    assert_proposal_buttons_clear(panel_header_bottom, panel_input_top)
+    shell("wm density reset")
+    time.sleep(3)
+
+    # Ulangi di panel Share dengan ukuran font 200%.
+    shell("settings put system font_scale 2.0")
+    time.sleep(3)
+    ask("promo lagi ya")
+    time.sleep(1)
+    shot("93d-pantau-promo-panel-font-200")
+    panel_header_200 = node_bounds("Tutup", exact=True)[3]
+    panel_input_200 = edit_text_bounds()[1]
+    assert_proposal_buttons_clear(panel_header_200, panel_input_200)
+    shell("settings put system font_scale 1.0")
+    time.sleep(3)
+
+    # Kartu yang sama di panel Share sesudah percakapan panjang: dialog Ubah + Batal, lalu Setujui di kartu.
+    tap("Chat baru")
+    wait("Share barang dari")
+    share(SHARE_1)
     wait("Moondrop")
     ask("jawaban superpanjang")
     wait("Ke pesan terbaru")
@@ -1115,6 +1235,73 @@ def price_watch():
         wait("Hentikan pantauan?")
         tap("Berhenti")
         time.sleep(2)
+    gone("Pantauan harga")
+    tap("Lanjutkan chat")
+
+    # Di aplikasi: jawaban promo panjang, buka ulang chat dari Beranda (poin 6), dan gulung manual saat mengalir (poin 4).
+    ask("promo di aplikasi")
+    time.sleep(1)
+    shot("96g-pantau-promo-app")
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    tap("Kembali")
+    wait("Lanjutkan chat")
+    tap("Lanjutkan chat")
+    time.sleep(1)
+    assert_proposal_buttons_clear(header_bottom, input_top)
+
+    before = fake_server.Handler.answered
+    write("promo mengalir ya")
+    tap("Kirim")
+    time.sleep(1.5)
+    shell("input swipe 540 700 540 1600 400")
+    time.sleep(0.5)
+    shell("input swipe 540 700 540 1600 400")
+    time.sleep(0.5)
+    anchor_text, scrolled_y_before = first_chat_text(header_bottom, input_top - 100)
+    wait_answer(before + 1)
+    time.sleep(1)
+    scrolled_y_after = node_bounds(anchor_text, exact=True)[1]
+    assert abs(scrolled_y_after - scrolled_y_before) <= 20, (
+        f"Posisi bacaan bergeser saat jawaban pengajuan selesai: {scrolled_y_before} -> {scrolled_y_after}"
+    )
+    assert find_node_bounds("Ke pesan terbaru", exact=True) is not None, (
+        "User yang menggulung ke atas saat jawaban mengalir seharusnya tidak ditarik turun"
+    )
+
+    # Beranda tanpa pantauan (riwayat panjang) dibuka dari ikon, lalu pantauan disetujui di panel Share,
+    # dan aplikasi dibuka lagi dari ikon: "Pantauan harga" harus langsung terlihat tanpa menggulung.
+    for question in ("cek satu", "cek dua", "cek tiga"):
+        tap("Chat baru")
+        wait("Share barang dari")
+        ask(question)
+    tap("Kembali")
+    wait("Riwayat cek", exact=True)
+    gone("Pantauan harga")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(1)
+    open_app()
+    wait("Riwayat cek", exact=True)
+    gone("Pantauan harga")
+
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    ask("kabarin kalau turun")
+    tap("Setujui")
+    wait("Dipantau")
+    tap("Tutup")
+    closed("tombol Tutup sesudah setujui untuk cek Beranda")
+
+    open_app()
+    wait("Pantauan harga", exact=True)
+    wait("Logitech Pebble 2")
+    shot("96h-pantau-beranda-dari-ikon")
+    tap("Berhenti")
+    wait("Hentikan pantauan?")
+    tap("Berhenti")
+    time.sleep(2)
     gone("Pantauan harga")
     tap("Lanjutkan chat")
 

@@ -434,6 +434,7 @@ private fun MessageList(
     val scope = rememberCoroutineScope()
     val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
     var follow by remember(lastQuestion) { mutableStateOf(ScrollFollow.QUESTION) }
+    val proposalButtons = remember { ProposalButtons() }
     val density = LocalDensity.current
     val minHiddenPx = with(density) { SCROLL_DOWN_MIN_HIDDEN.roundToPx() }
     val showScrollDown by remember(minHiddenPx) {
@@ -455,6 +456,7 @@ private fun MessageList(
         state = state,
         follow = follow,
         followKeyboard = followKeyboard,
+        proposalButtons = proposalButtons,
         onUserDrag = { follow = ScrollFollow.MANUAL },
     )
 
@@ -473,20 +475,24 @@ private fun MessageList(
                 ) {
                     when (message) {
                         is ChatMessage.FromUser -> QuestionView(message)
-                        is ChatMessage.FromSiPasti -> AnswerView(
-                            answer = message,
-                            onOpenLink = actions.onOpenLink,
-                            onOpenProduct = actions.onOpenProduct,
-                            proposalAction = message.proposal?.let { state.proposalActions[it.id] },
-                            nowMillis = state.nowMillis,
-                            onApproveProposal = { targetPriceIdr, days ->
-                                actions.onApproveProposal(index, targetPriceIdr, days)
-                            },
-                            onRefuseProposal = { actions.onRefuseProposal(index) },
-                            onCopy = { actions.onCopyAnswer(message.answer) },
-                            onShare = { actions.onShareAnswer(message.answer) },
-                            onRate = { actions.onRate(index, it) },
-                        )
+                        is ChatMessage.FromSiPasti -> {
+                            val attachButtons = index == state.messages.lastIndex && message.hasWaitingProposal()
+                            AnswerView(
+                                answer = message,
+                                onOpenLink = actions.onOpenLink,
+                                onOpenProduct = actions.onOpenProduct,
+                                proposalAction = message.proposal?.let { state.proposalActions[it.id] },
+                                nowMillis = state.nowMillis,
+                                proposalButtonsModifier = if (attachButtons) proposalButtons.modifier else Modifier,
+                                onApproveProposal = { targetPriceIdr, days ->
+                                    actions.onApproveProposal(index, targetPriceIdr, days)
+                                },
+                                onRefuseProposal = { actions.onRefuseProposal(index) },
+                                onCopy = { actions.onCopyAnswer(message.answer) },
+                                onShare = { actions.onShareAnswer(message.answer) },
+                                onRate = { actions.onRate(index, it) },
+                            )
+                        }
                     }
                 }
             }

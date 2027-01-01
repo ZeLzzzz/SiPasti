@@ -1,5 +1,9 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.PriceWatchProposal
+import com.satriabajaringan.sipasti.data.model.ProductCard
+import com.satriabajaringan.sipasti.data.model.ProposalState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,5 +116,25 @@ class ChatScrollTest {
         assertEquals(770, measuredAutoPullBack(mapOf(4 to -600, 5 to 200), mapOf(3 to -100, 4 to 170, 5 to 970)))
         assertEquals(0, measuredAutoPullBack(mapOf(4 to -600), mapOf(4 to -600)))
         assertEquals(0, measuredAutoPullBack(mapOf(4 to 100), mapOf(5 to 100)))
+    }
+
+    @Test
+    fun `hanya jawaban dengan pengajuan pantauan yang menunggu yang menggeser tombol ke layar`() {
+        val proposal = PriceWatchProposal(
+            id = "prop-1",
+            type = "price_watch",
+            product = ProductCard(title = "Mouse"),
+            targetPriceIdr = 320_000,
+            checkEveryHours = 6,
+            days = 14,
+            expiresAt = "2027-01-02T00:00:00Z",
+        )
+        val waitingAnswer = ChatMessage.FromSiPasti(answer = "Siap", proposal = proposal, proposalState = ProposalState.WAITING)
+
+        assertTrue(waitingAnswer.hasWaitingProposal())
+        assertFalse(waitingAnswer.copy(proposalState = ProposalState.APPROVED).hasWaitingProposal())
+        assertFalse(waitingAnswer.copy(proposalState = ProposalState.REFUSED).hasWaitingProposal())
+        assertFalse(ChatMessage.FromSiPasti(answer = "Biasa").hasWaitingProposal())
+        assertFalse(ChatMessage.FromUser("promo").hasWaitingProposal())
     }
 }

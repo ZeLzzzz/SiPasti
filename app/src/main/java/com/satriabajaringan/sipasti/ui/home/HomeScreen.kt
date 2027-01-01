@@ -74,20 +74,23 @@ fun HomeScreen(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (state.watches.isNotEmpty()) {
-                        item(key = "watch-section") {
-                            WatchList(
-                                watches = state.watches,
-                                errorMessage = state.watchError,
-                                onOpenProduct = onOpenWatchProduct,
-                                onCheckNow = onCheckWatch,
-                                onStop = onStopWatch,
-                                onDismissError = onDismissWatchError,
-                                modifier = Modifier.padding(bottom = 12.dp),
-                            )
+                    // Pantauan dan judul Riwayat digabung di item pertama yang selalu ada supaya daftar tetap menempel di atas saat pantauan muncul.
+                    item(key = "home-top") {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            if (state.watches.isNotEmpty()) {
+                                WatchList(
+                                    watches = state.watches,
+                                    errorMessage = state.watchError,
+                                    onOpenProduct = onOpenWatchProduct,
+                                    onCheckNow = onCheckWatch,
+                                    onStop = onStopWatch,
+                                    onDismissError = onDismissWatchError,
+                                    modifier = Modifier.padding(bottom = 20.dp),
+                                )
+                            }
+                            HistoryTitle(Modifier.padding(bottom = 4.dp))
                         }
                     }
-                    item(key = "history-title") { HistoryTitle(Modifier.padding(bottom = 4.dp)) }
                     if (state.chats.isEmpty()) {
                         item(key = "history-empty") {
                             Text(

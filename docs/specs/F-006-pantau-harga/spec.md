@@ -51,6 +51,7 @@
 - [x] **AC-5 (Beranda):** Ketika ada pantauan, maka Beranda menampilkan "Pantauan harga" di atas "Riwayat cek": nama barang, harga terakhir, batas harga, status, waktu cek terakhir, "Cek sekarang", dan "Berhenti". Tanpa pantauan, bagian itu tidak ada.
 - [x] **AC-6 (notifikasi):** Ketika harga tercapai, maka muncul satu notifikasi walaupun aplikasinya ditutup, dan ketukannya membuka SiPasti. Izin notifikasi baru diminta setelah user menyetujui pantauan pertamanya, dan kalau ditolak semuanya tetap jalan tanpa notifikasi.
 - [x] **AC-7 (panel Share):** Ketika chat dibuka lewat panel Share, maka kartu pengajuan dan tombolnya sama dengan di aplikasi.
+- [x] **AC-8 (tombol terlihat):** Ketika jawaban yang membawa pengajuan selesai, maka ketiga tombolnya terlihat tanpa menggulir dan tidak tertutup panah, juga di panel Share.
 
 ### T-021 — Desain kartu pengajuan dan Pantauan harga
 - **Tujuan:** langkah persetujuannya paling jelas di layar, karena di situ user memegang kendali.
