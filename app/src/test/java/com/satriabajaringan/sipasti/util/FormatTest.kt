@@ -16,6 +16,13 @@ class FormatTest {
     @Test
     fun `link diambil dari teks Share`() {
         assertEquals("https://tk.tokopedia.com/ZStLt9VgT/", findLink("Cek di Tokopedia! https://tk.tokopedia.com/ZStLt9VgT/"))
+        assertEquals(
+            "https://id.shp.ee/Ab12Cd34",
+            findLink(
+                "Temukan SIMGOT EW300 1DD + 1Planar + 1PZT Driver In Ear Monitor Earphone seharga Rp1.390.461. " +
+                    "Dapatkan sekarang juga di Shopee! https://id.shp.ee/Ab12Cd34"
+            )
+        )
         assertEquals("https://a.id/x", findLink("(lihat https://a.id/x)."))
         assertNull(findLink("tidak ada link"))
     }

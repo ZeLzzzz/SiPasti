@@ -19,15 +19,16 @@
 | HP | Android | Tanggal | Yang sudah terlihat |
 |---|---|---|---|
 | Infinix X6815D | 13 | 2026-12-28 | Panel terbuka di atas Tokopedia asli; kartu dan jawaban datang dari server asli |
+| Realme RMX3085 | 13 | 2027-01-01 | Shopee dan Tokopedia asli: panel, satu & dua barang, empat cara tutup, tutup saat menjawab, dan jaringan putus jalan; ketuk kartu Tokopedia salah varian (AC-6 belum lulus) |
 
 #### Acceptance criteria
 - [x] **AC-1 (satu barang):** Ketika satu barang di-Share dari aplikasi Tokopedia, maka panel terbuka dengan halaman Tokopedia terlihat di belakangnya, dan kartu serta jawabannya datang dari server asli.
-- [ ] **AC-2 (dua barang):** Ketika dua barang di-Share bergantian, maka keduanya ada dan "mending mana?" dijawab untuk keduanya.
-- [ ] **AC-3 (menutup panel):** Ketika panel ditutup dengan digeser, ketukan di bagian gelap, "Tutup", dan tombol atau gestur kembali, maka tiap kali halaman Tokopedia yang tadi kembali. Kalau ada merek yang gagal, putuskan apakah `SHOW_AS_PANEL` dimatikan.
-- [ ] **AC-4 (ditutup saat menjawab):** Ketika panel ditutup di tengah jawaban lalu dibuka lagi, maka jawabannya sudah ada, atau pertanyaannya masih ada dengan "Coba lagi".
-- [ ] **AC-5 (Shopee):** Ketika barang di-Share dari aplikasi Shopee, maka kartunya tampil tanpa baris harga, dan teks Share aslinya disimpan jadi data tes.
+- [x] **AC-2 (dua barang):** Ketika dua barang di-Share bergantian, maka keduanya ada dan "mending mana?" dijawab untuk keduanya.
+- [x] **AC-3 (menutup panel):** Ketika panel ditutup dengan digeser, ketukan di bagian gelap, "Tutup", dan tombol atau gestur kembali, maka tiap kali halaman Tokopedia yang tadi kembali. Kalau ada merek yang gagal, putuskan apakah `SHOW_AS_PANEL` dimatikan.
+- [x] **AC-4 (ditutup saat menjawab):** Ketika panel ditutup di tengah jawaban lalu dibuka lagi, maka jawabannya sudah ada, atau pertanyaannya masih ada dengan "Coba lagi".
+- [x] **AC-5 (Shopee):** Ketika barang di-Share dari aplikasi Shopee, maka kartunya tampil tanpa baris harga, dan teks Share aslinya disimpan jadi data tes.
 - [ ] **AC-6 (buka toko):** Ketika kartu di jawaban diketuk, maka barang dan varian yang sama terbuka di aplikasi toko.
-- [ ] **AC-7 (jaringan putus):** Ketika internet dimatikan di tengah jawaban, maka "Coba lagi" muncul dan mengirim pertanyaan yang sama.
+- [x] **AC-7 (jaringan putus):** Ketika internet dimatikan di tengah jawaban, maka "Coba lagi" muncul dan mengirim pertanyaan yang sama.
 
 ### T-010 — APK release, gladi, dan video cadangan
 - **Tujuan:** siapa pun di tim bisa menjalankan demo dari HP yang sudah dites, dan punya cadangan kalau jaringan bermasalah.
