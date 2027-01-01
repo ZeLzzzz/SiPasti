@@ -71,10 +71,10 @@ Ketentuannya di [PRD, bagian "Syarat lomba"](PRD.md#syarat-lomba). Nama berkas m
 |---|---|
 | Proposal teknis | belum |
 | Poster | belum |
-| Video demonstrasi | belum direkam, naskahnya di [`demo.md`](demo.md) |
+| Video demonstrasi | belum direkam, naskahnya disimpan tim di luar repo |
 | README sembilan bagian dan lisensi | selesai |
 | Surat Pernyataan Orisinalitas | belum |
-| APK di GitHub Release | belum, sesudah T-025 |
+| APK di GitHub Release | belum |
 
 ## Ide
 

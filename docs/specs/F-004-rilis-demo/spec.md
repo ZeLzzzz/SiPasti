@@ -32,12 +32,12 @@
 
 ### T-010 — APK release, gladi, dan video cadangan
 - **Tujuan:** siapa pun di tim bisa menjalankan demo dari HP yang sudah dites, dan punya cadangan kalau jaringan bermasalah.
-- **Cara tes:** pasang APK release di dua HP, jalankan `docs/demo.md` dari awal sampai akhir, lalu putar videonya tanpa internet.
+- **Cara tes:** pasang APK release di dua HP, jalankan naskah demo dari awal sampai akhir, lalu putar videonya tanpa internet.
 - **Bergantung pada:** semua ticket lain, kecuali yang dilepas
 
 #### Acceptance criteria
 - [ ] **AC-1 (alur utama):** Ketika APK release dipasang di dua HP, maka alur utama dua barang Tokopedia selesai di keduanya.
-- [ ] **AC-2 (gladi):** Ketika `docs/demo.md` dijalankan tiga kali berturut-turut di satu Wi-Fi, maka ketiganya selesai tanpa melewati 15 permintaan per menit.
+- [ ] **AC-2 (gladi):** Ketika naskah demo dijalankan tiga kali berturut-turut di satu Wi-Fi, maka ketiganya selesai tanpa melewati 15 permintaan per menit.
 - [ ] **AC-3 (batas tercapai):** Ketika batas itu sengaja dilewati saat gladi, maka aplikasi menampilkan waktu tunggu, dan penyaji beralih ke cadangan sesuai naskah.
 - [ ] **AC-4 (video):** Ketika internet dimatikan, maka video alur utama tetap bisa diputar dari laptop dan satu HP.
 - [ ] **AC-5 (link demo):** Ketika hari demo tiba, maka semua link di naskah sudah dibuka ulang, dan ada satu pasang link pengganti.

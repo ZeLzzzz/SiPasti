@@ -4,7 +4,7 @@
 - Satu keystore dibuat Hazel dan disimpan di luar repo. Lokasi dan kata sandinya dibaca dari `local.properties`; build debug tetap jalan tanpa itu.
 - `isMinifyEnabled` tetap `false`, supaya APK release berperilaku sama dengan yang sudah dites.
 
-## Naskah demo (`docs/demo.md`, dibuat di T-010)
+## Naskah demo (dibuat di T-010, disimpan tim di luar repo)
 - Isinya: urutan ketukan, link Tokopedia utama dan pengganti, pertanyaan persisnya, dan kapan beralih ke cadangan.
 - Pakai barang Tokopedia, karena ulasan Shopee tidak terbaca dan pantau harga hanya untuk Tokopedia.
 - **Jangan pindah aplikasi selama demo.** Kalau SiPasti dibuka lagi dari daftar aplikasi terakhir, yang terlihat di belakang panel adalah layar utama HP, bukan Tokopedia. Itu perilaku yang wajar, tapi membingungkan penonton.
@@ -23,7 +23,7 @@ Batasnya 15 permintaan per menit untuk satu Wi-Fi. Satu alur dua barang = 2 kart
 | Ticket | File dibuat / diubah |
 |---|---|
 | T-017 | `app/src/test/java/com/satriabajaringan/sipasti/util/FormatTest.kt` (teks Share Shopee) |
-| T-010 | `app/build.gradle.kts`, `docs/demo.md` |
+| T-010 | `app/build.gradle.kts` |
 | T-022 | `backend/**` |
 | T-023 | `app/**`, `tools/emulator/**` |
-| T-025 | `backend/**`, `data/remote/`, `util/ErrorMessages.kt`, `docs/demo.md` |
+| T-025 | `backend/**`, `data/remote/`, `util/ErrorMessages.kt` |
