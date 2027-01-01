@@ -108,6 +108,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-027 | Satu tambahan backend: `POST /api/v1/feedback` untuk jempol dan masukan. Hapus, ganti nama, dan sematkan cukup di HP | Tim perlu tahu jawaban mana yang salah, dan semuanya jalan tanpa login | Hazel / 2026-12-29 | T-018, D-008 |
 | D-028 | Aksi agent yang menunggu persetujuan user: pantau harga. Agent hanya mengajukan, dan backend boleh ditambah untuk ini | Syarat wajib lomba, dan beneran berguna buat yang belanja | Hazel / 2027-01-01 | F-006, D-008 |
 | D-029 | Server membatasi 300 pertanyaan sehari untuk semua orang, dan 40 per jaringan internet | Tiap pertanyaan berbayar, jadi pemakaian aplikasi publik perlu dibatasi | Hazel / 2027-01-01 | T-025, D-008 |
+| D-030 | Kalau teks Share Tokopedia menyebut harga lain dari halaman publik, SiPasti menyebut dua-duanya. Kartu, perbandingan, dan pantauan tetap memakai harga publik | Promo satu akun tidak terbaca dari halaman publik, dan hanya harga publik yang bisa dicek ulang | Hazel / 2027-01-01 | F-006 |
 
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |

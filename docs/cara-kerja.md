@@ -7,7 +7,7 @@ File aplikasi dihitung dari `app/src/main/java/com/satriabajaringan/sipasti/`, f
 ## 1. Tiga bagian
 
 ```mermaid
-flowchart LR
+flowchart TB
   toko["Tokopedia, Shopee"] -->|Share| app["Aplikasi Android<br/>app/"]
   app -->|pertanyaan| server["Server<br/>backend/"]
   server -->|jawaban mengalir| app
@@ -81,7 +81,7 @@ Kalau panelnya ditutup di tengah jawaban, pekerjaannya tetap jalan. `AnswerServi
 - **Isi kartu** diambil dari halaman toko (`buildCards()`), bukan dari tulisan model.
 - **Hitungan harga** dikerjakan kode (`describePrices()`), lalu diberikan ke model sebagai hasil jadi.
 - **Perbandingan** dibaca kalimat demi kalimat sebelum dikirim (`PriceGate` di `agent/prices.ts`). Kalau "lebih murah" atau "lebih ringan"-nya terbalik, jawabannya dihentikan dan ditulis ulang. Dari sinilah event `reset` datang.
-- **Rating dan barang rusak** dicocokkan lagi sesudah jawabannya selesai (`checkOffer()`).
+- **Rating, barang rusak, dan kartu pengajuan** dicocokkan lagi sesudah jawabannya selesai (`checkOffer()`). Kalau jawabannya menyuruh menekan "Setujui" padahal pengajuannya belum dibuat, jawabannya ditulis ulang.
 
 Semua ini mengurangi kesalahan, bukan menghilangkannya. Karena itu di bawah tiap jawaban tertulis bahwa SiPasti bisa salah.
 
@@ -143,6 +143,9 @@ Permintaan ke satu toko diberi jeda setengah detik dan bergiliran antar-user, ja
 
 **Kalau susunan halaman tokonya berubah?**
 SiPasti bilang halamannya tidak terbaca, bukan mengarang isinya. Yang diperbaiki cukup `services/shopPage.ts`, dan tesnya memakai halaman toko yang disimpan di `backend/tests/fixtures/`.
+
+**Kenapa harganya bisa beda dengan yang di HP?**
+SiPasti membaca harga publik. Kalau teks Share menyebut harga lain, misalnya karena promo satu akun, SiPasti menyebut dua-duanya. Kartu, perbandingan, dan pantauan tetap memakai harga publik, karena hanya itu yang bisa dicek ulang. Buka `resolveAppSharedPrice()` di `services/pages.ts`.
 
 **Kenapa pantau harga hanya untuk Tokopedia?**
 Halaman Shopee tidak menampilkan harga ke pembaca otomatis. Harga Shopee di kartu datang dari teks Share, jadi tidak bisa dicek ulang.

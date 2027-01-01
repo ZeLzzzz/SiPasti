@@ -58,7 +58,7 @@ Pembagian perannya:
 | Alat pembangun | Gradle 9.1.0, Android Gradle Plugin 8.13.2 |
 
 ```mermaid
-flowchart LR
+flowchart TB
   toko["Tokopedia, Shopee"] -->|Share| app["Aplikasi Android"]
   app <-->|pertanyaan dan jawaban| server["Server dan agen"]
   server -->|halaman dan ulasan| toko
