@@ -54,6 +54,9 @@ fun AnswerView(
     answer: ChatMessage.FromSiPasti,
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
+    proposalAction: ProposalActionUiState? = null,
+    onApproveProposal: (targetPriceIdr: Long?, days: Int?) -> Unit = { _, _ -> },
+    onRefuseProposal: () -> Unit = {},
     onCopy: () -> Unit = {},
     onShare: () -> Unit = {},
     onRate: (Rating) -> Unit = {},
@@ -66,6 +69,20 @@ fun AnswerView(
         )
         answer.cards.forEach { product ->
             ProductCardView(product, onClick = { product.url?.let(onOpenLink) })
+        }
+        answer.proposal?.takeIf { it.type == "price_watch" }?.let { proposal ->
+            WatchProposalCard(
+                state = ProposalUiState(
+                    proposal = proposal,
+                    state = answer.proposalState,
+                    approvedWatch = answer.approvedWatch,
+                    firstCheckedAt = answer.firstCheckedAt,
+                    isBusy = proposalAction?.isBusy == true,
+                    errorMessage = proposalAction?.errorMessage,
+                ),
+                onApprove = onApproveProposal,
+                onRefuse = onRefuseProposal,
+            )
         }
         if (answer.sources.isNotEmpty()) {
             val label = if (answer.cards.isEmpty()) {

@@ -14,6 +14,8 @@ import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.repository.BasketRepository
 import com.satriabajaringan.sipasti.data.repository.ChatRepository
 import com.satriabajaringan.sipasti.data.repository.ChatState
+import com.satriabajaringan.sipasti.data.repository.ProposalActionState
+import com.satriabajaringan.sipasti.data.repository.WatchRepository
 import com.satriabajaringan.sipasti.util.feedbackMessageFor
 import com.satriabajaringan.sipasti.util.messageFor
 import java.util.UUID
@@ -32,6 +34,7 @@ import kotlinx.coroutines.launch
 class ChatViewModel(
     private val chat: ChatRepository,
     private val basket: BasketRepository,
+    private val watch: WatchRepository,
     private val isKeyMissing: Boolean,
 ) : ViewModel() {
     private val notice = MutableStateFlow<String?>(null)
@@ -39,15 +42,36 @@ class ChatViewModel(
     private val feedback = MutableStateFlow(newFeedback())
     private var feedbackJob: Job? = null
 
-    val uiState = combine(chat.state, chat.pendingRatings, basket.items, notice, feedback, ::toUiState).stateIn(
+    private data class Overlay(
+        val pendingRatings: Map<String, Rating>,
+        val notice: String?,
+        val feedback: FeedbackUiState,
+        val proposalStates: Map<String, ProposalActionState>,
+        val askNotificationPermission: Boolean,
+    )
+
+    private val overlay = combine(
+        chat.pendingRatings,
+        notice,
+        feedback,
+        watch.proposalStates,
+        watch.needsNotificationPermission,
+        ::Overlay,
+    )
+
+    val uiState = combine(chat.state, basket.items, overlay, ::toUiState).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = toUiState(
             chat.state.value,
-            chat.pendingRatings.value,
             basket.items.value,
-            notice.value,
-            feedback.value,
+            Overlay(
+                pendingRatings = chat.pendingRatings.value,
+                notice = notice.value,
+                feedback = feedback.value,
+                proposalStates = watch.proposalStates.value,
+                askNotificationPermission = watch.needsNotificationPermission.value,
+            ),
         ),
     )
 
@@ -76,6 +100,10 @@ class ChatViewModel(
     fun setPinned(isPinned: Boolean) = chat.setPinned(isPinned)
     fun deleteChat() = chat.delete()
     fun rate(index: Int, rating: Rating) = chat.rate(index, rating)
+    fun approveProposal(index: Int, targetPriceIdr: Long?, days: Int?) =
+        chat.approveProposal(index, targetPriceIdr, days)
+    fun refuseProposal(index: Int) = chat.rejectProposal(index)
+    fun consumeNotificationPermissionRequest() = watch.consumeNotificationPermissionRequest()
 
     fun dismissNotice() {
         notice.value = null
@@ -109,10 +137,8 @@ class ChatViewModel(
 
     private fun toUiState(
         chat: ChatState,
-        pendingRatings: Map<String, Rating>,
         basket: List<BasketItem>,
-        notice: String?,
-        feedback: FeedbackUiState,
+        overlay: Overlay,
     ): ChatUiState {
         val askedProducts = chat.messages.filterIsInstance<ChatMessage.FromUser>().flatMap { it.products }
         return ChatUiState(
@@ -120,7 +146,7 @@ class ChatViewModel(
             customTitle = chat.customTitle,
             savedTitle = chat.customTitle ?: defaultTitle(chat.messages),
             isPinned = chat.isPinned,
-            messages = chat.messages.withRatings(pendingRatings),
+            messages = chat.messages.withRatings(overlay.pendingRatings),
             isWorking = chat.isWorking,
             steps = chat.steps,
             writing = chat.writing,
@@ -132,9 +158,16 @@ class ChatViewModel(
                 else -> FIRST_SUGGESTIONS
             },
             basket = basket,
-            notice = notice ?: "Penilaianmu belum terkirim. Coba lagi, ya.".takeIf { chat.isRatingFailed },
+            notice = overlay.notice ?: "Penilaianmu belum terkirim. Coba lagi, ya.".takeIf { chat.isRatingFailed },
             isKeyMissing = isKeyMissing,
-            feedback = feedback,
+            feedback = overlay.feedback,
+            proposalActions = overlay.proposalStates.mapValues { (_, action) ->
+                ProposalActionUiState(
+                    isBusy = action.isBusy,
+                    errorMessage = action.error?.let(::messageFor),
+                )
+            },
+            askNotificationPermission = overlay.askNotificationPermission,
         )
     }
 
@@ -157,7 +190,7 @@ class ChatViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as SiPastiApplication
-                ChatViewModel(app.chatRepository, app.basketRepository, app.isKeyMissing)
+                ChatViewModel(app.chatRepository, app.basketRepository, app.watchRepository, app.isKeyMissing)
             }
         }
     }

@@ -30,9 +30,18 @@ data class ChatUiState(
     val notice: String? = null,
     val isKeyMissing: Boolean = false,
     val feedback: FeedbackUiState = FeedbackUiState(),
+    /** Status pengiriman atau gagal per id pengajuan pantauan harga. */
+    val proposalActions: Map<String, ProposalActionUiState> = emptyMap(),
+    /** Minta izin notifikasi sekali sesudah persetujuan pantauan pertama. */
+    val askNotificationPermission: Boolean = false,
 ) {
     val canSend get() = !isWorking && basket.all { it.isReady }
 }
+
+data class ProposalActionUiState(
+    val isBusy: Boolean = false,
+    val errorMessage: String? = null,
+)
 
 /** Dialog "Kirim masukan". Ketikannya sendiri ada di ChatRoute, seperti kolom ketik. */
 data class FeedbackUiState(
@@ -69,4 +78,6 @@ data class ChatActions(
     val onCloseFeedback: () -> Unit = {},
     val onFeedbackTextChange: (String) -> Unit = {},
     val onSendFeedback: () -> Unit = {},
+    val onApproveProposal: (index: Int, targetPriceIdr: Long?, days: Int?) -> Unit = { _, _, _ -> },
+    val onRefuseProposal: (index: Int) -> Unit = {},
 )

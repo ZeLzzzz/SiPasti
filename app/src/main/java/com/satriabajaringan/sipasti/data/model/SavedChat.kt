@@ -28,6 +28,13 @@ sealed interface ChatMessage {
         val rating: Rating = Rating.NONE,
         /** Dibuat saat pertama dinilai, lalu dipakai terus supaya jempol berikutnya menggantikan yang lama. */
         val feedbackId: String? = null,
+        /** Pengajuan pantauan harga yang ikut di jawaban ini. */
+        val proposal: PriceWatchProposal? = null,
+        val proposalState: ProposalState = ProposalState.WAITING,
+        /** Keadaan terakhir pantauan yang disetujui; diperbarui setiap daftar pantauan berubah. */
+        val approvedWatch: PriceWatch? = null,
+        /** Waktu cek pertama saat baru disetujui, untuk membedakan cek pertama dari cek berikutnya. */
+        val firstCheckedAt: String? = null,
     ) : ChatMessage
 }
 

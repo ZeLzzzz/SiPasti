@@ -393,6 +393,11 @@ private fun MessageList(
                         is ChatMessage.FromSiPasti -> AnswerView(
                             answer = message,
                             onOpenLink = actions.onOpenLink,
+                            proposalAction = message.proposal?.let { state.proposalActions[it.id] },
+                            onApproveProposal = { targetPriceIdr, days ->
+                                actions.onApproveProposal(index, targetPriceIdr, days)
+                            },
+                            onRefuseProposal = { actions.onRefuseProposal(index) },
                             onCopy = { actions.onCopyAnswer(message.answer) },
                             onShare = { actions.onShareAnswer(message.answer) },
                             onRate = { actions.onRate(index, it) },
@@ -562,4 +567,10 @@ private fun ChatScreenErrorPreview() {
 @Composable
 private fun ChatScreenKeyMissingPreview() {
     SiPastiTheme { ChatScreen(ChatUiState(isKeyMissing = true), input = "", actions = ChatActions()) }
+}
+
+@Preview
+@Composable
+private fun ChatScreenProposalPreview() {
+    SiPastiTheme { ChatScreen(SampleData.chatProposal, input = "", actions = ChatActions()) }
 }

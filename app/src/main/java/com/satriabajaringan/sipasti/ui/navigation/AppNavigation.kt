@@ -2,6 +2,7 @@ package com.satriabajaringan.sipasti.ui.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,9 +19,19 @@ private enum class Screen { ONBOARDING, HOME, CHAT, SETTINGS }
 
 /** Menentukan layar mana yang tampil saat aplikasi dibuka dari ikonnya. */
 @Composable
-fun AppNavigation(preferences: AppPreferences, isKeyMissing: Boolean) {
+fun AppNavigation(
+    preferences: AppPreferences,
+    isKeyMissing: Boolean,
+    openHomeSignal: Int = 0,
+) {
     var screen by rememberSaveable {
         mutableStateOf(if (preferences.hasSeenOnboarding) Screen.HOME else Screen.ONBOARDING)
+    }
+
+    LaunchedEffect(openHomeSignal) {
+        if (openHomeSignal > 0 && preferences.hasSeenOnboarding) {
+            screen = Screen.HOME
+        }
     }
 
     // Penjelasan Share yang dibuka lagi dari Pengaturan kembali ke Pengaturan.

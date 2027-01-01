@@ -7,6 +7,8 @@ fun messageFor(e: SiPastiException): String = when (e) {
     is SiPastiException.MissingKey -> "Kunci API belum diisi. Isi SIPASTI_API_KEY di local.properties, lalu build ulang."
     is SiPastiException.WrongKey -> "Kunci API salah. Cek SIPASTI_API_KEY di local.properties, lalu build ulang."
     is SiPastiException.SessionExpired -> "Obrolan ini sudah kedaluwarsa. Mau mulai ulang dengan barang yang sama?"
+    is SiPastiException.WatchNotFound -> "Pengajuannya udah kedaluwarsa. Minta SiPasti mengajukan lagi."
+    is SiPastiException.WatchLimitReached -> "Udah ada 5 pantauan. Hentikan salah satu dulu di Beranda."
     is SiPastiException.TooManyRequests -> "Kebanyakan pertanyaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
     is SiPastiException.StorageDown -> "Server sedang ada gangguan. Coba lagi sebentar lagi."
     is SiPastiException.NoConnection -> "Koneksi terputus. Cek internetmu, lalu coba lagi."

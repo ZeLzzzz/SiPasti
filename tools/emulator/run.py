@@ -682,6 +682,169 @@ def chat_actions():
     shot("69-riwayat-sesudah-dihapus")
 
 
+def clear_watch_price():
+    """Mengosongkan kolom batas harga di dialog Ubah sampai tidak ada angka lagi."""
+    for _ in range(6):
+        text, center = next((t, c) for t, kind, c in nodes() if kind == "android.widget.EditText")
+        if not any(ch.isdigit() for ch in text):
+            return
+        shell(f"input tap {center[0]} {center[1]}")
+        shell("input keyevent KEYCODE_MOVE_END " + "KEYCODE_DEL " * 15)
+        time.sleep(1)
+    shot("GAGAL")
+    sys.exit(f"Kolom batas harga masih berisi {text!r}")
+
+
+def price_watch():
+    """Alur pantau harga: pengajuan, ubah, setujui, Beranda, cek sekarang, notifikasi, berhenti, dan panel Share."""
+    fake_server.Handler.reset_watches()
+    shell(f"pm clear {PACKAGE}")
+    open_app()
+    tap("Mulai")
+    wait("Belum ada riwayat")
+    gone("Pantauan harga")
+    tap("Chat dengan SiPasti")
+    wait("Share barang dari")
+
+    # Pengajuan muncul di bawah jawaban, lalu cek saat diputar dan font 200%.
+    ask("kabarin kalau di bawah 350 ribu")
+    scroll_to("Nggak usah")
+    wait("Harga sekarang Rp373.000")
+    wait("Kabari kalau Rp350.000 atau kurang")
+    wait("Dicek tiap 6 jam selama 14 hari")
+    wait("Setujui", exact=True)
+    wait("Ubah", exact=True)
+    shot("80-pantau-kartu-pengajuan")
+    in_other_modes("81-pantau-kartu", "Nggak usah")
+
+    # Ubah batas harga dan lama pantauan sebelum disetujui.
+    scroll_to("Ubah")
+    tap("Ubah")
+    wait("Ubah pantauan harga")
+    clear_watch_price()
+    # Batas kosong tidak bisa disetujui.
+    tap("Setujui")
+    wait("Isi batas harga lebih dari 0")
+    write("340000")
+    wait("Kabari kalau Rp340.000 atau kurang")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    tap("30 hari")
+    shot("82-pantau-dialog-ubah")
+    tap("Setujui")
+
+    # Izin notifikasi baru diminta setelah persetujuan pertama di Android 13+.
+    if SDK >= 33:
+        wait("Allow", seconds=20, exact=True)
+        shot("83-pantau-izin-notifikasi")
+        tap("Allow")
+    scroll_to("Dipantau")
+    wait("Cek pertama Rp373.000")
+    wait("Rp340.000")
+    shot("84-pantau-disetujui")
+
+    # Beranda: Pantauan harga di atas Riwayat cek, lalu diputar & font 200%, lalu Cek sekarang.
+    tap("Kembali")
+    wait("Pantauan harga", exact=True)
+    wait("Logitech Pebble 2")
+    wait("Harga terakhir Rp373.000")
+    wait("Batas Rp340.000")
+    wait("Cek sekarang", exact=True)
+    wait("Berhenti", exact=True)
+    rows = [text for text, _, _ in nodes()]
+    if "Riwayat cek" in rows:
+        assert rows.index("Pantauan harga") < rows.index("Riwayat cek"), rows
+    shot("85-pantau-beranda")
+    in_other_modes("86-pantau-beranda", "Berhenti")
+
+    fake_server.Handler.set_next_check_price(365000)
+    tap("Cek sekarang")
+    wait("Harga terakhir Rp365.000")
+    shot("87-pantau-cek-sekarang")
+
+    # Aplikasi ditutup, harga mencapai target di server, JobScheduler memunculkan notifikasi.
+    kill()
+    fake_server.Handler.make_watch_reached(price=335000)
+    job_out = shell(f"cmd jobscheduler run -f -u 0 {PACKAGE} 2001", check=False)
+    print("jobscheduler:", job_out.strip(), flush=True)
+    end = time.time() + 30
+    notif_dump = ""
+    while time.time() < end:
+        notif_dump = shell("dumpsys notification --noredact", check=False)
+        if PACKAGE in notif_dump and "pantauan_harga" in notif_dump:
+            break
+        time.sleep(1)
+    assert PACKAGE in notif_dump and "pantauan_harga" in notif_dump, notif_dump[-2000:]
+    assert "Harga tercapai" in notif_dump, notif_dump[-2000:]
+
+    shell("cmd statusbar expand-notifications")
+    time.sleep(2)
+    wait("Harga tercapai")
+    shot("88-pantau-notifikasi")
+    tap("Harga tercapai")
+    wait("Pantauan harga", exact=True)
+    wait("Harga tercapai")
+    wait("Harga terakhir Rp335.000")
+    wait("Hapus", exact=True)
+    shot("89-pantau-tercapai-beranda")
+
+    # Kembali ke chat sesudah harga tercapai: kartu di chat ikut berubah jadi Harga tercapai (bukan Cek pertama).
+    tap("Lanjutkan chat")
+    scroll_to("Harga tercapai")
+    wait("Harga terakhir Rp335.000")
+    gone("Cek pertama")
+    shot("90-pantau-chat-tercapai")
+    tap("Kembali")
+    wait("Pantauan harga", exact=True)
+
+    # Hapus pantauan yang sudah selesai meminta konfirmasi "Hapus dari daftar?".
+    tap("Hapus")
+    wait("Hapus dari daftar?")
+    shot("91-pantau-dialog-hapus")
+    tap("Hapus")
+    time.sleep(2)
+    gone("Pantauan harga")
+    shot("92-pantau-sesudah-hapus")
+
+    # Kartu yang sama di panel Share: setujui dulu, lalu hentikan lewat Beranda dan cek kartu di chat.
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    ask("kabarin kalau turun")
+    scroll_to("Nggak usah")
+    wait("Harga sekarang Rp373.000")
+    wait("Setujui", exact=True)
+    wait("Ubah", exact=True)
+    shot("93-pantau-panel-share")
+    tap("Setujui")
+    scroll_to("Dipantau")
+    tap("Tutup")
+    closed("tombol Tutup sesudah pengajuan di panel Share")
+
+    # Hentikan pantauan aktif lewat Beranda, lalu kembali ke chat: kartu jadi "Pantauan dihentikan".
+    open_app()
+    wait("Pantauan harga", exact=True)
+    wait("Berhenti", exact=True)
+    tap("Berhenti")
+    wait("Hentikan pantauan?")
+    shot("94-pantau-dialog-berhenti")
+    tap("Berhenti")
+    time.sleep(2)
+    gone("Pantauan harga")
+    tap("Lanjutkan chat")
+    scroll_to("Pantauan dihentikan")
+    shot("95-pantau-chat-dihentikan")
+
+    # Tolak pengajuan baru supaya Nggak dipantau juga terverifikasi.
+    ask("kabarin sekali lagi")
+    scroll_to("Nggak usah")
+    tap("Nggak usah")
+    scroll_to("Nggak dipantau")
+    shot("96-pantau-ditolak")
+
+
 def full_screen():
     """SHOW_AS_PANEL = false di ShareActivity: jalan mundur kalau panelnya bermasalah."""
     adb("install", "-r", str(ROOT / "layar-penuh.apk"))
@@ -748,6 +911,7 @@ if __name__ == "__main__":
         error_flow(server)
         share_panel()
         chat_actions()
+        price_watch()
         full_screen()
         # Preview tidak bergantung pada versi Android, jadi cukup sekali.
         if SDK == 35:
