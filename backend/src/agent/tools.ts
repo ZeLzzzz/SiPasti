@@ -10,7 +10,7 @@ import {
   type ProductCard,
 } from "../schemas.js";
 import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
-import { describeStars, describeVariants, openPage, rupiah, shopCard, type OpenedPage } from "../services/pages.js";
+import { applyShopeeSharedPrice, describeStars, describeVariants, openPage, rupiah, sharedPriceNote, shopCard, type OpenedPage } from "../services/pages.js";
 import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readShopPageFresh, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
 import { untilAborted } from "../services/shopQueue.js";
 import { isSearchPaused, tavilySearch } from "../services/tavily.js";
@@ -70,6 +70,8 @@ export interface Turn {
   sources: Map<string, ChatResponse["sources"][number]>;
   /** True when the server has storage configured to persist a price watch proposal. */
   canProposeWatch: boolean;
+  /** Rupiah amounts explicitly written by the user in this chat (not shared texts or pages). */
+  userAmounts: Set<number>;
   /** The proposal prepared during this turn (last one wins); stored only once the answer finishes. */
   proposal: ProposalDraft | null;
   /** The highest price asked for in a list. */
@@ -99,15 +101,25 @@ function asData(tag: string, attributes: Record<string, string>, text: string): 
   return `<${tag}${attrs}>\n${text.replace(new RegExp(`<(/?${tag})`, "gi"), "‹$1")}\n</${tag}>`;
 }
 
-function shelve(turn: Turn, card: ProductCard, opened: boolean): string {
+function shelve(turn: Turn, card: ProductCard, opened: boolean, attached = false): string {
   const known = Object.entries(turn.products).find(([, item]) => item.card.url === card.url);
   if (known) {
-    if (opened || !known[1].opened) turn.products[known[0]] = { card, opened };
+    const mergedCard = applyShopeeSharedPrice(card, {
+      price_idr: known[1].card.price_idr,
+      price_min_idr: known[1].card.price_min_idr,
+      price_max_idr: known[1].card.price_max_idr,
+    }).card;
+    const isAttached = Boolean(attached || known[1].attached);
+    if (opened || !known[1].opened) {
+      turn.products[known[0]] = { card: mergedCard, opened, ...(isAttached ? { attached: true } : {}) };
+    } else if (isAttached && !known[1].attached) {
+      turn.products[known[0]] = { ...known[1], attached: true };
+    }
     return known[0];
   }
   // Not a letter that model names use: "P30" is also a phone.
   const id = `BRG${Object.keys(turn.products).length + 1}`;
-  turn.products[id] = { card, opened };
+  turn.products[id] = { card, opened, ...(attached ? { attached: true } : {}) };
   return id;
 }
 
@@ -131,22 +143,48 @@ function toLink(turn: Turn, raw: string): string | null {
 }
 const NOT_A_LINK = "Itu bukan link atau kode barang yang ada. Pakai alamat lengkap yang diawali https://, atau kode seperti BRG3.";
 
-export function openLink(turn: Turn, rawUrl: string, part = 1): Promise<string> {
+export interface OpenLinkOptions {
+  sharedText?: string | null;
+  attached?: boolean;
+}
+
+export function openLink(turn: Turn, rawUrl: string, part = 1, options: OpenLinkOptions = {}): Promise<string> {
   const url = toLink(turn, rawUrl);
   if (!url) return Promise.resolve(NOT_A_LINK);
   return step(turn, `Membuka ${siteOf(url)}`, async () => {
     const page = await openPage(url, turn.config);
     if (page.status !== "read") return [notOpened(page), `${siteOf(url)} tidak bisa dibuka`];
     turn.sources.set(page.url, { title: page.title, url: page.url });
-    const parts = Math.max(1, Math.ceil(page.text.length / PART_CHARS));
+
+    let productCard = page.product;
+    let pageText = page.text;
+    if (productCard) {
+      const prior = Object.values(turn.products).find((item) => item.card.url === productCard!.url)?.card;
+      const fromText = applyShopeeSharedPrice(productCard, options.sharedText);
+      const merged = fromText.applied
+        ? fromText
+        : applyShopeeSharedPrice(
+            productCard,
+            prior ? { price_idr: prior.price_idr, price_min_idr: prior.price_min_idr, price_max_idr: prior.price_max_idr } : null,
+          );
+      productCard = merged.card;
+      if (merged.applied) {
+        const line = sharedPriceNote(merged.applied);
+        pageText = /^Harga: tidak ditampilkan Shopee[^\n]*/m.test(pageText)
+          ? pageText.replace(/^Harga: tidak ditampilkan Shopee[^\n]*/m, line)
+          : `${line}\n${pageText}`;
+      }
+    }
+
+    const parts = Math.max(1, Math.ceil(pageText.length / PART_CHARS));
     const at = Math.min(Math.max(1, part), parts);
-    const text = page.text.slice((at - 1) * PART_CHARS, at * PART_CHARS);
-    const product = page.product ? shelve(turn, page.product, true) : null;
+    const text = pageText.slice((at - 1) * PART_CHARS, at * PART_CHARS);
+    const product = productCard ? shelve(turn, productCard, true, Boolean(options.attached)) : null;
     if (product) {
       turn.opened.add(product);
       if (page.shopPage) turn.openedPages.set(product, page.shopPage);
     }
-    const expensive = product && at === 1 && (page.product!.price_idr ?? 0) >= EXPENSIVE_IDR;
+    const expensive = product && at === 1 && (productCard!.price_idr ?? 0) >= EXPENSIVE_IDR;
     return [
       asData(
         "halaman",
@@ -177,7 +215,7 @@ function describeCandidate(id: string, page: ShopPage, card: ProductCard, wanted
   const facts = [
     page.shop,
     page.condition,
-    page.rating == null ? "belum ada rating" : `rating ${page.rating} dari ${page.rating_count} penilaian`,
+    page.rating == null ? "produk ini belum punya penilaian (rating toko tidak diketahui)" : `rating produk ${page.rating} dari ${page.rating_count} penilaian`,
   ];
   // The other prices only matter while it is open which variant is meant.
   const open = page.variants.length > 1 && card.price_min_idr != null && (!wanted || note != null);
@@ -503,22 +541,23 @@ function proposePriceWatch(
     }
 
     const wantedVariant = rawVariant?.trim();
-    if (wantedVariant) {
-      if (!shopPage) {
-        const fresh = await readShopPageFresh(productUrl, turn.config);
-        if (fresh.status !== "read") {
-          const message =
-            fresh.status === "gone"
-              ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
-              : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
-          return [message, "Pengajuan pantau harga tidak dibuat"];
-        }
-        shopPage = fresh.page;
-        if (openedId) turn.openedPages.set(openedId, shopPage);
+    if ((wantedVariant || card.variant == null) && !shopPage) {
+      const fresh = await readShopPageFresh(productUrl, turn.config);
+      if (fresh.status !== "read") {
+        const message =
+          fresh.status === "gone"
+            ? "Halaman barangnya sudah tidak ada di toko, jadi harganya tidak bisa dipantau."
+            : "Halaman barangnya sedang tidak bisa dibuka, jadi pengajuan pantau harga belum bisa dibuat.";
+        return [message, "Pengajuan pantau harga tidak dibuat"];
       }
+      shopPage = fresh.page;
+      if (openedId) turn.openedPages.set(openedId, shopPage);
+    }
 
+    let chosenOutOfStock = false;
+    if (wantedVariant && shopPage) {
       if (shopPage.variants.length > 0) {
-        const choice = pickVariant(shopPage, wantedVariant);
+        const choice = pickVariant(shopPage, wantedVariant, { allowOutOfStock: true });
         if (!choice.variant) {
           const available = shopPage.variants.map((v) => v.name).join(", ");
           const reason = choice.note ?? `Varian "${wantedVariant}" tidak ada di halaman ini.`;
@@ -527,10 +566,11 @@ function proposePriceWatch(
             "Pengajuan pantau harga tidak dibuat",
           ];
         }
+        chosenOutOfStock = !choice.variant.in_stock;
         card = await shopCard(shopPage, productUrl, choice.variant);
         if (openedId) turn.products[openedId] = { card, opened: true };
       } else {
-        const choice = pickVariant(shopPage, wantedVariant);
+        const choice = pickVariant(shopPage, wantedVariant, { allowOutOfStock: true });
         if (!choice.fits) {
           return [
             `Produk ini tidak punya pilihan varian, dan "${wantedVariant}" tidak ada di halamannya.`,
@@ -538,6 +578,21 @@ function proposePriceWatch(
           ];
         }
       }
+    } else if (card.variant == null && shopPage && shopPage.variants.length === 1) {
+      chosenOutOfStock = !shopPage.variants[0].in_stock;
+      card = await shopCard(shopPage, productUrl, shopPage.variants[0]);
+      if (openedId) turn.products[openedId] = { card, opened: true };
+    } else if (card.variant == null && shopPage && shopPage.variants.length > 1) {
+      const variantList = shopPage.variants
+        .map(
+          (v) =>
+            `${v.name} (${v.price_idr == null ? "harga tidak diketahui" : rupiah(v.price_idr)}${v.in_stock ? ", stok ada" : ", stok habis"})`,
+        )
+        .join("; ");
+      return [
+        `Link ini tidak memilih varian tertentu, padahal halaman ini punya ${shopPage.variants.length} varian: ${variantList}. Pengajuan pantau harga belum dibuat karena pantauan harus untuk satu varian spesifik. Kalau obrolan sudah jelas menunjukkan varian mana yang dimaksud user, panggil ajukan_pantauan lagi dengan mengisi varian. Kalau belum jelas, tanya user mau pantau varian yang mana dan tulis nama-nama variannya di @SARAN.`,
+        "Pengajuan pantau harga butuh pilihan varian",
+      ];
     }
 
     if (card.price_idr == null || card.price_idr <= 0) {
@@ -576,8 +631,15 @@ function proposePriceWatch(
 
     turn.proposal = { product: card, targetPriceIdr: target };
     const variantNote = card.variant ? ` (varian ${card.variant})` : "";
+    const stockNote = chosenOutOfStock
+      ? " Stok varian ini sedang habis; pantauan tetap bisa diajukan dan baru dianggap tercapai kalau harganya masuk batas saat stoknya ada lagi."
+      : "";
+    const diff = card.price_idr - target;
+    const limitNote = turn.userAmounts.has(target)
+      ? ""
+      : ` Batas ${rupiah(target)} ini adalah usulanmu sendiri, bukan angka yang disebut user: di jawabanmu jelaskan bahwa batas ini usulanmu dan bisa diubah di kartu, jangan pernah bilang "yang kamu sebut" atau seolah user yang menyebutnya.`;
     return [
-      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga sekarang ${rupiah(card.price_idr)}), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari. Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
+      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga sekarang ${rupiah(card.price_idr)}, yaitu ${rupiah(diff)} di atas batas pantauan), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari.${stockNote}${limitNote} Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
       "Menyiapkan pengajuan pantau harga",
     ];
   });

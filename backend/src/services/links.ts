@@ -60,3 +60,65 @@ export function nameFromLink(rawUrl: string): string | null {
     .trim();
   return slug.includes(" ") ? slug : null;
 }
+
+export interface SharedPrice {
+  price_idr: number | null;
+  price_min_idr: number | null;
+  price_max_idr: number | null;
+}
+
+const RP_NUM = String.raw`(\d{1,3}(?:\.\d{3})+|\d{3,})(?:,00)?`;
+const RP_RANGE = new RegExp(
+  String.raw`rp\.?\s*${RP_NUM}\s*(?:[-–—~]|sampai|s\/d|hingga)\s*(?:rp\.?\s*)?${RP_NUM}`,
+  "i",
+);
+const RP_SINGLE = new RegExp(String.raw`rp\.?\s*${RP_NUM}`, "i");
+const MAX_SHARED_PRICE_IDR = 2_000_000_000;
+
+function parseRpInt(raw: string): number | null {
+  const value = Number(raw.replaceAll(".", ""));
+  return Number.isSafeInteger(value) && value >= 100 && value <= MAX_SHARED_PRICE_IDR ? value : null;
+}
+
+function matchSharedPrice(text: string): SharedPrice | null {
+  const range = text.match(RP_RANGE);
+  if (range) {
+    const a = parseRpInt(range[1]);
+    const b = parseRpInt(range[2]);
+    if (a != null && b != null) {
+      const low = Math.min(a, b);
+      const high = Math.max(a, b);
+      return low === high
+        ? { price_idr: low, price_min_idr: null, price_max_idr: null }
+        : { price_idr: null, price_min_idr: low, price_max_idr: high };
+    }
+  }
+  const single = text.match(RP_SINGLE);
+  if (single) {
+    const value = parseRpInt(single[1]);
+    if (value != null) return { price_idr: value, price_min_idr: null, price_max_idr: null };
+  }
+  return null;
+}
+
+/**
+ * Reads a single rupiah price or rupiah range from untrusted Share text (e.g. Shopee's "seharga Rp1.390.461").
+ * Ranges fill price_min_idr and price_max_idr instead of price_idr.
+ */
+export function extractSharedPrice(rawText: string | null | undefined): SharedPrice | null {
+  if (!rawText) return null;
+  const text = rawText.replace(/https?:\/\/\S+/gi, " ");
+  const afterLabel = text.match(/\b(?:seharga|dengan\s+harga|harga|for)\s+([^\n]+)/i)?.[1];
+  return (afterLabel ? matchSharedPrice(afterLabel) : null) ?? matchSharedPrice(text);
+}
+
+/** Product name extracted from a shop app's Share text when the link itself has no readable slug (e.g. id.shp.ee). */
+export function nameFromSharedText(rawText: string | null | undefined): string | null {
+  if (!rawText) return null;
+  const text = rawText.replace(/https?:\/\/\S+/gi, " ").replace(/\s+/g, " ").trim();
+  const match =
+    text.match(/\btemukan\s+(.+?)\s+(?:seharga|dengan\s+harga|di\s+shopee)/i) ??
+    text.match(/\bbeli\s+(.+?)\s+(?:seharga|dengan\s+harga|di\s+(?:tokopedia|shopee))/i);
+  const name = match?.[1]?.replace(/^[\s"'`:-]+|[\s"'`:.,!-]+$/g, "").trim() ?? "";
+  return name.length >= 3 ? name.slice(0, 180) : null;
+}

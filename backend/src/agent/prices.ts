@@ -1,5 +1,6 @@
 import type { ShelfItem } from "../db/sessionStore.js";
 import { rupiah } from "../services/pages.js";
+import { findMeasureMistake } from "./measures.js";
 
 interface Amount {
   value: number;
@@ -10,17 +11,38 @@ interface Amount {
 }
 
 const SCALE: Record<string, number> = { juta: 1e6, jt: 1e6, ribu: 1e3, rb: 1e3, k: 1e3 };
-const AMOUNT = /(rp\.?\s*)?(\d{1,3}(?:\.\d{3})+|\d+(?:,\d+)?)(?:\s*(juta|jt|ribu|rb|k)(?:an)?(?![a-z]))?/gi;
+const AMOUNT =
+  /(?<![a-z0-9._/-])(rp\.?\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d+)?|\d+(?:[.,]\d+)?)(?:\s*(juta|jt|ribu|rb|k)(?:an)?(?![a-z0-9]))?(?![a-z0-9])/gi;
+const URL_SPAN = /https?:\/\/\S+/gi;
+const BARE_INT = /^(?:[1-9]\d{4,8}|[1-9]\d{0,2}(?:\.\d{3})+)$/;
+const NON_PRICE_AFTER =
+  /^\s*(?:[+/×]|x\s*\d|(?:mah|wh|kwh|watt|w|dpi|pa|rpm|hz|khz|mhz|ghz|gram|gr|g|kg|mm|cm|m|meter|inci|inch|ml|liter|l|gb|mb|tb|kb|mbps|gbps|nits|lumen|lm|db|mp|jam|hari|bulan|tahun|menit|detik|ms|penilaian|ulasan|review|rating|terjual|pembeli|orang|buah|pcs|unit|biji|lembar|pasang|set|pak|pack|box|dus|botol|kali|bintang|stok|produk|barang|toko|item|transaksi|pesanan|km|kilometer)(?![a-z0-9]))/i;
+const NON_PRICE_BEFORE =
+  /(?:\b(?:terjual|stok|kode|no\.?|nomor|seri|model|tipe|type|resolusi|tahun|thn)\s*[:=]?\s*|\b[1-5][.,]\d\s+dari\s+)$/i;
 
-/** Rupiah amounts in a text. Ranges ("Rp1,5–1,7 juta") are left out: they do not compare. */
+function parseAmountDigits(digits: string, scale: string | undefined): number {
+  const s = scale?.toLowerCase();
+  if ((s === "juta" || s === "jt") && /^\d+\.\d{1,3}$/.test(digits)) return Number(digits);
+  if (/^[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?$/.test(digits)) return Number(digits.replaceAll(".", "").replace(",", "."));
+  return Number(digits.replace(",", "."));
+}
+
+/** Rupiah amounts in a text. Ranges ("Rp1,5–1,7 juta") and non-price numbers (years, models, counts) are left out. */
 export function findAmounts(text: string): Amount[] {
+  const urls = [...text.matchAll(URL_SPAN)].map((m) => [m.index, m.index + m[0].length] as const);
   const found = [...text.matchAll(AMOUNT)].flatMap((m): Amount[] => {
     const [whole, rp, digits, scale] = m;
-    if (!rp && !scale) return [];
-    const value = Math.round(Number(digits.replaceAll(".", "").replace(",", ".")) * (SCALE[scale?.toLowerCase() ?? ""] ?? 1));
-    const end = m.index + whole.length;
+    const start = m.index;
+    const end = start + whole.length;
+    if (urls.some(([a, b]) => start >= a && end <= b)) return [];
+    const value = Math.round(parseAmountDigits(digits, scale) * (SCALE[scale?.toLowerCase() ?? ""] ?? 1));
+    if (!Number.isFinite(value)) return [];
+    if (!rp && !scale) {
+      if (!BARE_INT.test(digits) || value < 10_000 || value > 1_000_000_000) return [];
+      if (NON_PRICE_AFTER.test(text.slice(end)) || NON_PRICE_BEFORE.test(text.slice(0, start))) return [];
+    }
     const per = text.slice(end).match(/^\s*(?:\/|per\s?)\s*([a-z]+)/i)?.[1].toLowerCase() ?? null;
-    return [{ value, per, start: m.index, end }];
+    return [{ value, per, start, end }];
   });
   return found.filter(({ start, end, value }) =>
     value >= 100 &&
@@ -47,6 +69,12 @@ export function describePrices(products: Products, userAmounts: number[]): strin
     priced.forEach(([id, item], i) =>
       priced.slice(i + 1).forEach(([other, { card }]) =>
         lines.push(`${id} dibanding ${other}: ${difference(item.card.price_idr!, card.price_idr!)}.`)));
+  }
+  const ranged = Object.entries(products).filter(
+    ([, item]) => item.opened && item.card.price_idr == null && item.card.price_min_idr != null && item.card.price_max_idr != null,
+  );
+  for (const [id, { card }] of ranged) {
+    lines.push(`${id} kisaran harga: ${rupiah(card.price_min_idr!)} sampai ${rupiah(card.price_max_idr!)}.`);
   }
   for (const amount of priced.length > 0 ? userAmounts : []) {
     const each = priced.map(([id, { card }]) => {
@@ -103,7 +131,9 @@ const words = (text: string) => new Set(text.toLowerCase().match(/[a-z0-9]{3,}/g
  * only seen in a list are left out: there are too many of them that share a brand.
  */
 function namedProduct(text: string, products: Products): Products[string] | null {
-  const items = Object.values(products).filter((item) => item.opened && item.card.price_idr != null);
+  const items = Object.values(products).filter(
+    (item) => item.opened && (item.card.price_idr != null || (item.card.price_min_idr != null && item.card.price_max_idr != null)),
+  );
   const titles = items.map((item) => words(item.card.title));
   const said = words(text);
   const scores = titles.map((title, i) =>
@@ -201,15 +231,16 @@ export function findPriceMistake(
   return null;
 }
 
-const SENTENCE_END = /[.!?](?=[\s*_)"]*\s)|\n/;
-/** From here on a sentence may turn out to compare prices, so it is held back until it ends. */
+const SENTENCE_END = /(?<!\b(?:vs|rp))[.!?](?=[\s*_)"]*\s)|\n/i;
+/** From here on a sentence may turn out to compare prices or measures, so it is held back until it ends. */
 const MAY_COMPARE = /rp|\d|\blebih/i;
 
-/** Lets an answer through while it is written, but shows a comparison of prices only once it is checked. */
+/** Lets an answer through while it is written, but shows a comparison of prices or measures only once it is checked. */
 export class PriceGate {
   private held = "";
   shown = "";
   mistake: string | null = null;
+  mistakeKind: "price" | "measure" | null = null;
 
   constructor(
     private readonly products: () => Products,
@@ -253,15 +284,21 @@ export class PriceGate {
 
   private check(length: number): string {
     const rest = this.held.slice(0, length);
-    const mistake = findPriceMistake(
-      this.sentence + rest,
+    const full = this.sentence + rest;
+    const priceMistake = findPriceMistake(
+      full,
       this.products(),
       this.checked,
       this.onMistake === "explain",
       this.extraPrices(),
     );
-    this.checked += this.sentence + rest;
-    this.mistake ??= mistake;
+    const measureMistake = priceMistake ? null : findMeasureMistake(full);
+    const mistake = priceMistake ?? measureMistake;
+    this.checked += full;
+    if (mistake && this.mistake == null) {
+      this.mistake = mistake;
+      this.mistakeKind = priceMistake ? "price" : "measure";
+    }
     if (this.stopped) return "";
     this.held = this.held.slice(length);
     this.sentence = "";

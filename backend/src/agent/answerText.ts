@@ -45,7 +45,11 @@ export class AnswerText {
       brokenIds: codes(line("RUSAK") ?? ""),
       suggestions: (line("SARAN") ?? "")
         .split("|")
-        .map((s) => withoutDashes(s.replace(/^[\s"*\d.)-]+|[\s"*]+$/g, "")))
+        .map((s) =>
+          withoutDashes(this.withoutCodes(s.replace(/^[\s"*\d.)-]+|[\s"*]+$/g, "")))
+            .replace(/\s+/g, " ")
+            .trim(),
+        )
         .filter((s) => s.length > 2 && s.length <= 80)
         .slice(0, MAX_SUGGESTIONS),
     };

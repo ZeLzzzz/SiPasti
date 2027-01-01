@@ -463,7 +463,7 @@ Contoh asli. Tanda `…` berarti dipotong.
 
 Isi kartu:
 
-- `price_idr` adalah harga varian di `variant`. **Di Shopee selalu `null`**, karena Shopee tidak menampilkan harga ke pembaca otomatis. Sembunyikan saja, jangan tulis Rp0. Harga di HP user juga bisa beda karena voucher dan diskon akun.
+- `price_idr` adalah harga varian di `variant`. Di Shopee halamannya tidak menampilkan harga, jadi nilainya `null` kecuali teks Share yang dikirim (`raw_text` di `/preview` atau `links[].text` di `/chat`) memuat harga (kisaran seperti `Rp100.000 - Rp200.000` mengisi `price_min_idr` dan `price_max_idr`). Kalau `null`, sembunyikan saja, jangan tulis Rp0. Harga di HP user juga bisa beda karena voucher dan diskon akun.
 - `price_min_idr` dan `price_max_idr` hanya terisi kalau harganya tergantung varian.
 - `rating_count` itu jumlah yang memberi bintang, bukan jumlah ulasan. Jangan tulis "583 ulasan".
 - `image_url` bisa `null`, dan sebagian link foto cuma hidup satu sampai dua jam. Siapkan gambar pengganti, juga untuk Riwayat. Untuk menampilkan foto, library Coil bisa dipakai.

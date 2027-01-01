@@ -39,8 +39,12 @@ describe.skipIf(!testDbUrl)("stored chats (sipasti_test)", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
   afterAll(async () => {
-    await store.close();
-    await pool.end();
+    try {
+      await pool.query("TRUNCATE TABLE chat_sessions, search_cache");
+    } finally {
+      await store.close();
+      await pool.end();
+    }
   });
 
   it("remembers pages, products and what the user said for the next message, also after a restart", async () => {

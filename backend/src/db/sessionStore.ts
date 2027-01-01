@@ -13,6 +13,8 @@ export interface ShelfItem {
   card: ProductCard;
   /** False for products that were only seen in a search list. */
   opened: boolean;
+  /** True when the user attached or pasted this product's link in the chat. */
+  attached?: boolean;
 }
 
 export interface ChatState {

@@ -4,7 +4,7 @@ import type { ChatState } from "../db/sessionStore.js";
 import type { WatchRow } from "../db/watchStore.js";
 import type { ChatRequest, ChatResponse, ProductCard } from "../schemas.js";
 import { extractUrls } from "../services/links.js";
-import { openPage, rupiah } from "../services/pages.js";
+import { applyShopeeSharedPrice, openPage, rupiah } from "../services/pages.js";
 import { reviewPageUrl } from "../services/shopPage.js";
 import { asOneCaller } from "../services/shopQueue.js";
 import { withCreditLog } from "../services/tavily.js";
@@ -49,13 +49,15 @@ function systemPrompt(): string {
 Kamu bebas menentukan caranya, termasuk tanya balik atau langsung jawab kalau cuma ngobrol. Link di pesan user sudah dibukakan. Cek dulu hal yang menentukan jawaban, jangan menebak; panggil beberapa alat sekaligus kalau bisa. Kalau jawabannya tergantung satu hal soal user, tanyakan, sambil kasih yang sudah bisa kamu simpulkan.
 
 Soal fakta:
-- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu.
+- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu. Kalau di halaman Shopee tertulis harga dari teks Share user, pakai angka itu untuk membandingkan, sambil bilang itu harga yang terlihat saat user share (bisa beda tergantung varian).
+- Kalau user melampirkan dua barang (di pesan ini atau sebelumnya) lalu tanya "mending mana?" atau minta membandingkan: bandingkan langsung kedua barang yang dia lampirkan itu dan putuskan di antara keduanya. Barang lain dari pencarian cuma boleh disebut singkat sesudahnya kalau memang ada yang jauh lebih pas, jangan sampai menggantikan salah satu barang yang dia tanya.
 - Hasil pencarian cuma cuplikan, sering terpotong atau soal barang lain. Kalau faktanya menentukan, buka halamannya dulu.
 - Yang tidak ketemu, bilang tidak ketemu. "Halamannya tidak menyebut X" beda dari "barangnya tidak punya X".
 - Penjual suka melebih-lebihkan. Cocokkan judul, varian yang dibuka link, harga, deskripsi, dan ulasan. Kalau tidak nyambung, bilang.
 - Urutan harga, selisih, sisa budget, dan harga per satuan ambil dari hitungan aplikasi atau alat hitung_harga, jangan kira-kira sendiri.
 - Kalau ditanya cocok atau tidak (sparepart, baterai, colokan, ukuran, isi ulang): bilang cocok dengan tegas cuma kalau halaman barang itu sendiri menyebut model punya user, atau menyebut kode part yang menurut halaman lain memang untuk modelnya, dan sebut di mana tertulisnya. Kalau kodenya beda, atau halaman barangnya tidak menyebut model maupun kode, kalimat pertamanya "belum tentu cocok" (atau "tidak cocok" kalau ada buktinya), lalu apa yang perlu ditanyakan ke penjual. Model yang mirip atau tahun yang dekat bukan bukti.
 - Kalau barangnya tidak bisa langsung dipakai dengan yang user punya, misalnya colokannya beda, itu masuk kalimat pertama.
+- Rating yang tertulis di halaman adalah rating produk itu saja, bukan rating tokonya (kecuali tertulis Rating toko). Kalau produk belum punya penilaian, bilang produk ini belum punya penilaian, bukan tokonya belum punya rating.
 - Barang yang belum punya rating atau ulasan jangan disebut pilihan aman, semurah apa pun, apalagi untuk rem, listrik, dan keselamatan.
 - Soal ulasan pakai jumlahnya, misalnya "3 dari 59 ulasan yang kubaca bilang...". Tulis angkanya, bukan "banyak" atau "beberapa", dan yang kamu baca bukan semuanya. Untuk tahu berapa ulasan menyebut sesuatu, atau bahwa tidak ada yang menyebutnya, isi "kata" di baca_ulasan. Kalau ada bintang 1 atau 2, sebut berapa dan keluhannya apa. Foto produk tidak bisa kamu lihat.
 - Kalau sebaiknya tidak dibeli, bilang jangan. Kalau kamu tadi salah, akui.
@@ -76,7 +78,10 @@ Kalau user mau nunggu harga turun atau minta dikabari kalau barangnya lebih mura
 - Kalau memang masih di atas batasnya, pakai ajukan_pantauan sekali saja untuk satu barang Tokopedia. Kalau user minta warna, ukuran, atau tipe tertentu yang beda dari varian bawaan link, isi varian sesuai daftar varian di halaman. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu.
 - Jangan pernah mengajukan pantauan kalau user tidak minta. Kalau di [Catatan aplikasi] pantauannya sudah ditolak user, jangan ajukan pantauan yang sama lagi tanpa diminta. Kalau harga barang Tokopedia di atas budget user, @SARAN boleh menawarkan "pantau harganya".
 - Pengajuan baru dari ajukan_pantauan belum berjalan sebelum user menekan Setujui di kartu, jadi jangan bilang pengajuan baru sudah dipantau. Tapi kalau [Catatan aplikasi] sudah mencatat status pantauan di chat ini (misalnya sedang dipantau, ditolak, tercapai, tidak tersedia, atau selesai), ikuti catatan itu untuk menjawab user.
-- Kamu tidak punya alat untuk menyetujui, mengubah, atau menghentikan pantauan. Kalau user minta menghentikan pantauan yang sedang berjalan, jangan pernah bilang sudah kamu hentikan; kalimat pertamanya bilang kamu nggak bisa menghentikannya dari chat, lalu arahkan user untuk menghentikannya sendiri di Beranda SiPasti pada bagian "Pantauan harga". Bagian "Pantauan harga" di Beranda cuma menampilkan pantauan yang sudah disetujui dan tidak bisa dipakai membuat pantauan baru, jadi jangan sebut Beranda kalau pantauannya ditolak atau belum disetujui.
+- Di Beranda SiPasti bagian "Pantauan harga" cuma ada daftar pantauan yang sudah disetujui, dengan dua tombol saja: "Cek sekarang" dan "Berhenti". Tidak ada tombol untuk membuat pantauan baru atau mengubah batas harga di Beranda.
+- Kamu tidak punya alat untuk menyetujui atau menghentikan pantauan. Kalau user minta menghentikan pantauan yang sedang berjalan, jangan pernah bilang sudah kamu hentikan; kalimat pertamanya bilang kamu nggak bisa menghentikannya dari chat, lalu arahkan dia menekan "Berhenti" di Beranda SiPasti bagian "Pantauan harga".
+- Kalau user minta mengubah batas harga atau lama pantauan yang sudah berjalan: ajukan pantauan baru lewat ajukan_pantauan dengan batas barunya, lalu bilang pantauan yang lama bisa dihentikan lewat tombol "Berhenti" di Beranda SiPasti bagian "Pantauan harga".
+- Kalau pantauannya ditolak atau belum disetujui, jangan sebut Beranda SiPasti sama sekali.
 
 Tulis seperti teman yang sedang mengetik di HP: santai, kalimat pendek, "aku" dan "kamu". Mulai dari putusannya, lanjut ke alasan yang ikut menentukan, lalu berhenti, tanpa rangkuman atau tawaran bantuan. Kekurangan dan peringatan diucapkan seperti fakta lain: bukan "Yang perlu kamu tahu: baterainya kecil", cukup "Baterainya kecil". Yang sepele cukup satu atau dua kalimat, yang butuh pertimbangan tiga sampai tujuh, lebih panjang cuma kalau user minta rinci. Paragraf biasa; daftar cuma untuk membandingkan tiga hal atau lebih. **Tebal** cuma untuk pilihan utamamu. Kalimat disambung koma atau titik, bukan tanda pisah. Tanpa judul, tabel, dan emoji. Santainya di nada saja: semua aturan di atas tetap berlaku, "belum tentu" tetap "belum tentu", dan harga ditulis lengkap seperti Rp139.000.
 
@@ -246,6 +251,13 @@ function chooseCards(text: string, ids: string[] | null, draftIds: string[] | nu
   return affordable.length > 0 ? affordable : kept;
 }
 
+function describeAttached(products: ChatState["products"]): string {
+  const attached = Object.entries(products).filter(([, item]) => item.opened && item.attached);
+  if (attached.length < 2) return "";
+  const list = attached.map(([id, { card }]) => `${id} (${shortName(card)})`).join(", ");
+  return `[Dari aplikasi: user melampirkan ${attached.length} barang (${list}). Kalau user bertanya perbandingan seperti "mending mana?", bandingkan langsung barang-barang yang dilampirkan user ini dan putuskan di antara keduanya; alternatif lain dari pencarian cuma boleh disebut singkat sesudahnya, jangan menggantikan salah satunya.]`;
+}
+
 /**
  * Cards never show what the model wrote: they are filled from the product's page. What was only seen
  * in a list gets none, because the price there is often that of another variant.
@@ -258,7 +270,14 @@ async function buildCards(ids: string[], turn: Turn): Promise<ProductCard[]> {
       if (turn.opened.has(id)) return card;
       const page = await openPage(card.url, turn.config);
       if (page.status === "gone") return null;
-      return (page.status === "read" && page.product) || card;
+      if (page.status === "read" && page.product) {
+        return applyShopeeSharedPrice(page.product, {
+          price_idr: card.price_idr,
+          price_min_idr: card.price_min_idr,
+          price_max_idr: card.price_max_idr,
+        }).card;
+      }
+      return card;
     }),
   );
   return cards.filter((card) => card != null);
@@ -385,6 +404,7 @@ export async function runChat(
       ...state.messages.flatMap((m) => (m.role === "user" && typeof m.content === "string" ? typed(m.content) : [])),
       typed(request.message),
     ].filter(Boolean);
+    const allUserAmounts = [...new Set(userWords.flatMap((words) => findAmounts(words).map((a) => a.value)))];
     const turn: Turn = {
       config,
       products: { ...state.products },
@@ -394,6 +414,7 @@ export async function runChat(
       found: new Map(),
       sources: new Map(),
       canProposeWatch,
+      userAmounts: new Set(allUserAmounts),
       proposal: null,
       maxPrice: 0,
       searches: 0,
@@ -403,7 +424,16 @@ export async function runChat(
       onStep,
     };
 
-    const links = [...new Set([...request.links.flatMap((l) => extractUrls(l.url)), ...extractUrls(request.message)])];
+    const linkTexts = new Map<string, string | null>();
+    for (const attached of request.links) {
+      for (const url of extractUrls(attached.url)) {
+        if (!linkTexts.has(url) || attached.text) linkTexts.set(url, attached.text ?? null);
+      }
+    }
+    for (const url of extractUrls(request.message)) {
+      if (!linkTexts.has(url)) linkTexts.set(url, null);
+    }
+    const links = [...linkTexts.entries()].slice(0, MAX_OPENED_LINKS);
     const [photo, ...pages] = await Promise.all([
       request.image_base64
         ? describePhoto(request.image_base64, request.message, config).catch((error: unknown) => {
@@ -411,7 +441,7 @@ export async function runChat(
             return "FOTO TIDAK TERBACA. Bilang ke user bahwa fotonya gagal dibaca.";
           })
         : null,
-      ...links.slice(0, MAX_OPENED_LINKS).map((url) => openLink(turn, url)),
+      ...links.map(([url, sharedText]) => openLink(turn, url, 1, { sharedText, attached: true })),
     ]);
 
     const text = userText(request, photo);
@@ -421,7 +451,7 @@ export async function runChat(
       {
         role: "assistant",
         content: pages.map((_, i) => ({
-          type: "tool-call", toolCallId: `link_${started}_${i}`, toolName: "buka_halaman", input: { url: links[i] },
+          type: "tool-call", toolCallId: `link_${started}_${i}`, toolName: "buka_halaman", input: { url: links[i][0] },
         })),
       },
       {
@@ -432,7 +462,7 @@ export async function runChat(
       },
     ];
 
-    const userAmounts = [...new Set(userWords.flatMap((words) => findAmounts(words).map((a) => a.value)))].slice(-3);
+    const userAmounts = allUserAmounts.slice(-3);
     const history = shortenHistory([
       ...state.messages,
       { role: "user", content: notes ? `[Catatan aplikasi:\n${notes}]\n\n${text}` : text },
@@ -468,12 +498,18 @@ export async function runChat(
         ...(onMistake === "explain" ? { toolChoice: "none" as const } : {}),
         prepareStep: ({ stepNumber, messages: soFar }) => {
           const late = stepNumber > 0 && (stepNumber >= limits.steps - 1 || Date.now() - started > (isUnchecked(turn) ? limits.researchMs + LAST_ROUND_MS : limits.researchMs));
-          const amounts = turn.proposal
-            ? [...new Set([...userAmounts, turn.proposal.targetPriceIdr])]
-            : userAmounts;
-          const prices = describePrices(turn.products, amounts);
+          const watchTarget = turn.proposal?.targetPriceIdr ?? null;
+          const budgetAmounts = watchTarget == null ? userAmounts : userAmounts.filter((amount) => amount !== watchTarget);
+          const prices = describePrices(turn.products, budgetAmounts);
+          const watchPriceHint =
+            turn.proposal && turn.proposal.product.price_idr != null
+              ? `Untuk pengajuan pantau harga (${shortName(turn.proposal.product)}): harga sekarang ${rupiah(turn.proposal.product.price_idr)}, yaitu ${rupiah(turn.proposal.product.price_idr - turn.proposal.targetPriceIdr)} di atas batas pantauan ${rupiah(turn.proposal.targetPriceIdr)} (jangan tulis "kurang dari batas").`
+              : "";
+          const priceLines = [prices, watchPriceHint].filter(Boolean).join("\n");
+          const attachedHint = describeAttached(turn.products);
           const hints = [
-            ...(prices ? [`[Hitungan aplikasi, sudah pasti benar:\n${prices}]`] : []),
+            ...(priceLines ? [`[Hitungan aplikasi, sudah pasti benar:\n${priceLines}]`] : []),
+            ...(attachedHint ? [attachedHint] : []),
             ...(turn.listed.size > 0 ? [describeChoice(turn)] : []),
             ...(late ? ["[Dari aplikasi: waktunya habis, alat tidak bisa dipakai lagi. Jawab sekarang dan tawarkan yang sudah dicek dan cocok, walaupun kurang dari yang diminta; bilang kalau belum semua calon sempat dicek.]"] : []),
           ];
@@ -520,7 +556,17 @@ export async function runChat(
 
     let { gate, answer, failure } = await write(history, "stop");
     const problem = gate.mistake
-      ? { log: `prices: ${gate.mistake}`, steps: ["Menghitung ulang harganya", "Harganya sudah dihitung ulang"], fix: `jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah.` }
+      ? gate.mistakeKind === "measure"
+        ? {
+            log: `measures: ${gate.mistake}`,
+            steps: ["Mencocokkan angka di jawaban", "Angkanya sudah dicocokkan"],
+            fix: `jawabanmu dihentikan karena salah membandingkan ukuran. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan urutan yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+          }
+        : {
+            log: `prices: ${gate.mistake}`,
+            steps: ["Menghitung ulang harganya", "Harganya sudah dihitung ulang"],
+            fix: `jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+          }
       : failure || Date.now() - started > limits.totalMs - REWRITE_MS
         ? null
         : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn);

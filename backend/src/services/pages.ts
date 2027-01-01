@@ -2,15 +2,27 @@ import { convert } from "html-to-text";
 import { z } from "zod";
 import type { AppConfig } from "../config.js";
 import type { ProductCard, PreviewRequest, PreviewResponse } from "../schemas.js";
-import { cleanTrackingParams, detectMarketplace, extractUrls, nameFromLink, unwrapUrl } from "./links.js";
+import {
+  cleanTrackingParams,
+  detectMarketplace,
+  extractSharedPrice,
+  extractUrls,
+  nameFromLink,
+  nameFromSharedText,
+  unwrapUrl,
+  type SharedPrice,
+} from "./links.js";
 import { DESKTOP_USER_AGENT, NotPublicError, publicFetch, readLimited } from "./publicFetch.js";
 import { readShopPage, shopProductUrl, type ShopPage, type ShopVariant } from "./shopPage.js";
+import { LeftQueueError, asOneCaller, currentCaller } from "./shopQueue.js";
 import { PRICE_TTL_S, isSearchPaused, lookup, tavilyReadPage } from "./tavily.js";
 
 const MAX_HOPS = 6;
 const HOP_TIMEOUT_MS = 8_000;
 const FALLBACK_WAIT_MS = 6_000;
 const MAX_TEXT_CHARS = 120_000;
+export const PREVIEW_TIMEOUT_MS = 20_000;
+export const SLOW_PREVIEW_MS = 10_000;
 
 export type OpenedPage =
   | {
@@ -37,25 +49,38 @@ export async function openPage(rawUrl: string, config: AppConfig): Promise<Opene
   const shopUrl = shopProductUrl(url);
   if (shopUrl) return openShopProduct(shopUrl, config);
 
-  const opened = await lookup<{ shop: string } | OpenedPage>(
-    ["open-page", url],
-    PRICE_TTL_S,
-    null,
-    config,
-    async () => {
-      const link = await followLink(url);
-      if (link.kind === "shop") return { value: { shop: link.url }, keep: true, paid: false };
-      if (link.kind === "gone") {
-        return { value: { status: "gone", url: link.url, reason: "halamannya sudah tidak ada" }, keep: false, paid: false };
-      }
-      const page = link.kind === "page" ? readText(link) : null;
-      if (page) return { value: page, keep: page.status === "read", paid: false };
-      const reason = link.kind === "refused" ? link.reason : "halamannya kosong atau memblokir pembaca otomatis";
-      return { value: { status: "unreadable", url: link.url, reason }, keep: false, paid: false };
-    },
-  );
+  let opened: { shop: string } | OpenedPage;
+  try {
+    opened = await lookup<{ shop: string } | OpenedPage>(
+      ["open-page", url],
+      PRICE_TTL_S,
+      null,
+      config,
+      async () => {
+        const link = await followLink(url);
+        if (link.kind === "shop") return { value: { shop: link.url }, keep: true, paid: false };
+        if (link.kind === "gone") {
+          return { value: { status: "gone", url: link.url, reason: "halamannya sudah tidak ada" }, keep: false, paid: false };
+        }
+        const page = link.kind === "page" ? readText(link) : null;
+        if (page) return { value: page, keep: page.status === "read", paid: false };
+        const reason = link.kind === "refused" ? link.reason : "halamannya kosong atau memblokir pembaca otomatis";
+        return { value: { status: "unreadable", url: link.url, reason }, keep: false, paid: false };
+      },
+    );
+  } catch (error) {
+    if (error instanceof LeftQueueError) {
+      // Another caller may have aborted the shared lookup while this one still waits.
+      if (!currentCaller().signal.aborted) return openPage(rawUrl, config);
+      return { status: "unreadable", url, reason: "permintaan dibatalkan" };
+    }
+    throw error;
+  }
   if ("shop" in opened) return openShopProduct(opened.shop, config);
-  return opened.status === "unreadable" ? ((await openViaTavily(opened.url, config)) ?? opened) : opened;
+  if (opened.status === "unreadable" && !currentCaller().signal.aborted) {
+    return (await openViaTavily(opened.url, config)) ?? opened;
+  }
+  return opened;
 }
 
 async function followLink(start: string): Promise<FollowedLink> {
@@ -85,6 +110,7 @@ async function followLink(start: string): Promise<FollowedLink> {
     }
     return { kind: "refused", url, reason: "link-nya berputar-putar" };
   } catch (error) {
+    if (error instanceof LeftQueueError) throw error;
     if (error instanceof NotPublicError) return { kind: "refused", url, reason: error.message };
     console.warn(`[SiPasti] Page not opened (${new URL(url).hostname}): ${String(error).slice(0, 160)}`);
     return { kind: "refused", url, reason: "situsnya tidak bisa dihubungi" };
@@ -220,6 +246,7 @@ async function openShopProduct(url: string, config: AppConfig): Promise<OpenedPa
   const result = await readShopPage(url, config);
   if (result.status === "gone") return { status: "gone", url, reason: "toko menjawab produk ini sudah tidak ada" };
   if (result.status === "unreadable") {
+    if (currentCaller().signal.aborted) return { status: "unreadable", url, reason: "permintaan dibatalkan" };
     const fallback = await openViaTavily(url, config);
     return fallback ?? { status: "unreadable", url, reason: "tokonya sedang menolak dibaca" };
   }
@@ -269,6 +296,40 @@ export function describeVariants(page: ShopPage): string[] {
   return [...byPrice].map(([price, names]) => `- ${price == null ? "" : `${rupiah(price)}: `}${names.join("; ")}`);
 }
 
+const hasAnyPrice = (card: Pick<ProductCard, "price_idr" | "price_min_idr" | "price_max_idr">) =>
+  card.price_idr != null || card.price_min_idr != null || card.price_max_idr != null;
+
+/**
+ * Applies a price parsed from Shopee's shared text (or previously carried on this Shopee card)
+ * only when the page itself gave no price. Never overrides a page that already has its own price.
+ */
+export function applyShopeeSharedPrice(
+  card: ProductCard,
+  source: string | SharedPrice | null | undefined,
+): { card: ProductCard; applied: SharedPrice | null } {
+  if (card.marketplace !== "Shopee" || hasAnyPrice(card) || !source) {
+    return { card, applied: null };
+  }
+  const shared = typeof source === "string" ? extractSharedPrice(source) : source;
+  if (!shared || !hasAnyPrice(shared)) return { card, applied: null };
+  return {
+    card: {
+      ...card,
+      price_idr: shared.price_idr,
+      price_min_idr: shared.price_min_idr,
+      price_max_idr: shared.price_max_idr,
+    },
+    applied: shared,
+  };
+}
+
+export function sharedPriceNote(shared: SharedPrice): string {
+  if (shared.price_idr != null) {
+    return `Harga (dari teks yang dilihat user saat Share, bukan dari halaman Shopee; bisa milik varian lain atau sudah berubah): ${rupiah(shared.price_idr)}`;
+  }
+  return `Kisaran harga (dari teks yang dilihat user saat Share, bukan dari halaman Shopee; tergantung varian): ${rupiah(shared.price_min_idr!)} sampai ${rupiah(shared.price_max_idr!)}`;
+}
+
 /** The page as text for the model: the facts first, because old tool output gets cut. */
 function describeShopPage(page: ShopPage, url: string): string {
   const lines = [`Nama: ${page.title}`];
@@ -281,8 +342,13 @@ function describeShopPage(page: ShopPage, url: string): string {
   if (page.condition) lines.push(`Kondisi: ${page.condition}`);
   lines.push(
     page.rating == null
-      ? "Rating: belum ada"
-      : `Rating: ${number.format(page.rating)} dari ${number.format(page.rating_count ?? 0)} penilaian${page.stars ? ` (${describeStars(page.stars)})` : ""}`,
+      ? "Rating produk ini: belum ada penilaian"
+      : `Rating produk ini: ${number.format(page.rating)} dari ${number.format(page.rating_count ?? 0)} penilaian${page.stars ? ` (${describeStars(page.stars)})` : ""}`,
+  );
+  lines.push(
+    page.shop_rating == null
+      ? "Rating toko: tidak terbaca di halaman ini (jangan sebut tokonya belum punya rating)"
+      : `Rating toko: ${number.format(page.shop_rating)}`,
   );
   if (page.variants.length > 1) lines.push("Semua varian:", ...describeVariants(page));
   const attributes = Object.entries(page.attributes);
@@ -319,24 +385,88 @@ export async function lastingImageUrl(imageUrl: string | null): Promise<string |
   return Number(expires) * 1000 - Date.now() > MIN_IMAGE_LIFE_MS ? imageUrl : null;
 }
 
+export interface PreviewOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  slowMs?: number;
+}
+
 /** What a link or shared text points to, for a card, without any model call. */
-export async function previewProduct(request: PreviewRequest, config: AppConfig): Promise<PreviewResponse> {
+export async function previewProduct(
+  request: PreviewRequest,
+  config: AppConfig,
+  options: PreviewOptions = {},
+): Promise<PreviewResponse> {
   const link = extractUrls(`${request.url ?? ""} ${request.raw_text ?? ""}`)[0];
   if (!link) {
     return { ...NO_DETAILS, title: null, marketplace: null, url: null, name_found: false, page_status: "no_link" };
   }
-  const page = await openPage(link, config);
-  if (page.status === "read") {
-    const card = page.product ?? { ...NO_DETAILS, title: page.title, marketplace: detectMarketplace(page.url), url: page.url };
-    return { ...card, name_found: true, page_status: "read" };
-  }
-  const title = page.status === "gone" ? null : nameFromLink(page.url);
-  return {
-    ...NO_DETAILS,
-    title,
-    marketplace: detectMarketplace(page.url),
-    url: page.url,
-    name_found: title != null,
-    page_status: page.status,
+
+  const started = Date.now();
+  const timeoutMs = options.timeoutMs ?? PREVIEW_TIMEOUT_MS;
+  const slowMs = options.slowMs ?? SLOW_PREVIEW_MS;
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), timeoutMs);
+  const timedOut = new Promise<null>((resolve) => {
+    deadline.signal.addEventListener("abort", () => resolve(null), { once: true });
+  });
+  const callerSignal = options.signal ? AbortSignal.any([deadline.signal, options.signal]) : deadline.signal;
+
+  const fallbackUnreadable = (url: string): PreviewResponse => {
+    const marketplace = detectMarketplace(url);
+    const title = nameFromLink(url) ?? nameFromSharedText(request.raw_text);
+    const base: ProductCard = { ...NO_DETAILS, title: title ?? "", marketplace, url };
+    const { card } = applyShopeeSharedPrice(base, request.raw_text);
+    return {
+      ...card,
+      title,
+      marketplace,
+      url,
+      name_found: title != null,
+      page_status: "unreadable",
+    };
   };
+
+  let result: PreviewResponse;
+  try {
+    const page = await Promise.race([
+      asOneCaller(callerSignal, () => openPage(link, config)),
+      timedOut,
+    ]);
+    if (!page) {
+      result = fallbackUnreadable(link);
+    } else if (page.status === "read") {
+      const base = page.product ?? {
+        ...NO_DETAILS,
+        title: page.title,
+        marketplace: detectMarketplace(page.url),
+        url: page.url,
+      };
+      const { card } = applyShopeeSharedPrice(base, request.raw_text);
+      result = { ...card, name_found: true, page_status: "read" };
+    } else if (page.status === "gone") {
+      result = {
+        ...NO_DETAILS,
+        title: null,
+        marketplace: detectMarketplace(page.url),
+        url: page.url,
+        name_found: false,
+        page_status: "gone",
+      };
+    } else {
+      result = fallbackUnreadable(page.url);
+    }
+  } catch {
+    result = fallbackUnreadable(link);
+  } finally {
+    clearTimeout(timer);
+    deadline.abort();
+  }
+
+  const elapsed = Date.now() - started;
+  if (elapsed >= slowMs) {
+    const host = new URL(link).hostname;
+    console.warn(`[SiPasti] Slow preview (${host}, ms=${elapsed}, status=${result.page_status})`);
+  }
+  return result;
 }

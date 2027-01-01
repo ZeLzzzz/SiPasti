@@ -285,8 +285,12 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
   });
 
   afterAll(async () => {
-    await store.close();
-    await pool.end();
+    try {
+      await pool.query("TRUNCATE TABLE price_watches, chat_sessions, search_cache");
+    } finally {
+      await store.close();
+      await pool.end();
+    }
   });
 
   it("AC-1: proposes a price watch via /chat and /chat/stream, last proposal wins, and stays inactive", async () => {
@@ -1197,11 +1201,124 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     const llmAfterDelete = stubLlm({ web, steps: ["Sudah tidak ada pantauan yang berjalan.\n@KARTU:\n@SARAN:"] });
     await req("POST", "/api/v1/chat", { body: { session_id: first.session_id, message: "udah dipantau belum?" } });
     const systemText = String(llmAfterDelete.requests[0].messages[0].content);
-    expect(systemText).toContain("jangan sebut Beranda kalau pantauannya ditolak atau belum disetujui");
+    expect(systemText).toContain("jangan sebut Beranda SiPasti sama sekali");
+    expect(systemText).toContain('Tidak ada tombol untuk membuat pantauan baru atau mengubah batas harga di Beranda');
+    expect(systemText).toContain('ajukan pantauan baru lewat ajukan_pantauan dengan batas barunya');
     const sentPrompt = JSON.stringify(llmAfterDelete.requests[0].messages);
     expect(sentPrompt).toContain("saat ini tidak ada pantauan harga yang aktif atau menunggu persetujuan di chat ini");
     // Ephemeral note must not be stored in chat_sessions.
     const saved = (await store.get(first.session_id!))!;
     expect(JSON.stringify(saved.messages)).not.toContain("saat ini tidak ada pantauan harga yang aktif");
+  });
+
+  it("phone-watch #1: refuses multi-variant page when link chose no variant, auto-picks single variant, and prefers exact DSP over NON DSP", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+    // Simulate a Tokopedia URL whose productID is the parent (not matching any child -> page.variant === null).
+    const noDefaultVariantHtml = TOKOPEDIA_HTML.replace('"productID": "14997237371"', '"productID": "14997237370"');
+    const singleVariantHtml = TOKOPEDIA_HTML
+      .replace('"productID": "14997237371"', '"productID": "14997237370"')
+      .replace(
+        /,\s*\{"productID": "14997237372"[\s\S]*?"CHU 3 Black Jack 3\.5"\][\s\S]*?\}/,
+        "",
+      );
+    const parentUrl = "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-parent";
+    const singleUrl = "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-single";
+    const variantWeb = (url: string) => {
+      if (url === parentUrl) return new Response(noDefaultVariantHtml, { headers: { "Content-Type": "text/html" } });
+      if (url === singleUrl) return new Response(singleVariantHtml, { headers: { "Content-Type": "text/html" } });
+      return new Response("", { status: 404 });
+    };
+
+    // 1. Multi-variant link with no chosen variant and no `varian` arg -> no proposal; lists variants with price & stock.
+    const llmAsk = stubLlm({
+      web: variantWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 400_000 } }] },
+        "Mau pantau varian yang mana?\n@KARTU: BRG1\n@SARAN: DSP | NON DSP | CHU 3 Black Jack 3.5",
+      ],
+    });
+    const askRes = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { message: "kemahalan, kabarin kalau di bawah 400000", links: [{ url: parentUrl }] } })).json(),
+    );
+    expect(askRes.proposal).toBeNull();
+    const askTool = llmAsk.toolResults().at(-1)!;
+    expect(askTool).toContain("DSP (Rp565.000, stok ada)");
+    expect(askTool).toContain("NON DSP (Rp449.000, stok ada)");
+    expect(askTool).toContain("@SARAN");
+
+    // 2. Follow-up choosing "DSP" (even if temporarily out of stock) picks exact DSP (565k), NOT cheaper NON DSP (449k),
+    // and still recognizes the bare 400000 limit named in the first message as the user's own limit!
+    const oosDspHtml = noDefaultVariantHtml.replace(
+      '"optionName": ["DSP"]',
+      '"optionName": ["DSP"], "stock": {"stock": "0"}',
+    );
+    const llmDsp = stubLlm({
+      web: (url) => (url === parentUrl ? new Response(oosDspHtml, { headers: { "Content-Type": "text/html" } }) : variantWeb(url)),
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 400_000, varian: "DSP" } }] },
+        "Siap, pengajuan varian DSP Rp400.000.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const dspRes = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { session_id: askRes.session_id, message: "yang DSP" } })).json(),
+    );
+    expect(dspRes.proposal).toMatchObject({
+      target_price_idr: 400_000,
+      product: { variant: "DSP", price_idr: 565_000 },
+    });
+    expect(llmDsp.toolResults().at(-1)!).toContain("Stok varian ini sedang habis");
+    expect(llmDsp.toolResults().at(-1)!).not.toContain("adalah usulanmu sendiri");
+
+    // 3. Page with exactly one variant and no default selection auto-picks that one variant.
+    stubLlm({
+      web: variantWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 500_000 } }] },
+        "Siap.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const oneRes = ChatResponseSchema.parse(
+      await (await req("POST", "/api/v1/chat", { body: { message: "kabarin di bawah 500rb", links: [{ url: singleUrl }] } })).json(),
+    );
+    expect(oneRes.proposal).toMatchObject({
+      target_price_idr: 500_000,
+      product: { variant: "DSP", price_idr: 565_000 },
+    });
+  });
+
+  it("phone-watch #3 & #4: marks model-chosen limit as suggestion, and expresses watch gap as above-limit instead of budget shortfall", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+
+    // User never named a price -> tool tells model the limit is its own suggestion; prepareStep gives "di atas batas pantauan", never "kurang Rp...".
+    const llmSuggested = stubLlm({
+      web,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 508_000 } }] },
+        "Usulanku Rp508.000, bisa kamu ubah di kartu.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    await req("POST", "/api/v1/chat", { body: { message: "kabarin kalau turun", links: [{ url: TOKOPEDIA_URL }] } });
+    const toolSuggested = llmSuggested.toolResults().at(-1)!;
+    expect(toolSuggested).toContain("adalah usulanmu sendiri, bukan angka yang disebut user");
+    expect(toolSuggested).toContain("Rp57.000 di atas batas pantauan");
+    const lastSentSuggested = JSON.stringify(llmSuggested.requests.at(-1)!.messages.at(-1));
+    expect(lastSentSuggested).toContain("Rp57.000 di atas batas pantauan Rp508.000");
+    expect(lastSentSuggested).not.toContain("kurang Rp57.000");
+
+    // User explicitly named 500rb -> tool does NOT say it's model's suggestion, AND prepareStep excludes 500rb from budget "kurang"!
+    const llmNamed = stubLlm({
+      web,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 500_000 } }] },
+        "Harganya Rp65.000 di atas batas Rp500.000.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    await req("POST", "/api/v1/chat", { body: { message: "kabarin kalau di bawah 500 ribu", links: [{ url: TOKOPEDIA_URL }] } });
+    expect(llmNamed.toolResults().at(-1)!).not.toContain("adalah usulanmu sendiri");
+    const lastSentNamed = JSON.stringify(llmNamed.requests.at(-1)!.messages.at(-1));
+    expect(lastSentNamed).toContain("Rp65.000 di atas batas pantauan Rp500.000");
+    expect(lastSentNamed).not.toContain("kurang Rp65.000");
   });
 });

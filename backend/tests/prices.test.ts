@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { findMeasureMistake } from "../src/agent/measures.js";
 import { PriceGate, comparePrices, findAmounts, findPriceMistake } from "../src/agent/prices.js";
 import type { ShelfItem } from "../src/db/sessionStore.js";
 
@@ -22,6 +23,18 @@ describe("findAmounts", () => {
     expect(read("Rp1.349.001, 400rb, 1,5 juta, 600 ribuan, Rp 26.000")).toEqual([1_349_001, 400_000, 1_500_000, 600_000, 26_000]);
     expect(read("Rp2.095 per lembar atau Rp12.500/kg")).toEqual(["2095/lembar", "12500/kg"]);
     expect(read("Rp1,5–1,7 juta, Rp500.000 sampai Rp600.000, 65W, 4,9 dari 1.949, 5000 mAh, 2 kg")).toEqual([]);
+  });
+
+  it("reads plain and abbreviated rupiah limits, and ignores years, models, counts, and URLs", () => {
+    const read = (text: string) => findAmounts(text).map((a) => a.value);
+    expect(read("di bawah 1750000, 1.750.000, 1,75 juta, 1.75jt, 1750k, 350rb, 350 ribu")).toEqual([
+      1_750_000, 1_750_000, 1_750_000, 1_750_000, 1_750_000, 350_000, 350_000,
+    ]);
+    expect(
+      read(
+        "tahun 2025 atau 2026, Logitech Pebble 2 M350s, SIMGOT EW300, beli 2, 10 pcs, 20000 mAh, 16000 DPI, 15.000 terjual, https://shopee.co.id/product/171064051/25935268986",
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -98,6 +111,77 @@ describe("PriceGate", () => {
     const out = [...sentence].map((char) => gate.push(char)).join("") + gate.finish();
     expect(out).toBe(sentence);
     expect(gate.mistake).toBeNull();
+  });
+
+  it("stops or explains a wrong measure comparison, including vs. with a period", () => {
+    const text = "Oke. Pebble 2 juga lebih ringan, 76 gram lawan 70,5 gram. Ambil Pebble 2.";
+    expect(pass(text, "stop").all).toBe("Oke. Pebble ");
+    expect(pass(text, "explain").all).toBe(
+      "Oke. Pebble 2 juga lebih ringan, 76 gram lawan 70,5 gram. (Hitungan yang benar: 76 gram itu lebih berat dari 70,5 gram.) Ambil Pebble 2.",
+    );
+    expect(pass("Pebble 2 lebih ringan, 76 gram vs. 70,5 gram. Oke.", "explain").all).toBe(
+      "Pebble 2 lebih ringan, 76 gram vs. 70,5 gram. (Hitungan yang benar: 76 gram itu lebih berat dari 70,5 gram.) Oke.",
+    );
+    const ok = "Oke. B170 lebih ringan, 70,5 gram dibanding 76 gram. Ambil Pebble 2.";
+    expect(pass(ok, "stop").all).toBe(ok);
+  });
+});
+
+describe("findMeasureMistake", () => {
+  it.each([
+    ["Pebble 2 juga lebih ringan, 76 gram lawan 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
+    ["Pebble 2 lebih ringan, 76 gram, B170 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
+    ["Pebble 2 lebih ringan, 76 gram sementara B170 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
+    ["Pebble 2 lebih ringan, 76 gram vs. 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
+    ["Pebble 2 lebih ringan, 76 gram daripada B170 yang 70,5 gram.", "76 gram itu lebih berat dari 70,5 gram"],
+    ["B170 lebih awet, 12 bulan dibanding Pebble 2 yang 24 bulan.", "12 bulan itu lebih singkat dari 24 bulan"],
+    ["B170 lebih tahan lama, 12 bulan, sedangkan Pebble 2 24 bulan.", "12 bulan itu lebih singkat dari 24 bulan"],
+    ["Laptop A lebih ringan, 1,5 kg dibanding 1.200 gram.", "1,5 kg itu lebih berat dari 1.200 gram"],
+    ["Laptop A lebih ringan, 1,15 kg lawan 1150 gram.", "1,15 kg dan 1150 gram itu sama"],
+    ["Kabel A lebih panjang, 150 cm lawan 2 meter.", "150 cm itu lebih pendek dari 2 meter"],
+    ["SSD A lebih besar, 512 GB vs 1 TB.", "512 GB itu lebih kecil dari 1 TB"],
+    ["Baterai A lebih awet, 12 bulan lawan 1 tahun.", "12 bulan dan 1 tahun itu sama"],
+    ["Charging A lebih cepat, 90 menit lawan 45 menit.", "90 menit itu lebih lama dari 45 menit"],
+    ["Charger A lebih cepat, 30 watt vs 65 watt.", "30 watt itu lebih lambat dari 65 watt"],
+    ["HP A lebih tipis, 9,2 mm dibanding 7,8 mm.", "9,2 mm itu lebih tebal dari 7,8 mm"],
+    ["Layar A lebih besar, 13,3 inci lawan 14 inci.", "13,3 inci itu lebih kecil dari 14 inci"],
+    ["Powerbank A lebih besar, 5.000 mAh lawan 10.000 mAh.", "5.000 mAh itu lebih kecil dari 10.000 mAh"],
+    ["Baterai A lebih lama, 8 jam dibanding 12 jam.", "8 jam itu lebih singkat dari 12 jam"],
+  ])("finds wrong measure comparison: %s", (sentence, correction) => {
+    expect(findMeasureMistake(sentence)).toBe(correction);
+  });
+
+  it.each([
+    "B170 lebih ringan, 70,5 gram dibanding 76 gram.",
+    "Pebble 2 lebih berat, 76 gram lawan 70,5 gram.",
+    "Pebble 2 lebih awet, 24 bulan dibanding B170 yang 12 bulan.",
+    "Laptop A lebih ringan, 1,2 kg lawan 1.500 gram.",
+    "Charging A lebih cepat, 45 menit dibanding 90 menit.",
+    "Charger A lebih cepat, 65 watt vs 30 watt.",
+    "SSD A lebih besar, 1 TB dibanding 512 GB.",
+    "B170 lebih ringan, 70,5 gram lawan 76 gram, tapi Pebble 2 lebih awet, 24 bulan lawan 12 bulan.",
+    "HP ini mendukung 5G dan lebih ringan, 180 gram dibanding 200 gram.",
+  ])("accepts right measure comparison: %s", (sentence) => {
+    expect(findMeasureMistake(sentence)).toBeNull();
+  });
+
+  it.each([
+    "Ada tiga mouse, A lebih ringan, 70 gram, 76 gram, dan 90 gram.",
+    "Mouse A lebih ringan, 70-80 gram lawan 75 gram.",
+    "Mouse A lebih ringan, 70 sampai 80 gram lawan 90 gram.",
+    "Pebble 2 lebih kecil, 106,7 x 58,7 x 26,6 mm lawan 97,7 x 61,5 x 35,2 mm.",
+    "Mouse A lebih ringan, 76 gram lawan 24 bulan.",
+    "Baterainya lebih awet, 5000 mAh lawan 12 jam.",
+    "Mouse ini lebih ringan, baterainya 24 bulan lawan 12 bulan.",
+    "Pebble 2 tidak lebih ringan, 76 gram lawan 70,5 gram.",
+    "Pebble 2 nggak lebih ringan, 76 gram dibanding 70,5 gram.",
+    "Apa Pebble 2 lebih ringan, 76 gram lawan 70,5 gram?",
+    "Pebble 2 lebih berat 5,5 gram dibanding B170 yang 70,5 gram.",
+    "Pebble 2 lebih awet, B170 cuma 12 bulan, sedangkan Pebble 2 24 bulan.",
+    "B170 lebih ringan, 70,5 gram, tapi dengan baterai jadi 90 gram.",
+    "Laptop A lebih ringan, 1,2 kg, alias 1200 gram.",
+  ])("leaves unclear or negated sentence alone: %s", (sentence) => {
+    expect(findMeasureMistake(sentence)).toBeNull();
   });
 });
 
