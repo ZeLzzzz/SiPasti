@@ -10,6 +10,7 @@ import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import com.satriabajaringan.sipasti.data.model.ChatMessage
@@ -26,6 +27,51 @@ internal enum class ScrollFollow {
     MANUAL,
 }
 
+/** Hasil hitungan gulungan untuk mengimbangi perubahan tinggi viewport saat keyboard chat naik/turun. */
+internal data class KeyboardResizeScroll(
+    /** Piksel yang masih perlu dikirim ke `dispatchRawDelta` (> 0 ke bawah, < 0 ke atas). */
+    val delta: Float,
+    /** Sisa geseran sebelum `dispatchRawDelta` diterapkan (sudah dikurangi tarikan otomatis LazyColumn). */
+    val baseShift: Float,
+)
+
+/**
+ * Seberapa banyak `LazyColumn` sudah menarik daftar ke atas (konten turun, offset bertambah) saat
+ * tinggi viewport membesar di ujung bawah daftar, diukur dari item yang sama sebelum dan sesudah resize.
+ */
+internal fun measuredAutoPullBack(
+    previousOffsets: Map<Int, Int>,
+    currentOffsets: Map<Int, Int>,
+): Int {
+    val shared = previousOffsets.keys.firstOrNull { it in currentOffsets } ?: return 0
+    return (currentOffsets.getValue(shared) - previousOffsets.getValue(shared)).coerceAtLeast(0)
+}
+
+/**
+ * Menghitung berapa piksel yang perlu digulung saat tinggi viewport berubah karena keyboard chat.
+ * Saat viewport membesar (keyboard turun), `LazyColumn` di ujung bawah daftar sudah otomatis menarik
+ * konten kembali sebanyak `autoPulledBack`; nilai itu dikurangkan dulu supaya tidak menggulung balik dua kali.
+ */
+internal fun keyboardResizeScroll(
+    lastHeight: Int,
+    height: Int,
+    shift: Float,
+    autoPulledBack: Int,
+): KeyboardResizeScroll {
+    if (lastHeight <= 0 || height == lastHeight) {
+        return KeyboardResizeScroll(delta = 0f, baseShift = shift)
+    }
+    if (height < lastHeight) {
+        return KeyboardResizeScroll(delta = (lastHeight - height).toFloat(), baseShift = shift)
+    }
+    val gained = (height - lastHeight).toFloat()
+    val pulled = autoPulledBack.coerceAtLeast(0).toFloat()
+    val remainingShift = (shift - pulled).coerceAtLeast(0f)
+    val remainingGain = (gained - pulled).coerceAtLeast(0f)
+    val undo = minOf(remainingGain, remainingShift)
+    return KeyboardResizeScroll(delta = -undo, baseShift = remainingShift)
+}
+
 /**
  * Menggulung daftar supaya pertanyaan terakhir naik ke atas dan jawabannya terbaca dari awal,
  * atau mengikuti ujung bawah sesudah user menekan "Ke pesan terbaru".
@@ -36,16 +82,20 @@ internal fun ChatAutoScroll(
     listState: LazyListState,
     state: ChatUiState,
     follow: ScrollFollow,
+    followKeyboard: Boolean,
     onUserDrag: () -> Unit,
 ) {
     val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
 
-    // Seberapa jauh daftarnya sudah digeser karena keyboard terbuka.
+    // Seberapa jauh daftarnya sudah digeser karena keyboard chat terbuka.
     val keyboardShift = remember { mutableFloatStateOf(0f) }
 
     LaunchedEffect(isDragged) {
-        if (isDragged) onUserDrag()
+        if (isDragged) {
+            keyboardShift.floatValue = 0f
+            onUserDrag()
+        }
     }
     LaunchedEffect(lastQuestion, state.messages.size, state.steps, state.writing, state.error) {
         when (follow) {
@@ -61,22 +111,47 @@ internal fun ChatAutoScroll(
             ScrollFollow.MANUAL -> Unit
         }
     }
-    KeepBottomAboveKeyboard(listState, keyboardShift)
+    KeepBottomAboveKeyboard(listState, keyboardShift, enabled = followKeyboard)
 }
 
-/** Saat keyboard terbuka, yang tadinya di atas kolom ketik tetap di sana. Saat ditutup, kembali seperti semula. */
+/** Saat keyboard chat terbuka, yang tadinya di atas kolom ketik tetap di sana. Saat ditutup, kembali seperti semula. */
 @Composable
-private fun KeepBottomAboveKeyboard(listState: LazyListState, shift: MutableFloatState) {
+private fun KeepBottomAboveKeyboard(
+    listState: LazyListState,
+    shift: MutableFloatState,
+    enabled: Boolean,
+) {
     val keyboard = WindowInsets.ime
     val density = LocalDensity.current
+    val followKeyboard by rememberUpdatedState(enabled)
     LaunchedEffect(listState, density) {
         var lastHeight = 0
         var lastKeyboard = 0
-        snapshotFlow { listState.layoutInfo.viewportSize.height }.collect { height ->
+        var lastOffsets = emptyMap<Int, Int>()
+        snapshotFlow {
+            val info = listState.layoutInfo
+            info.viewportSize.height to info.visibleItemsInfo.associate { it.index to it.offset }
+        }.collect { (height, offsets) ->
             val keyboardHeight = keyboard.getBottom(density)
-            if (lastHeight != 0 && (keyboardHeight > 0 || lastKeyboard > 0)) {
-                val lost = (lastHeight - height).toFloat()
-                shift.floatValue += listState.dispatchRawDelta(lost.coerceAtLeast(-shift.floatValue))
+            val shrinkingForChatKeyboard = height < lastHeight && followKeyboard && (keyboardHeight > 0 || lastKeyboard > 0)
+            val growingWithShift = height > lastHeight && shift.floatValue > 0f
+            if (lastHeight != 0 && (shrinkingForChatKeyboard || growingWithShift)) {
+                val autoPulledBack = if (height > lastHeight) {
+                    measuredAutoPullBack(lastOffsets, offsets)
+                } else {
+                    0
+                }
+                val step = keyboardResizeScroll(
+                    lastHeight = lastHeight,
+                    height = height,
+                    shift = shift.floatValue,
+                    autoPulledBack = autoPulledBack,
+                )
+                val consumed = if (step.delta != 0f) listState.dispatchRawDelta(step.delta) else 0f
+                shift.floatValue = (step.baseShift + consumed).coerceAtLeast(0f)
+                lastOffsets = listState.layoutInfo.visibleItemsInfo.associate { it.index to it.offset }
+            } else {
+                lastOffsets = offsets
             }
             lastHeight = height
             lastKeyboard = keyboardHeight

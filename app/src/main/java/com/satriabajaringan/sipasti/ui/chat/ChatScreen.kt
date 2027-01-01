@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +38,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,12 +46,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +69,7 @@ import com.satriabajaringan.sipasti.ui.preview.SampleData
 import com.satriabajaringan.sipasti.ui.theme.SiPastiTheme
 import com.satriabajaringan.sipasti.ui.theme.sipastiColors
 import com.satriabajaringan.sipasti.util.messageFor
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Layar chat, dipakai panel Share dan aplikasi. Bagian-bagiannya ada di file lain di folder ini. */
@@ -75,6 +82,29 @@ fun ChatScreen(
     feedbackText: String = "",
 ) {
     var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
+    var isInputFocused by remember { mutableStateOf(false) }
+    val isWindowFocused = LocalWindowInfo.current.isWindowFocused
+    val focusManager = LocalFocusManager.current
+    val ime = WindowInsets.ime
+    val density = LocalDensity.current
+    var wasApplyingIme by remember { mutableStateOf(false) }
+    // Ruang keyboard hanya untuk kolom ketik chat, sampai keyboard-nya selesai turun.
+    val isTyping = isInputFocused && isWindowFocused
+    val applyIme = isTyping || wasApplyingIme
+
+    LaunchedEffect(isWindowFocused, isInputFocused) {
+        if (!isWindowFocused && isInputFocused) {
+            focusManager.clearFocus(force = true)
+        }
+    }
+    LaunchedEffect(isTyping, ime, density) {
+        if (isTyping) {
+            wasApplyingIme = true
+        } else if (wasApplyingIme) {
+            snapshotFlow { ime.getBottom(density) }.first { it == 0 }
+            wasApplyingIme = false
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -84,7 +114,8 @@ fun ChatScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding)
-                .imePadding(), // naik saat keyboard terbuka
+                // Hanya memberi ruang untuk keyboard milik kolom ketik chat, bukan dialog di atasnya.
+                .then(if (applyIme) Modifier.imePadding() else Modifier),
         ) {
             // Keyboard terbuka di HP yang diputar: hanya cukup untuk obrolan dan kolom ketik.
             val isVeryShort = maxHeight < 300.dp
@@ -97,6 +128,7 @@ fun ChatScreen(
                         state = state,
                         actions = actions,
                         topInset = if (isVeryShort) 16.dp else 76.dp,
+                        followKeyboard = applyIme,
                         modifier = Modifier.fillMaxSize(),
                     )
                     if (!isVeryShort) {
@@ -126,6 +158,7 @@ fun ChatScreen(
                     onTextChange = actions.onInputChange,
                     canSend = state.canSend && input.isNotBlank(),
                     onSend = actions.onSend,
+                    onFocusChange = { isInputFocused = it },
                 )
             }
         }
@@ -394,6 +427,7 @@ private fun MessageList(
     state: ChatUiState,
     actions: ChatActions,
     topInset: androidx.compose.ui.unit.Dp,
+    followKeyboard: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val listState = rememberLazyListState()
@@ -420,6 +454,7 @@ private fun MessageList(
         listState = listState,
         state = state,
         follow = follow,
+        followKeyboard = followKeyboard,
         onUserDrag = { follow = ScrollFollow.MANUAL },
     )
 

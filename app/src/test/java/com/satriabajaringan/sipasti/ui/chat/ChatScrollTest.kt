@@ -1,5 +1,6 @@
 package com.satriabajaringan.sipasti.ui.chat
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -76,5 +77,40 @@ class ChatScrollTest {
                 minHiddenPx = 600,
             ),
         )
+    }
+
+    @Test
+    fun `gulungan keyboard tidak menarik dua kali saat LazyColumn sudah menarik di ujung bawah`() {
+        // Keyboard naik: tinggi viewport menyusut 770px, gulung maju 770px.
+        val open = keyboardResizeScroll(lastHeight = 2000, height = 1230, shift = 0f, autoPulledBack = 0)
+        assertEquals(770f, open.delta, 0.01f)
+        assertEquals(0f, open.baseShift, 0.01f)
+
+        // Keyboard turun di ujung bawah daftar: LazyColumn sudah otomatis menarik 770px, jadi tidak perlu mundur lagi.
+        val closeAtBottom = keyboardResizeScroll(lastHeight = 1230, height = 2000, shift = 770f, autoPulledBack = 770)
+        assertEquals(0f, closeAtBottom.delta, 0.01f)
+        assertEquals(0f, closeAtBottom.baseShift, 0.01f)
+
+        // Keyboard turun dekat ujung bawah (ada 30px di bawah viewport): LazyColumn menarik 740px, sisanya 30px.
+        val closeNearBottom = keyboardResizeScroll(lastHeight = 1230, height = 2000, shift = 770f, autoPulledBack = 740)
+        assertEquals(-30f, closeNearBottom.delta, 0.01f)
+        assertEquals(30f, closeNearBottom.baseShift, 0.01f)
+
+        // Keyboard turun di tengah obrolan (tidak ada tarikan otomatis): mundur penuh 770px.
+        val closeMiddle = keyboardResizeScroll(lastHeight = 1230, height = 2000, shift = 770f, autoPulledBack = 0)
+        assertEquals(-770f, closeMiddle.delta, 0.01f)
+        assertEquals(770f, closeMiddle.baseShift, 0.01f)
+
+        // User sudah menggulung sendiri (shift = 0): menutup keyboard tidak menggesernya.
+        val closeAfterDrag = keyboardResizeScroll(lastHeight = 1230, height = 2000, shift = 0f, autoPulledBack = 0)
+        assertEquals(0f, closeAfterDrag.delta, 0.01f)
+        assertEquals(0f, closeAfterDrag.baseShift, 0.01f)
+    }
+
+    @Test
+    fun `tarikan otomatis LazyColumn dihitung dari perubahan offset item yang sama`() {
+        assertEquals(770, measuredAutoPullBack(mapOf(4 to -600, 5 to 200), mapOf(3 to -100, 4 to 170, 5 to 970)))
+        assertEquals(0, measuredAutoPullBack(mapOf(4 to -600), mapOf(4 to -600)))
+        assertEquals(0, measuredAutoPullBack(mapOf(4 to 100), mapOf(5 to 100)))
     }
 }
