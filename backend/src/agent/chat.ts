@@ -33,6 +33,16 @@ const MAX_CARDS = 10;
 /** Added when the answer offers a product nobody bought or rated yet, and does not say this itself. */
 const STAY_INSIDE = "\n\nAda toko yang belum punya rating dan penjualan, jadi bayar dan chat-nya di dalam Tokopedia aja.";
 const SAYS_STAY_INSIDE = /(?:bayar|transaksi|chat)[^.\n]{0,60}(?:tokopedia|toko online|aplikasi)/i;
+const MISSING_PROPOSAL_FALLBACK = "Kartu pengajuan pantau harga belum berhasil dibuat, coba minta lagi ya.";
+const EXPLAINS_HOW_OR_OFFERS =
+  /\b(?:cara\s+kerja|caranya|nanti|biasanya|misalnya)\b|\b(?:mau|ingin|perlu|boleh)\s+(?:aku\s+|ku)?(?:meng)?(?:ajukan|siapkan|pantau)/i;
+const NEGATED_PROPOSAL =
+  /\b(?:nggak|enggak|gak|ga|tidak|belum|bukan|jangan|gagal)\s+(?:bisa\s+)?(?:aku\s+|ku)?(?:meng)?(?:ajukan|siapkan|menyiapkan|buat|buatkan|dibuat|diajukan|disiapkan|muncul)/i;
+const CLAIMS_SETUJUI =
+  /\b(?:tekan|klik|pencet|ketuk|pilih|tap)\b[^.!?\n]{0,30}\bsetujui\b|\bsetujui\b[^.!?\n]{0,25}\b(?:di\s+)?kartu(?:nya)?\b/i;
+const CLAIMS_PROPOSED =
+  /\b(?:aku|saya|sudah|udah|baru)\s+(?:sudah\s+|udah\s+|baru\s+)?(?:ku)?(?:(?:meng)?ajukan\s+pantauan|(?:men)?siapkan\s+pengajuan|(?:mem)?buat(?:kan)?\s+pengajuan)\b|\b(?:pengajuan\s+pantau(?:an)?(?:nya)?(?:\s+harga)?|kartu\s+pengajuan(?:nya)?)\s+(?:sudah\s+|udah\s+)?(?:siap|dibuat|disiapkan|diajukan|muncul|ada\s+di\s+bawah)\b/i;
+const POINTS_TO_CARD = /\b(?:setujui|kartu\s+(?:di\s+bawah|pengajuan)|ubah\b[^.!?\n]{0,25}\bdi\s+kartu)\b/i;
 /** When the model did not name any products. */
 const MAX_GUESSED_CARDS = 4;
 
@@ -332,11 +342,48 @@ async function checkForgotten(ids: string[], turn: Turn) {
   };
 }
 
+function sentenceClaimsProposal(sentence: string): boolean {
+  const trimmed = sentence.trim();
+  if (!trimmed || trimmed.endsWith("?")) return false;
+  if (EXPLAINS_HOW_OR_OFFERS.test(trimmed) || NEGATED_PROPOSAL.test(trimmed)) return false;
+  return CLAIMS_SETUJUI.test(trimmed) || CLAIMS_PROPOSED.test(trimmed);
+}
+
+function hasWaitingProposal(sessionWatches: WatchRow[], now: Date): boolean {
+  return sessionWatches.some((w) => w.status === "proposed" && w.expires_at.getTime() > now.getTime());
+}
+
+function claimsMissingProposal(text: string, turn: Turn, sessionWatches: WatchRow[], now: Date): boolean {
+  if (turn.proposal != null || hasWaitingProposal(sessionWatches, now)) return false;
+  return text.split(/(?<=[.!?])\s+|\n+/).some(sentenceClaimsProposal);
+}
+
+function stripMissingProposalClaims(text: string): string {
+  const kept = text
+    .split(/\n+/)
+    .map((para) =>
+      para
+        .split(/(?<=[.!?])\s+/)
+        .filter((sentence) => !sentenceClaimsProposal(sentence) && !POINTS_TO_CARD.test(sentence))
+        .join(" ")
+        .trim(),
+    )
+    .filter(Boolean)
+    .join("\n\n");
+  return kept ? `${kept}\n\n${MISSING_PROPOSAL_FALLBACK}` : MISSING_PROPOSAL_FALLBACK;
+}
+
 /**
  * Holds the answer against what is known of the products. Models offer broken ones to reach the
- * number asked for, and like to say that nothing has a rating.
+ * number asked for, like to say that nothing has a rating, and occasionally claim a watch card
+ * without calling ajukan_pantauan.
  */
-function checkOffer({ text, cardIds, brokenIds }: ReturnType<AnswerText["finish"]>, turn: Turn) {
+function checkOffer(
+  { text, cardIds, brokenIds }: ReturnType<AnswerText["finish"]>,
+  turn: Turn,
+  sessionWatches: WatchRow[],
+  now: Date,
+) {
   const broken = brokenIds.filter((id) => cardIds?.includes(id) && turn.products[id]);
   if (broken.length > 0) {
     const names = broken.map((id) => shortName(turn.products[id].card)).join("; ");
@@ -344,17 +391,31 @@ function checkOffer({ text, cardIds, brokenIds }: ReturnType<AnswerText["finish"
       log: `${broken.length} broken products offered`,
       steps: ["Menyaring barang yang rusak", "Barang yang rusak sudah disaring"],
       fix: `kamu menawarkan barang yang rusak: ${names}. Tulis ulang jawabannya dari awal tanpa menawarkannya, dengan barang lain yang sudah dicek dan cocok, atau sebut jumlah yang memang ada. Barang itu tetap ditulis di @RUSAK.`,
+      allowWatchTool: false,
     };
   }
 
   const known = [...turn.opened].map((id) => turn.products[id].card);
   const offered = [...new Set(cardIds ?? [])].flatMap((id) => (turn.opened.has(id) ? [turn.products[id].card] : [])).slice(0, MAX_CARDS);
   const mistake = findRatingMistake(text, known, offered);
-  return mistake && {
-    log: `ratings: ${mistake}`,
-    steps: ["Mencocokkan rating di jawaban", "Rating sudah dicocokkan"],
-    fix: `jawabanmu salah soal rating. Yang benar: ${mistake}. Tulis ulang jawabannya dari awal dengan rating yang benar dan barang yang sama di @KARTU.`,
-  };
+  if (mistake) {
+    return {
+      log: `ratings: ${mistake}`,
+      steps: ["Mencocokkan rating di jawaban", "Rating sudah dicocokkan"],
+      fix: `jawabanmu salah soal rating. Yang benar: ${mistake}. Tulis ulang jawabannya dari awal dengan rating yang benar dan barang yang sama di @KARTU.`,
+      allowWatchTool: false,
+    };
+  }
+
+  if (claimsMissingProposal(text, turn, sessionWatches, now)) {
+    return {
+      log: "missing watch proposal",
+      steps: ["Menyiapkan kartu pantau harga", "Kartu pantau harga sudah dicek"],
+      fix: `jawabanmu menyebut pengajuan pantau harga atau tombol Setujui, padahal alat ajukan_pantauan belum dipanggil sehingga kartunya tidak ada. Kalau user memang meminta pantau harga, panggil ajukan_pantauan sekarang dulu lalu tulis ulang jawabanmu dari awal. Kalau user tidak meminta pantau harga atau syaratnya tidak terpenuhi, tulis ulang jawabanmu tanpa menyebut pengajuan atau tombol Setujui.`,
+      allowWatchTool: turn.canProposeWatch,
+    };
+  }
+  return null;
 }
 
 /** The pages to list under the answer: a card already leads to its product and the reviews of it. */
@@ -479,7 +540,7 @@ export async function runChat(
     const written: ModelMessage[] = [];
 
     /** Lets the model work until it has answered, or until it wrote a wrong comparison of prices. */
-    const write = async (messages: ModelMessage[], onMistake: "stop" | "explain") => {
+    const write = async (messages: ModelMessage[], onMistake: "stop" | "explain", allowWatchTool = false) => {
       const stop = new AbortController();
       const gate = new PriceGate(
         () => turn.products,
@@ -495,16 +556,18 @@ export async function runChat(
       const show = (delta: string) => {
         if (delta) onEvent({ type: "text", delta });
       };
+      const allTools = createTools(turn);
+      const tools = onMistake === "explain" && allowWatchTool ? { ajukan_pantauan: allTools.ajukan_pantauan } : allTools;
       const result = streamText({
         model,
         system: systemPrompt(),
         messages,
-        tools: createTools(turn),
+        tools,
         temperature: 0.3,
         maxRetries: 1,
         abortSignal: AbortSignal.any([over, stop.signal]),
         stopWhen: stepCountIs(limits.steps),
-        ...(onMistake === "explain" ? { toolChoice: "none" as const } : {}),
+        ...(onMistake === "explain" && !allowWatchTool ? { toolChoice: "none" as const } : {}),
         prepareStep: ({ stepNumber, messages: soFar }) => {
           const late = stepNumber > 0 && (stepNumber >= limits.steps - 1 || Date.now() - started > (isUnchecked(turn) ? limits.researchMs + LAST_ROUND_MS : limits.researchMs));
           const watchTarget = turn.proposal?.targetPriceIdr ?? null;
@@ -573,15 +636,17 @@ export async function runChat(
             log: `measures: ${gate.mistake}`,
             steps: ["Mencocokkan angka di jawaban", "Angkanya sudah dicocokkan"],
             fix: `jawabanmu dihentikan karena salah membandingkan ukuran. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan urutan yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+            allowWatchTool: false,
           }
         : {
             log: `prices: ${gate.mistake}`,
             steps: ["Menghitung ulang harganya", "Harganya sudah dihitung ulang"],
             fix: `jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+            allowWatchTool: false,
           }
       : failure || Date.now() - started > limits.totalMs - REWRITE_MS
         ? null
-        : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn);
+        : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn, sessionWatches, now);
     const draft = answer.finish();
     const broken = new Set(draft.brokenIds);
     if (problem) {
@@ -600,6 +665,7 @@ export async function runChat(
           { role: "user", content: `[Dari aplikasi: ${problem.fix} Jangan menyebut kesalahan ini. Baris terakhirnya tetap @RUSAK, @KARTU, dan @SARAN, dengan jumlah kode sesuai permintaan user.]` },
         ],
         "explain",
+        "allowWatchTool" in problem && Boolean(problem.allowWatchTool),
       ));
       onStep({ id, status: "done", message: problem.steps[1] });
     }
@@ -615,6 +681,14 @@ export async function runChat(
     // An answer that broke off is not among the finished steps.
     if (failure || log.cut) written.push({ role: "assistant", content: finalText });
     else if (gate.mistake) written.splice(-1, 1, { role: "assistant", content: finalText });
+
+    if (claimsMissingProposal(finalText, turn, sessionWatches, now)) {
+      finalText = stripMissingProposalClaims(finalText);
+      onEvent({ type: "reset" });
+      onEvent({ type: "text", delta: finalText });
+      if (written.at(-1)?.role === "assistant") written.splice(-1, 1, { role: "assistant", content: finalText });
+      else written.push({ role: "assistant", content: finalText });
+    }
 
     const chosen = chooseCards(finalText, cardIds, draft.cardIds, turn).filter((id) => !broken.has(id));
     const cards = await buildCards(chosen, turn);

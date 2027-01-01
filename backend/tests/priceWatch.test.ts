@@ -1490,4 +1490,85 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     const oldRes = await req("POST", "/api/v1/chat", { body: { session_id: oldSessionId, message: "aman gak?" } });
     expect(oldRes.status).toBe(200);
   });
+
+  it("missing proposal guard: rewrites with ajukan_pantauan on claim without call, falls back on second claim, and leaves waiting/harmless answers alone", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+
+    // 1. Claim without calling ajukan_pantauan -> rewritten with ajukan_pantauan allowed -> calls tool and returns proposal.
+    const llmRecovered = stubLlm({
+      web,
+      steps: [
+        "Harga sekarang Rp565.000, jadi aku ajukan pantauan di bawah Rp500.000. Pantauannya baru jalan setelah kamu tekan Setujui di kartu.\n@KARTU: BRG1\n@SARAN:",
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 500_000 } }] },
+        "Pengajuan pantauan sudah siap di batas Rp500.000. Tekan Setujui di kartu di bawah ya.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const streamRes = await req("POST", "/api/v1/chat/stream", {
+      body: { message: "kemahalan, kabarin kalau di bawah 500 ribu", links: [{ url: TOKOPEDIA_URL }] },
+    });
+    const streamText = await streamRes.text();
+    expect(streamText).toContain("event: reset");
+    const recovered = ChatResponseSchema.parse(JSON.parse(streamText.trim().split("\ndata: ").at(-1)!));
+    expect(recovered.proposal).toMatchObject({ target_price_idr: 500_000, product: { price_idr: 565_000 } });
+    expect(recovered.answer).toContain("Tekan Setujui di kartu di bawah ya.");
+    expect(llmRecovered.requests).toHaveLength(3);
+    expect(JSON.stringify(llmRecovered.requests[1].messages)).toContain("ajukan_pantauan");
+
+    // 2. Claim twice (still no tool call on rewrite) -> must NOT point to a card; short fallback says card could not be made.
+    const llmTwice = stubLlm({
+      web,
+      steps: [
+        "Harga sekarang Rp565.000. Aku ajukan pantauan di bawah Rp500.000. Tekan Setujui di kartu.\n@KARTU: BRG1\n@SARAN:",
+        "Aku sudah siapkan pengajuan pantauan di bawah Rp500.000. Tekan Setujui di kartu di bawah.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const twiceStream = await req("POST", "/api/v1/chat/stream", {
+      body: { message: "kabarin di bawah 500rb", links: [{ url: TOKOPEDIA_URL }] },
+    });
+    const twiceText = await twiceStream.text();
+    expect(twiceText).toContain("event: reset");
+    const twice = ChatResponseSchema.parse(JSON.parse(twiceText.trim().split("\ndata: ").at(-1)!));
+    expect(twice.proposal).toBeNull();
+    expect(twice.answer).not.toMatch(/\bSetujui\b/i);
+    expect(twice.answer).not.toContain("siapkan pengajuan");
+    expect(twice.answer).toContain("Kartu pengajuan pantau harga belum berhasil dibuat");
+    expect(twice.answer).toContain("coba minta lagi");
+    expect(llmTwice.requests).toHaveLength(2);
+
+    // 3. Claim while an older unexpired proposal is still waiting in this chat -> card IS there, so no rewrite!
+    const llmWaiting = stubLlm({
+      web,
+      steps: ["Pengajuannya masih menunggu. Tekan Setujui di kartu di bawah dulu ya.\n@KARTU: BRG1\n@SARAN:"],
+    });
+    const waiting = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { session_id: recovered.session_id, message: "udah dipantau belum?" },
+        })
+      ).json(),
+    );
+    expect(waiting.proposal).toBeNull();
+    expect(waiting.answer).toBe("Pengajuannya masih menunggu. Tekan Setujui di kartu di bawah dulu ya.");
+    expect(llmWaiting.requests).toHaveLength(1);
+
+    // 4. Harmless mentions (how it works, offer/question, active watch, refusal) -> left alone without rewrite!
+    for (const harmless of [
+      "Cara kerja pantau harga: kamu sebut batasnya, nanti aku siapkan kartu pengajuan lalu kamu tekan Setujui.",
+      "Harganya Rp565.000. Mau kupantau harganya di bawah Rp500.000?",
+      "Pantauanmu sedang aktif di batas Rp500.000. Kalau mau berhenti, tekan Berhenti di Beranda SiPasti.",
+      "Aku nggak ajukan pantauan karena harganya sudah masuk batasmu.",
+    ]) {
+      const llmHarmless = stubLlm({ web, steps: [`${harmless}\n@KARTU: BRG1\n@SARAN:`] });
+      const res = ChatResponseSchema.parse(
+        await (
+          await req("POST", "/api/v1/chat", {
+            body: { message: "gimana caranya?", links: [{ url: TOKOPEDIA_URL }] },
+          })
+        ).json(),
+      );
+      expect(res.answer).toBe(harmless);
+      expect(llmHarmless.requests).toHaveLength(1);
+    }
+  });
 });
