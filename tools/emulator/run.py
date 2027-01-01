@@ -100,6 +100,17 @@ def node_bounds(text, exact=False):
     sys.exit(f"Tidak menemukan batas {text!r}")
 
 
+def edit_text_bounds():
+    """Mengembalikan (x1, y1, x2, y2) untuk kolom ketik yang tampil di layar."""
+    wait("Kirim", exact=True)
+    xml = shell("cat /sdcard/ui.xml", check=False)
+    for node in ET.fromstring(xml[xml.index("<?xml"):]).iter("node"):
+        if node.get("class") == "android.widget.EditText":
+            return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+    shot("GAGAL")
+    sys.exit("Tidak menemukan EditText")
+
+
 def assert_in_visible_chat(labels, top_y, bottom_y):
     """Memastikan tiap teks tampil di layar dan seluruh kotak batasnya berada di antara header dan kolom ketik."""
     for text, exact in labels:
@@ -908,7 +919,7 @@ def price_watch():
     ask("jawaban superpanjang")
     ask("kabarin kalau turun")
     header_bottom = node_bounds("Kembali", exact=True)[3]
-    input_top = min(node_bounds("Tanya soal barangnya")[1], node_bounds("Kirim", exact=True)[1])
+    input_top = edit_text_bounds()[1]
     assert_in_visible_chat(
         [
             ("Logitech Pebble 2", False),
