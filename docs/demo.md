@@ -36,13 +36,13 @@ Pakai **Pasangan utama** di bagian 4. Urutan barang tidak masalah, tapi mulai da
    - **Tampil:** langkah *"Membaca Logitech B170 …"*, lalu jawaban memilih **Logitech Pebble 2 M350s**.
    - **Ucapkan:** "Cukup ketuk Mending yang mana. SiPasti membaca B170 lalu membandingkannya. B170 lebih murah 247 ribu, tapi pakai receiver USB-A dan tidak silent, jadi tetap pilih Pebble 2."
 6. **Ketik `kemahalan, kabarin kalau di bawah 350 ribu`, lalu ketuk Kirim** *(20 detik)*.
-   - **Tampil:** langkah **Menyiapkan pengajuan pantau harga**, lalu jawaban dan kartu pengajuan (gulir sedikit ke bawah bila tertutup kartu produk) berisi tombol **Setujui**, **Ubah**, dan **Nggak usah**.
+   - **Tampil:** langkah **Menyiapkan pengajuan pantau harga**, lalu jawaban, dan tepat di bawahnya kartu pengajuan berisi tombol **Setujui**, **Ubah**, dan **Nggak usah**.
    - **Ucapkan (berhenti sebentar di kartu):** "Misalnya harganya masih kemahalan. Saya minta dikabari kalau di bawah 350 ribu. Lihat langkah Menyiapkan pengajuan pantau harga. Muncul kartu dengan tombol Setujui, Ubah, dan Nggak usah. Di sini belum ada pantauan yang jalan sebelum saya setuju."
 7. **Ketuk Ubah, ganti batas ke `340000` dan pilih `30 hari`, lalu ketuk Setujui** *(20 detik)*.
-   - **Tampil:** dialog **Ubah pantauan harga**, lalu sesudah disetujui kartu berubah jadi **Dipantau** dengan *"Cek pertama Rp373.000, kabari kalau Rp340.000 atau kurang"* dan jadwal *"tiap 6 jam"*.
+   - **Tampil:** dialog **Ubah pantauan harga**, lalu sesudah disetujui kartu berubah jadi **Dipantau** dengan *"Cek pertama Rp373.000, kabari kalau Rp340.000 atau kurang"* dan *"Dicek barusan, tiap 6 jam"*.
    - **Ucapkan:** "Saya ketuk Ubah buat ganti batasnya ke 340 ribu selama 30 hari, lalu ketuk Setujui. Setelah disetujui, barulah pantauan aktif dan cek pertama langsung jalan dengan harga 373 ribu."
 8. **Tutup panel, buka SiPasti dari ikon aplikasi, lalu ketuk Cek sekarang di Pantauan harga** *(15 detik)*.
-   - **Tampil:** Beranda menampilkan **Pantauan harga** di atas **Riwayat cek** dengan status **Dipantau**, harga terakhir, batas, waktu cek, **Cek sekarang**, dan **Berhenti**.
+   - **Tampil:** Beranda menampilkan **Pantauan harga** di atas **Riwayat cek** dengan status **Dipantau**, harga terakhir, batas, waktu cek, **Cek sekarang**, dan **Berhenti**. Sesudah **Cek sekarang** diketuk, waktu ceknya jadi *"Dicek barusan"*.
    - **Ucapkan:** "Kalau aplikasi SiPasti dibuka dari ikonnya, di Beranda ada daftar Pantauan harga. Dari sini kita bisa lihat harga terakhir atau ketuk Cek sekarang."
 9. **Ketuk Buka di Tokopedia pada kartu pantauan** *(10 detik)*.
    - **Tampil:** aplikasi Tokopedia terbuka (pada varian bawaannya) disertai pengingat *"Di Tokopedia, pilih varian White"*.
