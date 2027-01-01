@@ -900,7 +900,7 @@ def price_watch():
     )
     gone("Ke pesan terbaru")
     shot("93-pantau-panel-share")
-    panel_before_y = node_bounds("Harga sekarang Rp373.000")[1]
+    panel_before_y = node_bounds("Harga sekarang Rp373.000", last=True)[1]
     tap("Ubah")
     wait("Ubah pantauan harga")
     clear_watch_price()
@@ -911,7 +911,7 @@ def price_watch():
     assert not keyboard_shown()
     tap("Batal")
     time.sleep(1)
-    panel_after_batal_y = node_bounds("Harga sekarang Rp373.000")[1]
+    panel_after_batal_y = node_bounds("Harga sekarang Rp373.000", last=True)[1]
     assert abs(panel_after_batal_y - panel_before_y) <= 20, (
         f"Kartu di panel Share bergeser sesudah Batal: {panel_before_y} -> {panel_after_batal_y}"
     )
@@ -977,10 +977,10 @@ def price_watch():
         input_top,
     )
     gone("Ke pesan terbaru")
-    before_card_y = node_bounds("Harga sekarang Rp373.000")[1]
+    before_card_y = node_bounds("Harga sekarang Rp373.000", last=True)[1]
     shot("96a-ubah-sebelum")
 
-    # Buka dialog + keyboard, lalu Batal: kartu pengajuan tetap di tempatnya dengan tiga tombol.
+    # Buka dialog + keyboard, tutup keyboard, lalu Batal: kartu pengajuan tetap di tempatnya dengan tiga tombol.
     tap("Ubah")
     wait("Ubah pantauan harga")
     clear_watch_price()
@@ -995,7 +995,7 @@ def price_watch():
     shot("96c-ubah-dialog")
     tap("Batal")
     time.sleep(1)
-    after_batal_y = node_bounds("Harga sekarang Rp373.000")[1]
+    after_batal_y = node_bounds("Harga sekarang Rp373.000", last=True)[1]
     assert abs(after_batal_y - before_card_y) <= 20, (
         f"Kartu pengajuan bergeser sesudah Batal: {before_card_y} -> {after_batal_y}"
     )
@@ -1013,42 +1013,58 @@ def price_watch():
     gone("Ke pesan terbaru")
     shot("96d-ubah-batal")
 
-    # Buka dialog + keyboard lagi lalu Setujui: seluruh kartu Dipantau utuh dan tidak tertutup panah.
-    tap("Ubah")
-    wait("Ubah pantauan harga")
-    clear_watch_price()
-    write("340000")
-    assert keyboard_shown(), "Keyboard seharusnya terbuka saat mengisi batas harga di dialog Ubah"
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
-    assert not keyboard_shown()
-    tap("30 hari")
-    tap("Setujui")
-    wait("Dipantau")
-    time.sleep(1)
-    shot("96e-ubah-disetujui")
-    assert_in_visible_chat(
-        [
-            ("Logitech Pebble 2", False),
-            ("Dipantau", True),
-            ("Cek pertama Rp373.000", False),
-            ("Dicek barusan", False),
-        ],
-        header_bottom,
-        input_top,
-    )
-    gone("Ke pesan terbaru")
-
-    # Keyboard milik chat sendiri tetap mengangkat kolom ketik, lalu kembali tanpa menggeser kartu.
+    # Jalur keyboard chat sedang terbuka: buka keyboard chat -> langsung tekan Ubah -> ketuk kolom harga -> Batal.
     chat_input = edit_text_bounds()
     shell(f"input tap {(chat_input[0] + chat_input[2]) // 2} {(chat_input[1] + chat_input[3]) // 2}")
     time.sleep(1)
     assert keyboard_shown(), "Keyboard chat seharusnya terbuka saat kolom ketik diketuk"
     lifted_input_top = edit_text_bounds()[1]
     assert lifted_input_top < input_top - 300, f"Kolom ketik chat tidak naik: {input_top} -> {lifted_input_top}"
-    shell("input keyevent KEYCODE_BACK")
+    tap("Ubah")
+    wait("Ubah pantauan harga")
+    px, py = next(c for _, kind, c in nodes() if kind == "android.widget.EditText")
+    shell(f"input tap {px} {py}")
     time.sleep(1)
-    assert not keyboard_shown()
+    assert keyboard_shown(), "Keyboard dialog seharusnya terbuka saat kolom harga diketuk"
+    tap("Batal")
+    end = time.time() + 10
+    while keyboard_shown() and time.time() < end:
+        time.sleep(0.5)
+    assert not keyboard_shown(), "Keyboard seharusnya tertutup sesudah Batal dari dialog"
+    time.sleep(1)
+    shot("96d2-ubah-keyboard-chat-batal")
+    after_chat_kb_y = node_bounds("Harga sekarang Rp373.000", last=True)[1]
+    assert abs(after_chat_kb_y - before_card_y) <= 20, (
+        f"Kartu bergeser sesudah keyboard chat + Ubah + Batal: {before_card_y} -> {after_chat_kb_y}"
+    )
+    assert_in_visible_chat(
+        [
+            ("Logitech Pebble 2", False),
+            ("Harga sekarang Rp373.000", False),
+            ("Setujui", True),
+            ("Ubah", True),
+            ("Nggak usah", True),
+        ],
+        header_bottom,
+        input_top,
+    )
+    gone("Ke pesan terbaru")
+
+    # Jalur langsung saat keyboard dialog masih terbuka: isi harga, langsung tekan 30 hari lalu Setujui tanpa Back.
+    tap("Ubah")
+    wait("Ubah pantauan harga")
+    clear_watch_price()
+    write("340000")
+    assert keyboard_shown(), "Keyboard seharusnya terbuka saat mengisi batas harga di dialog Ubah"
+    tap("30 hari")
+    tap("Setujui")
+    end = time.time() + 10
+    while keyboard_shown() and time.time() < end:
+        time.sleep(0.5)
+    assert not keyboard_shown(), "Keyboard seharusnya tertutup sesudah Setujui dari dialog"
+    wait("Dipantau")
+    time.sleep(1)
+    shot("96e-ubah-disetujui")
     assert_in_visible_chat(
         [
             ("Logitech Pebble 2", False),
