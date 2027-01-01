@@ -6,7 +6,6 @@ import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.ProposalState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -120,18 +119,7 @@ class ChatScrollTest {
     }
 
     @Test
-    fun `kotak bringIntoView tombol pengajuan menambah ruang ekstra di bawah baris tombol`() {
-        assertNull(proposalButtonsBringIntoViewRect(rowWidthPx = 0, rowHeightPx = 120, extraBottomPx = 160))
-        assertNull(proposalButtonsBringIntoViewRect(rowWidthPx = 900, rowHeightPx = 0, extraBottomPx = 160))
-        val rect = proposalButtonsBringIntoViewRect(rowWidthPx = 900, rowHeightPx = 126, extraBottomPx = 168)!!
-        assertEquals(0f, rect.left, 0.01f)
-        assertEquals(0f, rect.top, 0.01f)
-        assertEquals(900f, rect.right, 0.01f)
-        assertEquals(294f, rect.bottom, 0.01f)
-    }
-
-    @Test
-    fun `hanya jawaban selesai dengan pengajuan pantauan yang menunggu yang menggeser tombol ke layar`() {
+    fun `hanya jawaban dengan pengajuan pantauan yang menunggu yang menggeser tombol ke layar`() {
         val proposal = PriceWatchProposal(
             id = "prop-1",
             type = "price_watch",
@@ -143,11 +131,10 @@ class ChatScrollTest {
         )
         val waitingAnswer = ChatMessage.FromSiPasti(answer = "Siap", proposal = proposal, proposalState = ProposalState.WAITING)
 
-        assertTrue(hasTrailingWaitingProposal(ChatUiState(messages = listOf(ChatMessage.FromUser("promo"), waitingAnswer))))
-        assertFalse(hasTrailingWaitingProposal(ChatUiState(messages = listOf(waitingAnswer), isWorking = true)))
-        assertFalse(hasTrailingWaitingProposal(ChatUiState(messages = listOf(waitingAnswer.copy(proposalState = ProposalState.APPROVED)))))
-        assertFalse(hasTrailingWaitingProposal(ChatUiState(messages = listOf(waitingAnswer.copy(proposalState = ProposalState.REFUSED)))))
-        assertFalse(hasTrailingWaitingProposal(ChatUiState(messages = listOf(ChatMessage.FromSiPasti(answer = "Biasa")))))
-        assertFalse(hasTrailingWaitingProposal(ChatUiState(messages = listOf(waitingAnswer, ChatMessage.FromUser("tanya lagi")))))
+        assertTrue(waitingAnswer.hasWaitingProposal())
+        assertFalse(waitingAnswer.copy(proposalState = ProposalState.APPROVED).hasWaitingProposal())
+        assertFalse(waitingAnswer.copy(proposalState = ProposalState.REFUSED).hasWaitingProposal())
+        assertFalse(ChatMessage.FromSiPasti(answer = "Biasa").hasWaitingProposal())
+        assertFalse(ChatMessage.FromUser("promo").hasWaitingProposal())
     }
 }

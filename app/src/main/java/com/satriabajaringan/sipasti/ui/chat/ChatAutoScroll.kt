@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
@@ -15,13 +16,36 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.model.ProposalState
+
+private val PROPOSAL_BUTTONS_SPACE_BELOW = 64.dp
+
+/** Baris tombol di kartu pengajuan yang masih menunggu, supaya chat bisa digulung sampai tombolnya kelihatan. */
+@OptIn(ExperimentalFoundationApi::class)
+internal class ProposalButtons {
+    private val requester = BringIntoViewRequester()
+    private var size = IntSize.Zero
+    val modifier: Modifier = Modifier.bringIntoViewRequester(requester).onSizeChanged { size = it }
+
+    /** Menyisakan [spaceBelow] px di bawah tombol, untuk panah "Ke pesan terbaru". */
+    suspend fun bringIntoView(spaceBelow: Float) {
+        if (size.width <= 0 || size.height <= 0) return
+        requester.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + spaceBelow))
+    }
+}
+
+/** true bila pesan ini adalah jawaban dengan pengajuan pantauan yang masih menunggu persetujuan. */
+internal fun ChatMessage.hasWaitingProposal(): Boolean =
+    this is ChatMessage.FromSiPasti &&
+        proposal?.type == "price_watch" &&
+        proposalState == ProposalState.WAITING
 
 /** Mode gulungan otomatis di daftar pesan chat. */
 internal enum class ScrollFollow {
@@ -80,58 +104,25 @@ internal fun keyboardResizeScroll(
     return KeyboardResizeScroll(delta = -undo, baseShift = remainingShift)
 }
 
-internal val PROPOSAL_BUTTONS_FADE_CLEARANCE = 32.dp
-internal val PROPOSAL_BUTTONS_ARROW_CLEARANCE = 64.dp
-
-/**
- * Persegi panjang lokal baris tombol pengajuan yang diminta masuk ke layar.
- * Ditambah ruang di bawahnya supaya tombol tetap di atas gradasi bawah (24dp)
- * maupun panah "Ke pesan terbaru" (48dp + 8dp).
- */
-internal fun proposalButtonsBringIntoViewRect(
-    rowWidthPx: Int,
-    rowHeightPx: Int,
-    extraBottomPx: Int,
-): Rect? {
-    if (rowWidthPx <= 0 || rowHeightPx <= 0) return null
-    return Rect(
-        left = 0f,
-        top = 0f,
-        right = rowWidthPx.toFloat(),
-        bottom = (rowHeightPx + extraBottomPx.coerceAtLeast(0)).toFloat(),
-    )
-}
-
-/** true bila pesan terakhir adalah jawaban selesai yang membawa pengajuan pantauan menunggu persetujuan. */
-internal fun hasTrailingWaitingProposal(state: ChatUiState): Boolean {
-    if (state.isWorking) return false
-    val last = state.messages.lastOrNull() as? ChatMessage.FromSiPasti ?: return false
-    return last.proposal?.type == "price_watch" && last.proposalState == ProposalState.WAITING
-}
-
 /**
  * Menggulung daftar supaya pertanyaan terakhir naik ke atas dan jawabannya terbaca dari awal,
  * atau mengikuti ujung bawah sesudah user menekan "Ke pesan terbaru".
  * Bila jawaban terakhir membawa pengajuan pantauan yang masih menunggu, gulung secukupnya
- * sampai baris tombolnya terlihat di atas panah dan gradasi bawah.
+ * sampai baris tombolnya terlihat di atas panah "Ke pesan terbaru".
  * Berhenti begitu user menggulung sendiri, sampai pertanyaan berikutnya. Juga menjaga letaknya saat keyboard terbuka.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun ChatAutoScroll(
     listState: LazyListState,
     state: ChatUiState,
     follow: ScrollFollow,
     followKeyboard: Boolean,
-    proposalButtonsRequester: BringIntoViewRequester,
-    proposalButtonsSize: () -> IntSize,
-    isScrollDownShown: () -> Boolean,
+    proposalButtons: ProposalButtons,
     onUserDrag: () -> Unit,
 ) {
     val lastQuestion = state.messages.indexOfLast { it is ChatMessage.FromUser }
     val isDragged by listState.interactionSource.collectIsDraggedAsState()
     val density = LocalDensity.current
-    val currentFollow by rememberUpdatedState(follow)
 
     // Seberapa jauh daftarnya sudah digeser karena keyboard chat terbuka.
     val keyboardShift = remember { mutableFloatStateOf(0f) }
@@ -147,16 +138,15 @@ internal fun ChatAutoScroll(
             ScrollFollow.QUESTION -> if (lastQuestion >= 0) {
                 listState.scrollToItem(lastQuestion)
                 keyboardShift.floatValue = 0f
-                if (hasTrailingWaitingProposal(state)) {
-                    bringProposalButtonsIntoView(
-                        listState = listState,
-                        answerIndex = state.messages.lastIndex,
-                        requester = proposalButtonsRequester,
-                        rowSize = proposalButtonsSize,
-                        isScrollDownShown = isScrollDownShown,
-                        density = density,
-                        stillFollowingQuestion = { currentFollow == ScrollFollow.QUESTION },
-                    )
+                if (state.messages.lastOrNull()?.hasWaitingProposal() == true) {
+                    // Tunggu satu frame supaya scrollToItem(lastQuestion) selesai layout dulu sebelum mengecek visibilitas.
+                    withFrameNanos {}
+                    val answerIndex = state.messages.lastIndex
+                    if (listState.layoutInfo.visibleItemsInfo.none { it.index == answerIndex }) {
+                        listState.scrollToItem(answerIndex)
+                        withFrameNanos {}
+                    }
+                    proposalButtons.bringIntoView(with(density) { PROPOSAL_BUTTONS_SPACE_BELOW.toPx() })
                 }
             }
             ScrollFollow.BOTTOM -> {
@@ -168,39 +158,6 @@ internal fun ChatAutoScroll(
         }
     }
     KeepBottomAboveKeyboard(listState, keyboardShift, enabled = followKeyboard)
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-private suspend fun bringProposalButtonsIntoView(
-    listState: LazyListState,
-    answerIndex: Int,
-    requester: BringIntoViewRequester,
-    rowSize: () -> IntSize,
-    isScrollDownShown: () -> Boolean,
-    density: Density,
-    stillFollowingQuestion: () -> Boolean,
-) {
-    withFrameNanos {}
-    if (!stillFollowingQuestion()) return
-    if (listState.layoutInfo.visibleItemsInfo.none { it.index == answerIndex }) {
-        listState.scrollToItem(answerIndex)
-        withFrameNanos {}
-        if (!stillFollowingQuestion()) return
-    }
-    var size = rowSize()
-    if (size == IntSize.Zero) {
-        withFrameNanos {}
-        if (!stillFollowingQuestion()) return
-        size = rowSize()
-    }
-    val clearance = if (isScrollDownShown()) {
-        PROPOSAL_BUTTONS_ARROW_CLEARANCE
-    } else {
-        PROPOSAL_BUTTONS_FADE_CLEARANCE
-    }
-    val extraBottomPx = with(density) { clearance.roundToPx() }
-    val rect = proposalButtonsBringIntoViewRect(size.width, size.height, extraBottomPx) ?: return
-    requester.bringIntoView(rect)
 }
 
 /** Saat keyboard chat terbuka, yang tadinya di atas kolom ketik tetap di sana. Saat ditutup, kembali seperti semula. */
