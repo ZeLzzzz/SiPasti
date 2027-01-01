@@ -88,6 +88,27 @@ def scroll_up_to(text):
     sys.exit(f"Tidak menemukan {text!r} sesudah digulung ke atas")
 
 
+def node_bounds(text, exact=False):
+    """Mengembalikan (x1, y1, x2, y2) untuk node teks yang sedang tampil di layar."""
+    wait(text, exact=exact)
+    xml = shell("cat /sdcard/ui.xml", check=False)
+    for node in ET.fromstring(xml[xml.index("<?xml"):]).iter("node"):
+        label = node.get("text") or node.get("content-desc") or ""
+        if label == text if exact else text in label:
+            return tuple(map(int, re.findall(r"-?\d+", node.get("bounds"))))
+    shot("GAGAL")
+    sys.exit(f"Tidak menemukan batas {text!r}")
+
+
+def assert_in_visible_chat(labels, top_y, bottom_y):
+    """Memastikan tiap teks tampil di layar dan seluruh kotak batasnya berada di antara header dan kolom ketik."""
+    for text, exact in labels:
+        x1, y1, x2, y2 = node_bounds(text, exact=exact)
+        assert y1 >= top_y and y2 <= bottom_y, (
+            f"{text!r} di [{x1},{y1},{x2},{y2}], di luar area chat [{top_y}, {bottom_y}]"
+        )
+
+
 def gone(text):
     assert not any(text in n[0] for n in nodes()), f"{text!r} seharusnya tidak ada"
 
@@ -882,6 +903,63 @@ def price_watch():
     tap("Nggak usah")
     wait("Nggak dipantau")
     shot("96-pantau-ditolak")
+
+    # Dialog Ubah dengan keyboard nyata sesudah percakapan panjang: kartu tetap utuh sesudah Setujui.
+    ask("jawaban superpanjang")
+    ask("kabarin kalau turun")
+    header_bottom = node_bounds("Kembali", exact=True)[3]
+    input_top = min(node_bounds("Tanya soal barangnya")[1], node_bounds("Kirim", exact=True)[1])
+    assert_in_visible_chat(
+        [
+            ("Logitech Pebble 2", False),
+            ("Harga sekarang Rp373.000", False),
+            ("Setujui", True),
+            ("Ubah", True),
+            ("Nggak usah", True),
+        ],
+        header_bottom,
+        input_top,
+    )
+    gone("Ke pesan terbaru")
+    shot("96a-ubah-sebelum")
+
+    tap("Ubah")
+    wait("Ubah pantauan harga")
+    clear_watch_price()
+    write("340000")
+    assert keyboard_shown(), "Keyboard seharusnya terbuka saat mengisi batas harga di dialog Ubah"
+    wait("Kabari kalau Rp340.000 atau kurang")
+    shot("96b-ubah-keyboard")
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    assert not keyboard_shown(), "Keyboard seharusnya sudah tertutup"
+    tap("30 hari")
+    shot("96c-ubah-dialog")
+    tap("Setujui")
+    wait("Dipantau")
+    time.sleep(1)
+    shot("96d-ubah-disetujui")
+    assert_in_visible_chat(
+        [
+            ("Logitech Pebble 2", False),
+            ("Dipantau", True),
+            ("Cek pertama Rp373.000", False),
+            ("Dicek barusan", False),
+        ],
+        header_bottom,
+        input_top,
+    )
+    gone("Ke pesan terbaru")
+
+    # Bersihkan pantauan aktif sebelum lanjut ke tes berikutnya.
+    tap("Kembali")
+    wait("Pantauan harga", exact=True)
+    tap("Berhenti")
+    wait("Hentikan pantauan?")
+    tap("Berhenti")
+    time.sleep(2)
+    gone("Pantauan harga")
+    tap("Lanjutkan chat")
 
 
 def phone_test_fixes():
