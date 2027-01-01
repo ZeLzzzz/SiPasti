@@ -1,167 +1,215 @@
-# SiPasti
+<p align="center"><img src="docs/images/logo.png" width="96" alt="Logo SiPasti"></p>
 
-Aplikasi Android untuk mengecek barang sebelum checkout. Share barang dari Tokopedia atau Shopee ke SiPasti, tanya apa saja, atau bandingkan sampai tiga barang.
+<h1 align="center">SiPasti</h1>
 
-Aplikasinya **sudah jalan, tapi tampilannya masih polos**. Tugas kita sekarang mendesain. Logikanya tidak perlu disentuh.
+<p align="center">
+  Asisten belanja berbasis agen AI untuk Android.<br>
+  Bagikan barang dari Tokopedia atau Shopee, tanyakan apa saja, lalu putuskan sebelum <em>checkout</em>.
+</p>
 
-**Untuk tim, mulai dari sini:**
-1. Pasang dan buka project-nya (bagian 1 sampai 3 di bawah).
-2. Lihat ticket dan jadwalmu di [`docs/BACKLOG.md`](docs/BACKLOG.md).
-3. Kerjakan seperti contoh di [bagian 6](#6-mengerjakan-satu-ticket). Bentuk akhirnya ada di [`docs/design/DESIGN.md`](docs/design/DESIGN.md).
-
-> **Yang sudah dicoba:** build, tes, dan pasang ke HP lewat terminal, di laptop Arch Linux dengan JDK 17 dan HP Infinix (Android 13). **Belum ada yang membuka project ini di Android Studio.** Langkah yang ditandai *(belum dicoba)* diambil dari dokumentasi Android. Kalau ternyata beda, bilang ke Hazel supaya README ini dibetulkan.
-
-README ini untuk aplikasi Android di `app/`. Kode server-nya menyusul lewat [PR #1](https://github.com/ZeLzzzz/SiPasti/pull/1).
-
-## 1. Pasang dulu
-
-1. **Android Studio** versi terbaru dari [developer.android.com/studio](https://developer.android.com/studio). Butuh RAM minimal 8 GB. JDK dan Gradle tidak perlu dipasang sendiri.
-2. **Git**, lalu ambil kodenya:
-   ```
-   git clone https://github.com/ZeLzzzz/SiPasti.git
-   ```
-
-## 2. Buka project *(belum dicoba)*
-
-1. Android Studio > **Open** > pilih folder `SiPasti` (yang berisi `settings.gradle.kts`), bukan folder `app`.
-2. Tunggu tulisan sync di bawah selesai. Yang pertama lama karena mengunduh banyak file.
-3. Kalau ditawari **upgrade Android Gradle Plugin**, tolak. Versinya sengaja disamakan untuk semua orang.
-
-## 3. Melihat tampilan tanpa HP: Preview *(belum dicoba)*
-
-Ini cara kerja utama waktu mendesain. Tidak perlu HP, internet, atau kunci API.
-
-1. Buka misalnya `ui/onboarding/OnboardingScreen.kt`.
-2. Klik **Split** di kanan atas editor. Kode di kiri, gambar layarnya di kanan.
-3. Kalau diminta, klik **Build & Refresh**.
-4. Ubah kodenya, gambarnya ikut berubah.
-
-Fungsi yang diberi `@Preview` ada di bagian bawah setiap file tampilan, satu untuk tiap keadaan (kosong, memuat, menjawab, gagal). Data contohnya dari `ui/preview/SampleData.kt`.
-
-## 4. Menjalankan di HP
-
-1. **Kunci API**: minta ke Hazel lewat chat pribadi. Buka file `local.properties` di folder paling atas project (dibuat otomatis oleh Android Studio; buat sendiri kalau tidak ada), lalu tambahkan satu baris:
-   ```
-   SIPASTI_API_KEY=isi_kunci_di_sini
-   ```
-   File ini tidak ikut ke GitHub. **Jangan pernah** menaruh kuncinya di kode, issue, PR, atau screenshot. Tanpa kunci pun aplikasinya bisa dibuka, cuma tidak bisa bertanya.
-2. Di HP: **Settings > About phone**, ketuk **Build number** tujuh kali. Lalu buka **Developer options** dan nyalakan **USB debugging**. Nama dan letak menunya beda-beda tiap merek.
-3. Sambungkan HP dengan kabel, dan setujui pertanyaan di layar HP. Lalu pilih salah satu:
-   - Di Android Studio: pilih HP-nya di atas, klik **Run** (segitiga hijau) *(belum dicoba)*.
-   - Di terminal: `./gradlew installDebug` (Windows: `gradlew installDebug`), lalu buka SiPasti di HP.
-4. Coba: buka Tokopedia > pilih barang > Share > SiPasti.
-
-Tiap pertanyaan dan tiap kartu barang dihitung server: **15 per menit untuk satu Wi-Fi**. Waktu mendesain, pakai Preview saja.
-
-## 5. Mau ubah apa, buka file mana
-
-Semua ada di `app/src/main/java/com/satriabajaringan/sipasti/`.
-
-| Mau ubah | Buka |
+| | |
 |---|---|
-| Warna, font, bentuk seluruh aplikasi | `ui/theme/Theme.kt` |
-| Layar penjelasan Share | `ui/onboarding/OnboardingScreen.kt` |
-| Beranda dan riwayat | `ui/home/HomeScreen.kt` |
-| Pengaturan | `ui/settings/SettingsScreen.kt` |
-| Panel di atas toko: tinggi, sudut, pegangan, gelapnya toko | `ui/share/SharePanel.kt` |
-| Susunan layar chat, di panel dan di aplikasi | `ui/chat/ChatScreen.kt` |
-| Dialog dari menu chat | `ui/chat/ChatDialogs.kt` |
-| Gelembung pertanyaan | `ui/chat/QuestionView.kt` |
-| Jawaban, daftar sumber | `ui/chat/AnswerView.kt` |
-| Tampilan waktu SiPasti sedang bekerja | `ui/chat/WorkingView.kt` |
-| Kartu di atas kolom ketik | `ui/chat/BasketCards.kt` |
-| Kolom ketik, tombol Kirim, saran | `ui/chat/ChatInput.kt` |
-| Kartu barang di jawaban | `ui/components/ProductCardView.kt` |
-| Foto barang | `ui/components/ProductImage.kt` |
-| Baris paling atas semua layar | `ui/components/TopBar.kt` |
-| Kotak pesan gagal | `ui/components/MessageBox.kt` |
-| Tebal, daftar, link di jawaban | `ui/components/MarkdownText.kt` |
-| Data contoh untuk Preview | `ui/preview/SampleData.kt` |
-| Kalimat pesan gagal | `util/ErrorMessages.kt` |
-| Ikon aplikasi | `app/src/main/res/drawable/ic_launcher_foreground.xml` |
+| **Kompetisi** | Tech League 2026, GDG on Campus IPB University, cabang Software Development |
+| **Tim** | Satria Baja Ringan: Hazel, Zaki, Adit, dan Sabri |
+| **Aplikasi** | [Unduh APK di GitHub Release](https://github.com/ZeLzzzz/SiPasti/releases/latest) |
+| **Server** | `https://sipasti-api.zelzz.dev` ([status](https://sipasti-api.zelzz.dev/health), [dokumentasi API](https://sipasti-api.zelzz.dev/docs)) |
 
-### Jangan disentuh waktu mendesain
+**Daftar isi:** [1. Tentang SiPasti](#1-tentang-sipasti-project-header) · [2. Fitur utama](#2-fitur-utama-key-features) · [3. Teknologi](#3-teknologi-tech-stack) · [4. Prasyarat sistem](#4-prasyarat-sistem-system-prerequisites) · [5. Variabel lingkungan](#5-variabel-lingkungan-environment-variables) · [6. Memulai](#6-memulai-getting-started) · [7. Contoh penggunaan](#7-contoh-penggunaan-usage-example) · [8. Akun demo](#8-akun-demo-demo-credentials) · [9. Lisensi dan penghargaan](#9-lisensi-dan-penghargaan-license--acknowledgments)
 
-- `data/`: bicara dengan server dan menyimpan ke HP.
-- File `...ViewModel.kt`, `...UiState.kt`, `...Route.kt`, dan `ChatAutoScroll.kt`.
-- `ui/navigation/`, `MainActivity.kt`, `ShareActivity.kt`, `SiPastiApplication.kt`, `AnswerService.kt`.
-- `build.gradle.kts` dan folder `gradle/`.
+## 1. Tentang SiPasti (*project header*)
 
-Kalau rasanya desainnya butuh data baru dari sana, tanya Hazel dulu.
+Tepat sebelum *checkout*, pembeli sering ragu. Apakah barangnya cocok dengan yang sudah dimiliki? Apakah harganya wajar? Mana yang lebih baik di antara dua pilihan? Jawabannya ada, tetapi tersebar di deskripsi, varian, dan puluhan ulasan.
 
-### Cara file-file itu terhubung (MVVM)
+SiPasti membaca semua itu langsung dari halaman toko, lalu menjawab dengan bahasa sehari-hari. Kalau harganya masih terlalu tinggi, SiPasti dapat mengajukan pemantauan harga, dan pengguna yang memutuskan.
 
+| Bagikan dari toko | Bandingkan | Setujui atau tolak | Pantau |
+|---|---|---|---|
+| <img src="docs/images/1-share.webp" width="200" alt="Panel SiPasti terbuka di atas halaman toko dengan satu kartu barang"> | <img src="docs/images/2-banding.webp" width="200" alt="Jawaban yang membandingkan dua barang beserta kartunya"> | <img src="docs/images/3-pengajuan.webp" width="200" alt="Kartu pengajuan pantau harga dengan tombol Setujui, Ubah, dan Nggak usah"> | <img src="docs/images/4-pantauan.webp" width="200" alt="Beranda dengan daftar pantauan harga"> |
+
+*Gambar di atas memakai data contoh.*
+
+## 2. Fitur utama (*key features*)
+
+- **Bagikan langsung dari toko.** Tombol Share di Tokopedia atau Shopee membuka panel SiPasti di atas halaman barang. Tidak perlu menyalin tautan atau berpindah aplikasi.
+- **Agen yang bekerja, bukan sekadar menjawab.** Agen memilih sendiri alat yang diperlukan (*tool calling*): membuka halaman barang, membaca ulasan, mencari pembanding, menelusuri web, dan menghitung harga. Setiap langkahnya terlihat di layar.
+- **Perbandingan yang diperiksa.** Hingga tiga barang dalam satu pertanyaan. Selisih harga dihitung oleh kode, dan kalimat perbandingan yang terbalik ditulis ulang sebelum sampai ke pengguna.
+- **Pantau harga dengan persetujuan pengguna (*human-in-the-loop*).** Agen hanya dapat mengajukan. Pemantauan baru berjalan setelah pengguna menekan **Setujui**, dan batas itu dijaga oleh kode server, bukan hanya oleh instruksi kepada model.
+- **Pengecekan berkala.** Setelah disetujui, server mengecek harga setiap enam jam, dan ponsel memberi tahu ketika harganya tercapai.
+- **Tanpa akun.** Riwayat percakapan tersimpan di ponsel.
+
+Pembagian perannya:
+
+| Agen AI | Pengguna |
+|---|---|
+| Menyusun langkah, memakai alat, dan menarik kesimpulan | Menentukan tujuan dan mengambil keputusan membeli |
+| Mengajukan pemantauan harga beserta batasnya | Menyetujui, mengubah, atau menolak pengajuan, dan dapat menghentikannya kapan saja |
+
+## 3. Teknologi (*tech stack*)
+
+| Bagian | Teknologi |
+|---|---|
+| Aplikasi Android | Kotlin 2.3.21, Jetpack Compose (BOM 2024.10.01), Material 3, arsitektur MVVM |
+| Jaringan dan data di ponsel | OkHttp 4.12.0, kotlinx.serialization 1.7.3, kotlinx.coroutines 1.9.0, Coil 2.7.0, JobScheduler |
+| Server | Node.js 22, TypeScript 5.9, Hono 5, Vercel AI SDK 7, Zod 3.25 |
+| Basis data | PostgreSQL 16 |
+| Model AI | DeepSeek V4.1 Flash melalui Arnict. Dapat diganti dengan Gemini, OpenAI, atau OpenRouter |
+| Pencarian web | Tavily |
+| Pengujian | JUnit 4 dan MockWebServer, Vitest 5, serta emulator Android 10 dan 15 di GitHub Actions |
+| Alat pembangun | Gradle 9.1.0, Android Gradle Plugin 8.13.2 |
+
+```mermaid
+flowchart LR
+  toko["Tokopedia, Shopee"] -->|Share| app["Aplikasi Android"]
+  app <-->|pertanyaan dan jawaban| server["Server dan agen"]
+  server -->|halaman dan ulasan| toko
+  server <-->|percakapan dan pemanggilan alat| model["Model AI"]
+  server -->|pencarian| web["Tavily"]
+  server --- db[("PostgreSQL")]
 ```
-server  <->  data/repository  ->  ViewModel  ->  UiState  ->  Screen (yang didesain)
-                    ^                                             |
-                    +----------------  ketukan user  -------------+
-```
 
-- **Screen** cuma menggambar isi `UiState`, dan memanggil fungsi seperti `onSend` saat diketuk.
-- **ViewModel** mengubah data jadi `UiState`.
-- **Repository** menyimpan chat dan kartu untuk seluruh aplikasi. Satu saja, karena panel Share dan aplikasi adalah dua Activity yang harus melihat chat yang sama.
+Cara kerja setiap bagian dijelaskan di [`docs/cara-kerja.md`](docs/cara-kerja.md).
 
-### Share memakai panel, bukan layar penuh
+## 4. Prasyarat sistem (*system prerequisites*)
 
-Barang yang di-Share membuka panel dari bawah, dengan toko tetap terlihat di belakangnya. Dari ikon aplikasi, semuanya layar penuh. Isinya satu file yang sama, `ChatScreen.kt`.
+| Keperluan | Yang dibutuhkan |
+|---|---|
+| Memakai aplikasi | Android 8.0 (API 26) atau lebih baru, koneksi internet, dan aplikasi Tokopedia atau Shopee |
+| Membangun aplikasi | Android Studio versi terbaru dengan Android SDK 35, JDK 17 sampai 25, dan RAM minimal 8 GB |
+| Menjalankan server | Node.js 22 atau lebih baru. PostgreSQL 16 untuk melanjutkan percakapan dan memantau harga, serta kunci API salah satu penyedia model |
 
-Kalau panelnya bermasalah di HP merek tertentu, ubah **satu baris** di `ShareActivity.kt`, lalu Run lagi:
+## 5. Variabel lingkungan (*environment variables*)
 
-```kotlin
-private const val SHOW_AS_PANEL = false
-```
+Kedua berkas di bawah ini tidak ikut ke Git.
 
-## 6. Mengerjakan satu ticket
+**Aplikasi**, di `local.properties`:
 
-**Singkatnya:** ambil ticket-mu → buat branch → ubah hanya file yang tertulis di ticket → lihat Preview → buka PR dengan screenshot → Hazel yang me-merge.
-
-Contohnya T-015, kartu barang. Misalnya harganya mau diberi warna utama.
-
-1. Lihat ticket-nya di [`docs/BACKLOG.md`](docs/BACKLOG.md): nama branch dan file-nya ada di sana. Lalu ambil kode terbaru dan buat branch itu:
-   ```
-   git fetch origin
-   git switch --no-track -c style/t-015-product-cards origin/main
-   ```
-2. Buka `ui/components/ProductCardView.kt`, cari:
-   ```kotlin
-   product.priceIdr?.let { Text(rupiah(it), fontWeight = FontWeight.Bold) }
-   ```
-   Ubah jadi:
-   ```kotlin
-   product.priceIdr?.let {
-       Text(rupiah(it), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-   }
-   ```
-   Ambil warna dari `MaterialTheme`, jangan menulis kode warna langsung di layar.
-3. Lihat hasilnya di Preview, termasuk Preview kartu yang tidak punya harga.
-4. Simpan ke Git dan kirim:
-   ```
-   git add app/src/main/java/com/satriabajaringan/sipasti/ui/components/ProductCardView.kt
-   git commit -m "style(card): color the price"
-   git push -u origin style/t-015-product-cards
-   ```
-5. Buka link yang muncul di terminal untuk membuat PR ke `main`. Judulnya `T-015: kartu barang`, lalu isi kolomnya dan tempel screenshot sebelum dan sesudah.
-6. Tunggu centang hijau **Android** di PR. Itu berarti aplikasinya bisa dibangun dan semua tes lulus. Hazel yang me-merge, dan Hazel juga yang mengubah status ticket-nya.
-
-Tulis sendiri nama file di `git add`, supaya file lain tidak ikut terkirim. Bingung, atau butuh mengubah file di luar ticket? Tanya Hazel dulu.
-
-## 7. Kalau ada yang error
-
-| Yang muncul | Artinya | Yang dilakukan |
+| Variabel | Wajib | Keterangan |
 |---|---|---|
-| "Kunci API belum diisi" di aplikasi | `SIPASTI_API_KEY` kosong waktu dibangun | Isi `local.properties`, lalu Run lagi |
-| "Kunci API salah" | Kuncinya tidak cocok | Salin ulang, tanpa spasi, lalu Run lagi |
-| "Kebanyakan pertanyaan. Coba lagi … detik lagi." | Jatah 15 per menit habis, dipakai bersama satu Wi-Fi | Tunggu, atau pakai data seluler |
-| `Unresolved reference` | Salah ketik, atau `import`-nya belum ada | Klik kata yang merah, tekan Alt+Enter, pilih Import *(belum dicoba)* |
-| `SDK location not found` | `local.properties` tidak punya `sdk.dir` | Buka project lewat Android Studio, bukan dari terminal *(belum dicoba)* |
-| `Incompatible Gradle JVM version` | Android Studio memakai JDK yang tidak cocok | Settings > Build, Execution, Deployment > Build Tools > Gradle > Gradle JDK, pilih versi 17 sampai 25 *(belum dicoba)* |
-| `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Di HP ada SiPasti yang dibangun dari laptop lain | Hapus SiPasti dari HP, lalu Run lagi *(belum dicoba)* |
-| Preview kosong | Belum pernah dibangun, atau kodenya masih error | Build > Make Project, lalu Build & Refresh *(belum dicoba)* |
-| Tanda silang merah di PR | Build atau tes gagal | Klik **Details**, cari baris yang diawali `e:` |
+| `SIPASTI_API_KEY` | Untuk bertanya | Kunci server. Tanpa kunci, aplikasi tetap dapat dibuka |
+| `SIPASTI_BASE_URL` | Tidak | Alamat server lain, hanya untuk build *debug* |
+| `RELEASE_STORE_FILE`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` | Untuk build rilis | Tanda tangan APK |
 
-## 8. Tes
+**Server**, di `backend/.env`. Contohnya ada di [`backend/.env.example`](backend/.env.example):
 
-- **Otomatis** ([Actions](https://github.com/ZeLzzzz/SiPasti/actions)) kalau push atau PR-nya mengubah file Android (`app/`, `gradle/`, `*.gradle.kts`): build, tes unit, dan lint. Yang hanya mengubah README tidak memicunya. APK-nya bisa diunduh dari sana, tapi tanpa kunci API, jadi tidak bisa bertanya.
-- **Di laptop**: `./gradlew assembleDebug testDebugUnitTest lintDebug` (Windows: `gradlew ...`). Sudah dicoba di laptop Arch Linux dengan JDK 17; yang pertama makan waktu 4 menit 24 detik. Tes memakai server tiruan, bukan server asli.
-- **Seluruh alur di emulator** Android 10 dan 15: Actions > Emulator > Run workflow, sekitar 20 menit, hasilnya screenshot tiap layar dan tiap Preview. Juga jalan sendiri kalau file di `tools/emulator/` atau `.github/workflows/emulator.yml` berubah.
-- **Server uji di HP asli** (hanya build debug, build release tetap HTTPS): sambungkan HP dengan kabel, jalankan `adb reverse tcp:<port> tcp:<port>`, lalu tulis `SIPASTI_BASE_URL=http://127.0.0.1:<port>` di `local.properties` sebelum `./gradlew installDebug`.
+| Variabel | Wajib | Keterangan |
+|---|---|---|
+| `LLM_PROVIDER` | Untuk menjawab | `gemini`, `openai`, `openrouter`, atau `arnict` |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `OPENROUTER_API_KEY`, `ARNICT_API_KEY` | Satu saja | Sesuai `LLM_PROVIDER` |
+| `DATABASE_URL` | Untuk pantau harga | Alamat PostgreSQL. Tabelnya dibuat otomatis saat server menyala |
+| `SIPASTI_API_KEY` | Untuk server publik | Jika diisi, setiap permintaan harus membawa `X-API-Key` |
+| `TAVILY_API_KEY` | Tidak | Pencarian web. Halaman toko tetap terbaca tanpa ini |
+| `RATE_LIMIT_MAX_REQUESTS` | Tidak | Permintaan per menit per jaringan, bawaannya 15 |
+| `DAILY_LIMIT_TOTAL`, `DAILY_LIMIT_PER_NETWORK` | Tidak | Pertanyaan per hari, bawaannya 300 dan 40 |
+| `PORT` | Tidak | Bawaannya 8000 |
+
+Penjelasan lengkapnya ada di [`backend/README.md`](backend/README.md).
+
+## 6. Memulai (*getting started*)
+
+### Memasang aplikasi
+
+1. Di ponsel, buka [GitHub Release](https://github.com/ZeLzzzz/SiPasti/releases/latest) dan unduh berkas `.apk`.
+2. Buka berkasnya. Jika Android bertanya, izinkan pemasangan dari sumber ini.
+3. Buka **SiPasti** sekali, lalu tekan **Mulai**.
+
+### Membangun aplikasi dari kode
+
+```bash
+git clone https://github.com/ZeLzzzz/SiPasti.git
+cd SiPasti
+echo "SIPASTI_API_KEY=isi_kunci_di_sini" >> local.properties
+./gradlew installDebug
+```
+
+Perintah terakhir membutuhkan ponsel yang tersambung dengan *USB debugging* aktif. Jika `SDK location not found` muncul, buka proyeknya sekali lewat Android Studio.
+
+### Menjalankan server
+
+```bash
+cd backend
+npm ci
+cp .env.example .env
+npm run dev
+```
+
+Server langsung menyala di `http://localhost:8000` tanpa basis data dan tanpa kunci. Kartu barang sudah dapat dicoba. Untuk menjawab pertanyaan, isi `LLM_PROVIDER` dan kuncinya; untuk pantau harga, isi juga `DATABASE_URL`.
+
+### Menjalankan tes
+
+```bash
+./gradlew testDebugUnitTest lintDebug     # aplikasi
+cd backend && npm run typecheck && npm test   # server
+```
+
+## 7. Contoh penggunaan (*usage example*)
+
+### Di aplikasi
+
+1. Di Tokopedia, buka sebuah barang, tekan **Share**, lalu pilih **SiPasti**.
+2. Tanyakan keraguan Anda, misalnya `laptopku cuma ada port USB-C. ini cocok gak?`. Langkah agen terlihat saat bekerja, kemudian jawabannya muncul beserta kartu barang.
+3. Bagikan barang kedua, lalu tekan **Mending yang mana?**.
+4. Ketik `kemahalan, kabarin kalau di bawah 350 ribu`. Agen menampilkan kartu pengajuan, dan belum ada yang dipantau.
+5. Tekan **Setujui**, **Ubah**, atau **Nggak usah**. Setelah disetujui, pantauannya terlihat di Beranda.
+
+### Lewat API
+
+Membaca kartu barang dari sebuah tautan:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/preview \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://www.tokopedia.com/logitech-indonesia/logitech-b170-mouse-wireless-untuk-computer-komputer-laptop-windows-mac-linux-dan-chromeos-dilengkapi-dengan-baterai-1729593428398803184"}'
+```
+
+```json
+{
+  "title": "Logitech B170 Mouse Wireless untuk Computer/ Komputer Laptop Windows, Mac, Linux …",
+  "price_idr": 126000,
+  "marketplace": "Tokopedia",
+  "shop": "Logitech Indonesia",
+  "rating": 4.9,
+  "page_status": "read"
+}
+```
+
+Bertanya, lalu menyetujui pengajuan yang dikembalikan di `proposal`:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/chat \
+  -H 'Content-Type: application/json' \
+  -d '{"message":"kabarin kalau di bawah 100 ribu","links":[{"url":"<tautan barang>"}]}'
+
+curl -X POST http://localhost:8000/api/v1/watches/<proposal.id>/approve \
+  -H 'Content-Type: application/json' \
+  -H 'X-Device-Id: <UUID acak>' \
+  -d '{"target_price_idr":100000,"days":14}'
+```
+
+Seluruh *endpoint* ada di [dokumentasi interaktif](https://sipasti-api.zelzz.dev/docs) dan [`backend/docs/android.md`](backend/docs/android.md).
+
+## 8. Akun demo (*demo credentials*)
+
+**Tidak diperlukan.** SiPasti tidak memiliki akun atau *login*. APK di GitHub Release sudah siap dipakai tanpa pengaturan tambahan.
+
+Agar server tetap tersedia untuk semua orang, satu jaringan internet dapat mengirim 15 permintaan per menit dan 40 pertanyaan per hari. Jika jatahnya habis, aplikasi akan memberi tahu, dan jaringan lain seperti data seluler tetap dapat dipakai.
+
+## 9. Lisensi dan penghargaan (*license & acknowledgments*)
+
+Kode SiPasti dirilis dengan [lisensi MIT](LICENSE).
+
+| Yang dipakai | Lisensi |
+|---|---|
+| AndroidX, Jetpack Compose, Material 3, Kotlin, kotlinx, OkHttp, Coil | Apache 2.0 |
+| Vercel AI SDK, TypeScript | Apache 2.0 |
+| Hono, Zod, node-postgres, undici, html-to-text, Vitest | MIT |
+| dotenv | BSD 2-Clause |
+| JUnit 4 | EPL 1.0 |
+| Huruf [Figtree](https://github.com/erikdkennedy/figtree) | [SIL OFL 1.1](licenses/Figtree-OFL.txt) |
+
+Informasi barang dibaca dari halaman publik Tokopedia dan Shopee. Nama dan merek dagang adalah milik pemiliknya masing-masing, dan SiPasti tidak berafiliasi dengan keduanya.
+
+Terima kasih kepada GDG on Campus IPB University sebagai penyelenggara Tech League 2026.
+
+---
+
+Ingin ikut mengembangkan? Mulai dari [`CONTRIBUTING.md`](CONTRIBUTING.md).

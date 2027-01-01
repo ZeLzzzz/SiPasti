@@ -1,6 +1,6 @@
 # F-001 — Rencana teknis
 
-Peta file untuk tim ada di `README.md` bagian 5; tidak diulang di sini.
+Peta file untuk tim ada di `CONTRIBUTING.md` bagian 5; tidak diulang di sini.
 
 ## Susunan
 | Folder | Isi |

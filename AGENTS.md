@@ -1,6 +1,6 @@
 # AGENTS.md — SiPasti
 
-**Orang: mulai dari [`README.md`](README.md)**, lalu lihat bagianmu di [`docs/BACKLOG.md`](docs/BACKLOG.md). File ini terutama untuk coding agent dan perubahan logika.
+**Orang: mulai dari [`CONTRIBUTING.md`](CONTRIBUTING.md)**, lalu lihat bagianmu di [`docs/BACKLOG.md`](docs/BACKLOG.md). File ini terutama untuk coding agent dan perubahan logika.
 
 ## Ringkasan
 Aplikasi Android yang menerima link Tokopedia/Shopee lewat Share, lalu menjawab pertanyaan sebelum checkout dan membandingkan barang. Logikanya sudah jalan; yang dikerjakan sekarang desainnya. Detail di `docs/PRD.md`. Repo ini publik.
@@ -25,13 +25,15 @@ Sudah jalan di laptop Arch Linux dengan JDK 17, kecuali yang ditandai.
 
 ## Struktur folder
 ```
-├── README.md  # panduan tim: pasang, buka, Preview, peta file, contoh PR
+├── README.md        # gambaran produk, cara memasang, dan contoh pemakaian
+├── CONTRIBUTING.md  # panduan tim: pasang, buka, Preview, peta file, contoh PR
 ├── AGENTS.md
-├── app/       # aplikasi Android; susunannya di docs/specs/F-001-aplikasi-dasar/plan.md
-├── docs/      # BACKLOG, PRD, design/, specs/
-└── tools/     # tes emulator dengan server tiruan
+├── app/             # aplikasi Android; susunannya di docs/specs/F-001-aplikasi-dasar/plan.md
+├── backend/         # server; susunannya di backend/README.md
+├── docs/            # cara-kerja, BACKLOG, PRD, design/, specs/
+└── tools/           # tes emulator dengan server tiruan
 ```
-Kontrak API: `backend/docs/android.md`, masuk `main` lewat PR #1. Sebelum itu: `git show origin/feat/backend:backend/docs/android.md`.
+Kontrak API: `backend/docs/android.md`.
 
 ## Alur kerja: ticket desain (F-005)
 Sama untuk orang dan agent.

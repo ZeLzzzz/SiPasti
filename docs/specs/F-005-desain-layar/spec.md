@@ -8,7 +8,7 @@ Aplikasinya sudah jalan dengan tampilan polos. Tujuan di sini cuma satu: membuat
 3. Lihat hasilnya di Preview.
 4. Buka PR dengan screenshot sebelum dan sesudah. Hazel yang me-merge.
 
-Contoh lengkap dengan perintahnya ada di `README.md` bagian 6.
+Contoh lengkap dengan perintahnya ada di `CONTRIBUTING.md` bagian 6.
 
 ## Berlaku untuk semua ticket
 - Warna dan font diambil dari `MaterialTheme`, bukan kode warna yang ditulis di layar.

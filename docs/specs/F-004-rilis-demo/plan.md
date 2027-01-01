@@ -17,7 +17,7 @@ Batasnya 15 permintaan per menit untuk satu Wi-Fi. Satu alur dua barang = 2 kart
 - Satu jaringan berarti satu alamat IPv4, atau satu blok `/64` untuk IPv6. Yang disimpan hash-nya, dengan rahasia yang hanya ada di server.
 - Jawabannya `429` dengan `code` `DAILY_LIMIT`, dan `Retry-After` sampai pukul 00.00 WIB. Batas per menit tetap `429` tanpa `code`.
 - Angkanya dari `DAILY_LIMIT_TOTAL` (300) dan `DAILY_LIMIT_PER_NETWORK` (40) di `.env` server. Tanpa database, misalnya server di laptop, batas ini tidak berlaku.
-- Juri bisa memakai satu Wi-Fi yang sama. Kalau 40 terlalu sempit waktu penilaian, angkanya dinaikkan di server tanpa merilis ulang APK.
+- Kalau 40 terlalu sempit untuk satu Wi-Fi yang dipakai bersama, angkanya dinaikkan di server tanpa merilis ulang APK.
 
 ## File per ticket
 | Ticket | File dibuat / diubah |
