@@ -44,7 +44,7 @@
 - [ ] **AC-6 (rahasia):** Ketika `git ls-files` diperiksa, maka tidak ada APK, keystore, kata sandi, atau kunci API, dan kunci API tidak terlihat di video.
 
 ### T-022 — Perbaikan server dari tes HP
-- **Tujuan:** yang salah waktu dites di HP asli tidak muncul lagi saat dinilai juri.
+- **Tujuan:** yang salah waktu dites di HP asli tidak muncul lagi.
 - **Cara tes:** tes otomatis, ditambah beberapa pertanyaan ke model asli dengan barang yang sama seperti di HP.
 - **Bergantung pada:** T-017 · **Branch:** `fix/t-022-phone-test-server`
 
@@ -68,14 +68,14 @@
 - [x] **AC-5 (harga Shopee):** Ketika teks Share Shopee memuat harga, maka harganya tampil di kartu sebelum user bertanya.
 
 ### T-025 — Batas pertanyaan harian
-- **Tujuan:** saldo AI tidak habis sebelum penilaian selesai, walaupun kunci API-nya diambil orang dari APK publik (D-029).
+- **Tujuan:** pemakaian AI tetap terkendali sesudah APK-nya dibagikan (D-029).
 - **Cara tes:** tes otomatis di server dan aplikasi, lalu server uji dengan batas kecil.
 - **Bergantung pada:** T-019, T-020 · **Branch:** `feat/t-025-daily-limit`
 
 #### Acceptance criteria
-- [ ] **AC-1 (batas):** Ketika satu jaringan internet sudah mengirim 40 pertanyaan hari itu, atau semua orang bersama-sama sudah 300, maka pertanyaan berikutnya ditolak tanpa memanggil model dan mesin pencari.
-- [ ] **AC-2 (yang dihitung):** Ketika kartu barang dibuka, pantauan dicek, jempol dikirim, atau pertanyaannya ditolak sebelum diproses, maka hitungannya tidak bertambah.
-- [ ] **AC-3 (hari baru):** Ketika lewat pukul 00.00 WIB, maka hitungannya mulai dari nol. Ketika server dinyalakan ulang, hitungannya tidak hilang.
-- [ ] **AC-4 (pesan):** Ketika batasnya tercapai, maka aplikasi bilang jatah hari ini habis dan bisa dicoba lagi besok, bukan hitungan detik. Pertanyaannya tidak hilang, dan kartu, Riwayat, serta pantauan tetap bisa dipakai.
-- [ ] **AC-5 (angka):** Ketika angkanya diganti di `.env` server, maka batasnya ikut berubah. Pemakaian hari ini terlihat di `/health`.
-- [ ] **AC-6 (privasi):** Alamat internet user tidak disimpan apa adanya, dan hitungannya dihapus sesudah harinya lewat.
+- [x] **AC-1 (batas):** Ketika satu jaringan internet sudah mengirim 40 pertanyaan hari itu, atau semua orang bersama-sama sudah 300, maka pertanyaan berikutnya ditolak tanpa memanggil model dan mesin pencari.
+- [x] **AC-2 (yang dihitung):** Ketika kartu barang dibuka, pantauan dicek, jempol dikirim, atau pertanyaannya ditolak sebelum diproses, maka hitungannya tidak bertambah.
+- [x] **AC-3 (hari baru):** Ketika lewat pukul 00.00 WIB, maka hitungannya mulai dari nol. Ketika server dinyalakan ulang, hitungannya tidak hilang.
+- [x] **AC-4 (pesan):** Ketika batasnya tercapai, maka aplikasi bilang jatah hari ini habis dan bisa dicoba lagi besok, bukan hitungan detik. Pertanyaannya tidak hilang, dan kartu, Riwayat, serta pantauan tetap bisa dipakai.
+- [x] **AC-5 (angka):** Ketika angkanya diganti di `.env` server, maka batasnya ikut berubah. Pemakaian hari ini terlihat di `/health`.
+- [x] **AC-6 (privasi):** Alamat internet user tidak disimpan apa adanya, dan hitungannya dihapus sesudah harinya lewat.

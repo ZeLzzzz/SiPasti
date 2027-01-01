@@ -1,6 +1,6 @@
 # Backlog
 
-Baru pertama kali di sini? Baca [`README.md`](../README.md) dulu.
+Baru pertama kali di sini? Baca [`CONTRIBUTING.md`](../CONTRIBUTING.md) dulu.
 
 ## Siapa mengerjakan apa
 
@@ -60,7 +60,7 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 | T-020 | [Pantau harga: aplikasi](specs/F-006-pantau-harga/spec.md) | Hazel | kontrak di F-006 | `feat/t-020-price-watch-app` | done |
 | T-022 | [Perbaikan server dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017 | `fix/t-022-phone-test-server` | done |
 | T-023 | [Perbaikan aplikasi dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017, T-020 | `fix/t-023-phone-test-app` | done |
-| T-025 | [Batas pertanyaan harian](specs/F-004-rilis-demo/spec.md) | Hazel | T-019, T-020 | `feat/t-025-daily-limit` | ready |
+| T-025 | [Batas pertanyaan harian](specs/F-004-rilis-demo/spec.md) | Hazel | T-019, T-020 | `feat/t-025-daily-limit` | done |
 | T-010 | [APK release, gladi, dan video cadangan](specs/F-004-rilis-demo/spec.md) | Hazel, dibantu semua | semua ticket di atas | `build/t-010-release-demo` | in-progress |
 
 ### Berkas lomba
@@ -72,7 +72,7 @@ Ketentuannya di [PRD, bagian "Syarat lomba"](PRD.md#syarat-lomba). Nama berkas m
 | Proposal teknis | belum |
 | Poster | belum |
 | Video demonstrasi | belum direkam, naskahnya di [`demo.md`](demo.md) |
-| README sembilan bagian dan lisensi | belum |
+| README sembilan bagian dan lisensi | selesai |
 | Surat Pernyataan Orisinalitas | belum |
 | APK di GitHub Release | belum, sesudah T-025 |
 

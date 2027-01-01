@@ -107,7 +107,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-026 | MVVM; layar hanya menerima `UiState` dan fungsi, sehingga mendesain tidak pernah menyentuh logika | Sama dengan D-025 | Hazel / 2026-12-28 | F-001, F-005, G-008 |
 | D-027 | Satu tambahan backend: `POST /api/v1/feedback` untuk jempol dan masukan. Hapus, ganti nama, dan sematkan cukup di HP | Tim perlu tahu jawaban mana yang salah, dan semuanya jalan tanpa login | Hazel / 2026-12-29 | T-018, D-008 |
 | D-028 | Aksi agent yang menunggu persetujuan user: pantau harga. Agent hanya mengajukan, dan backend boleh ditambah untuk ini | Syarat wajib lomba, dan beneran berguna buat yang belanja | Hazel / 2027-01-01 | F-006, D-008 |
-| D-029 | Server membatasi 300 pertanyaan sehari untuk semua orang, dan 40 per jaringan internet | APK-nya publik, jadi kunci API di dalamnya bisa diambil siapa saja, dan tiap pertanyaan berbayar | Hazel / 2027-01-01 | T-025, D-008 |
+| D-029 | Server membatasi 300 pertanyaan sehari untuk semua orang, dan 40 per jaringan internet | Tiap pertanyaan berbayar, jadi pemakaian aplikasi publik perlu dibatasi | Hazel / 2027-01-01 | T-025, D-008 |
 
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |

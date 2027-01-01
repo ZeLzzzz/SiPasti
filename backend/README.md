@@ -39,7 +39,7 @@ backend/
 Needs Node.js 22 or newer. PostgreSQL and API keys are optional.
 
 ```bash
-git clone -b feat/backend https://github.com/ZeLzzzz/SiPasti.git
+git clone https://github.com/ZeLzzzz/SiPasti.git
 cd SiPasti/backend
 npm ci
 cp .env.example .env

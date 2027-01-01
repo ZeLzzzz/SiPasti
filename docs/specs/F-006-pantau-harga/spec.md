@@ -53,7 +53,7 @@
 - [x] **AC-7 (panel Share):** Ketika chat dibuka lewat panel Share, maka kartu pengajuan dan tombolnya sama dengan di aplikasi.
 
 ### T-021 — Desain kartu pengajuan dan Pantauan harga
-- **Tujuan:** langkah persetujuannya paling jelas di layar, karena itu yang dicari juri.
+- **Tujuan:** langkah persetujuannya paling jelas di layar, karena di situ user memegang kendali.
 - **Cara tes:** Preview semua keadaan, dan screenshot sebelum dan sesudah di PR.
 - **Bergantung pada:** T-020 · **Branch:** `style/t-021-price-watch`
 - **File:** `ui/chat/WatchProposalCard.kt`, `ui/home/WatchList.kt`
