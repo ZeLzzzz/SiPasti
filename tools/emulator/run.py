@@ -1192,188 +1192,6 @@ def previews():
     assert PACKAGE not in crashes, crashes
 
 
-def repro_proposal_dialog():
-    """Putaran pendek: cek dialog Ubah + Batal + Setujui, keyboard chat, panel Share, dan font 200%."""
-    fake_server.Handler.reset_watches()
-    shell(f"pm clear {PACKAGE}")
-    open_app()
-    tap("Mulai")
-    wait("Belum ada riwayat")
-    tap("Chat dengan SiPasti")
-    wait("Share barang dari")
-
-    ask("jawaban superpanjang")
-    ask("kabarin kalau turun")
-    header_bottom = node_bounds("Kembali", exact=True)[3]
-    input_top = edit_text_bounds()[1]
-    assert_in_visible_chat(
-        [
-            ("Logitech Pebble 2", False),
-            ("Harga sekarang Rp373.000", False),
-            ("Setujui", True),
-            ("Ubah", True),
-            ("Nggak usah", True),
-        ],
-        header_bottom,
-        input_top,
-    )
-    gone("Ke pesan terbaru")
-    before_y = node_bounds("Harga sekarang Rp373.000")[1]
-    shot("96a-ubah-sebelum")
-
-    tap("Ubah")
-    wait("Ubah pantauan harga")
-    clear_watch_price()
-    write("340000")
-    assert keyboard_shown(), "Keyboard seharusnya terbuka saat mengisi batas harga di dialog Ubah"
-    wait("Kabari kalau Rp340.000 atau kurang")
-    shot("96b-ubah-keyboard")
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
-    assert not keyboard_shown(), "Keyboard seharusnya sudah tertutup"
-    tap("30 hari")
-    shot("96c-ubah-dialog")
-    tap("Batal")
-    time.sleep(1)
-    after_batal_y = node_bounds("Harga sekarang Rp373.000")[1]
-    assert abs(after_batal_y - before_y) <= 20, f"Kartu bergeser sesudah Batal: {before_y} -> {after_batal_y}"
-    assert_in_visible_chat(
-        [("Setujui", True), ("Ubah", True), ("Nggak usah", True)],
-        header_bottom,
-        input_top,
-    )
-    gone("Ke pesan terbaru")
-    shot("96d-ubah-batal")
-
-    tap("Ubah")
-    wait("Ubah pantauan harga")
-    clear_watch_price()
-    write("340000")
-    assert keyboard_shown()
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
-    assert not keyboard_shown()
-    tap("30 hari")
-    tap("Setujui")
-    if SDK >= 33:
-        wait("Allow", seconds=20, exact=True)
-        tap("Allow")
-    wait("Dipantau")
-    time.sleep(1)
-    shot("96e-ubah-disetujui")
-    assert_in_visible_chat(
-        [
-            ("Logitech Pebble 2", False),
-            ("Dipantau", True),
-            ("Cek pertama Rp373.000", False),
-            ("Dicek barusan", False),
-        ],
-        header_bottom,
-        input_top,
-    )
-    gone("Ke pesan terbaru")
-
-    # Keyboard chat sendiri tetap mengangkat kolom ketik, lalu turun tanpa menggeser kartu.
-    chat_input = edit_text_bounds()
-    shell(f"input tap {(chat_input[0] + chat_input[2]) // 2} {(chat_input[1] + chat_input[3]) // 2}")
-    time.sleep(1)
-    assert keyboard_shown()
-    lifted_input_top = edit_text_bounds()[1]
-    assert lifted_input_top < input_top - 300, f"Kolom ketik chat tidak naik: {input_top} -> {lifted_input_top}"
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
-    assert not keyboard_shown()
-    assert_in_visible_chat(
-        [
-            ("Logitech Pebble 2", False),
-            ("Dipantau", True),
-            ("Cek pertama Rp373.000", False),
-            ("Dicek barusan", False),
-        ],
-        header_bottom,
-        input_top,
-    )
-    gone("Ke pesan terbaru")
-
-    # Panel Share sesudah percakapan panjang: Ubah + Batal, lalu Setujui di kartu.
-    shop()
-    share(SHARE_1)
-    wait("Tutup panel")
-    wait("Moondrop")
-    ask("kabarin di panel")
-    for _ in range(4):
-        if any(t == "Nggak usah" for t, _, _ in nodes()):
-            break
-        shell("input swipe 540 1300 540 1000 400")
-        time.sleep(1)
-    panel_header_bottom = node_bounds("Tutup", exact=True)[3]
-    panel_input_top = edit_text_bounds()[1]
-    panel_before_y = node_bounds("Harga sekarang Rp373.000")[1]
-    tap("Ubah")
-    wait("Ubah pantauan harga")
-    clear_watch_price()
-    write("340000")
-    assert keyboard_shown()
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
-    assert not keyboard_shown()
-    tap("Batal")
-    time.sleep(1)
-    panel_after_batal_y = node_bounds("Harga sekarang Rp373.000")[1]
-    assert abs(panel_after_batal_y - panel_before_y) <= 20, (
-        f"Kartu panel Share bergeser sesudah Batal: {panel_before_y} -> {panel_after_batal_y}"
-    )
-    gone("Ke pesan terbaru")
-    tap("Setujui")
-    wait("Dipantau")
-    time.sleep(1)
-    shot("93b-pantau-panel-share-disetujui")
-    assert_in_visible_chat(
-        [
-            ("Logitech Pebble 2", False),
-            ("Dipantau", True),
-            ("Cek pertama Rp373.000", False),
-            ("Dicek barusan", False),
-        ],
-        panel_header_bottom,
-        panel_input_top,
-    )
-    gone("Ke pesan terbaru")
-    tap("Tutup")
-    closed("tombol Tutup sesudah cek panel Share")
-
-    # Font 200%: status dan cek pertama tetap terlihat sesudah Setujui dari dialog Ubah.
-    open_app()
-    shell("settings put system font_scale 2.0")
-    time.sleep(3)
-    ask("kabarin lagi ya")
-    scroll_to("Ubah")
-    header_200 = node_bounds("Kembali", exact=True)[3]
-    input_200 = edit_text_bounds()[1]
-    tap("Ubah")
-    wait("Ubah pantauan harga")
-    clear_watch_price()
-    write("340000")
-    assert keyboard_shown()
-    shell("input keyevent KEYCODE_BACK")
-    time.sleep(1)
-    assert not keyboard_shown()
-    tap("Setujui")
-    wait("Dipantau")
-    time.sleep(1)
-    shot("96f-ubah-font-200-disetujui")
-    assert_in_visible_chat(
-        [
-            ("Dipantau", True),
-            ("Cek pertama Rp373.000", False),
-        ],
-        header_200,
-        input_200,
-    )
-    shell("settings put system font_scale 1.0")
-    time.sleep(3)
-
-
 if __name__ == "__main__":
     SDK = int(shell("getprop ro.build.version.sdk"))
     server = fake_server.start()
@@ -1392,7 +1210,17 @@ if __name__ == "__main__":
     while float(shell("cat /proc/loadavg").split()[0]) > 4 and time.time() < end:
         time.sleep(5)
     try:
-        repro_proposal_dialog()
+        flow()
+        error_flow(server)
+        share_panel()
+        chat_actions()
+        price_watch()
+        phone_test_fixes()
+        full_screen()
+        # Preview tidak bergantung pada versi Android, jadi cukup sekali.
+        if SDK == 35:
+            previews()
+        missing_key()
     except Exception:
         shot("GAGAL")
         raise
