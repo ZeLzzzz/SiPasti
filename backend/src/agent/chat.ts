@@ -33,6 +33,17 @@ const MAX_CARDS = 10;
 /** Added when the answer offers a product nobody bought or rated yet, and does not say this itself. */
 const STAY_INSIDE = "\n\nAda toko yang belum punya rating dan penjualan, jadi bayar dan chat-nya di dalam Tokopedia aja.";
 const SAYS_STAY_INSIDE = /(?:bayar|transaksi|chat)[^.\n]{0,60}(?:tokopedia|toko online|aplikasi)/i;
+const MISSING_PROPOSAL_FALLBACK = "Kartu pengajuan pantau harga belum berhasil dibuat, coba minta lagi ya.";
+const EXPLAINS_HOW_OR_OFFERS =
+  /\b(?:cara\s+kerja|caranya|nanti\s+(?:setelah|kalau|jika|bila)|biasanya|misalnya)\b|\b(?:mau|ingin|perlu|boleh)\s+(?:aku\s+|ku)?(?:meng)?(?:ajukan|siap(?:kan|in)|pantau|kabar(?:i|in))/i;
+const NEGATED_PROPOSAL =
+  /\b(?:nggak|enggak|gak|ga|tidak|belum|bukan|jangan|gagal)\s+(?:bisa\s+)?(?:aku\s+|ku)?(?:meng)?(?:aju(?:kan|in)|siap(?:kan|in)|menyiap(?:kan|in)|buat(?:kan)?|dibuat|diajukan|disiapkan|muncul|pantau|kabar(?:i|in))/i;
+const CLAIMS_CARD =
+  /(?<!\bbisa\s+)\b(?:tekan|klik|pencet|ketuk|pilih|tap)\b[^.!?\n]{0,20}\bsetujui\b|\b(?:tinggal|silakan|coba|yuk|ayo)\s+(?:kamu\s+)?setujui\b|\bsetujui\b[^.!?\n]{0,25}\b(?:di\s+)?kartu(?:nya)?\b|\b(?:cek|lihat|ubah\b[^.!?\n]{0,20}\bdi)\s+kartu(?:nya)?\s+di\s+bawah\b|\b(?:begitu|setelah|sesudah)\s+(?:kamu\s+)?setujui\b|\b(?:pengajuan|kartu(?:\s+pengajuan)?)(?:nya)?\s+(?:sudah|udah|baru)?\s*(?:siap|muncul|(?:ada\s+)?di\s+bawah(?!\s*(?:rp|\d)))\b/i;
+const CLAIMS_CREATED =
+  /\b(?:aku|saya|sudah|udah|baru)\s+(?:sudah\s+|udah\s+|baru\s+)?(?:(?:ku)?(?:meng)?aju(?:kan|in)|(?:ku)?(?:men)?siap(?:kan|in)|(?:ku)?(?:mem)?buat(?:kan)?)\s+(?:pengajuan|pantauan)\b|\b(?:kusiap(?:kan|in)|kuaju(?:kan|in)|kubuat(?:kan)?)\s+(?:pengajuan|pantauan)(?:nya)?\b|\b(?:pengajuan|pantauan)(?:\s+pantauan)?(?:nya)?(?:\s+harga)?\b[^.!?\n]{0,45}\b(?:sudah|udah)\s+(?:ku)?(?:siap(?:kan|in)?|buat(?:kan)?|dibuat|disiapkan|diajukan|muncul)\b/i;
+const CLAIMS_PROMISE = /(?<!\bbisa\s+)\b(?:ku|(?:aku|saya)\s+(?:(?:bakal|akan|pasti|langsung)\s+)?)(?:pantau|kabar(?:i|in))\b/i;
+const POINTS_TO_CARD = /\b(?:setujui|kartu\s+(?:di\s+bawah|pengajuan)|ubah\b[^.!?\n]{0,25}\bdi\s+kartu)\b/i;
 /** When the model did not name any products. */
 const MAX_GUESSED_CARDS = 4;
 
@@ -49,7 +60,7 @@ function systemPrompt(): string {
 Kamu bebas menentukan caranya, termasuk tanya balik atau langsung jawab kalau cuma ngobrol. Link di pesan user sudah dibukakan. Cek dulu hal yang menentukan jawaban, jangan menebak; panggil beberapa alat sekaligus kalau bisa. Kalau jawabannya tergantung satu hal soal user, tanyakan, sambil kasih yang sudah bisa kamu simpulkan.
 
 Soal fakta:
-- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu. Kalau di halaman Shopee tertulis harga dari teks Share user, pakai angka itu untuk membandingkan, sambil bilang itu harga yang terlihat saat user share (bisa beda tergantung varian).
+- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu. Kalau di halaman Shopee tertulis harga dari teks Share user, pakai angka itu untuk membandingkan, sambil bilang itu harga yang terlihat saat user share (bisa beda tergantung varian). Kalau halaman toko punya harga publik sendiri dan tertulis baris "Harga di teks Share aplikasi user", keduanya bisa sama-sama benar (misalnya promo akun atau harga berubah): saat membahas harga, sebut keduanya dalam satu kalimat singkat beserta alasan mengapa bisa beda tanpa menebak nama promonya, dan jangan pernah bilang harga user salah atau tidak tampil. Kalau baris itu tidak ada, jangan bahas harga teks Share atau promo akun. Soal kemahalan dan budget ikut harga yang dilihat user di aplikasinya; membandingkan dengan barang lain ikut harga publik.
 - Kalau user melampirkan dua barang (di pesan ini atau sebelumnya) lalu tanya "mending mana?" atau minta membandingkan: bandingkan langsung kedua barang yang dia lampirkan itu dan putuskan di antara keduanya. Barang lain dari pencarian cuma boleh disebut singkat sesudahnya kalau memang ada yang jauh lebih pas, jangan sampai menggantikan salah satu barang yang dia tanya.
 - Hasil pencarian cuma cuplikan, sering terpotong atau soal barang lain. Kalau faktanya menentukan, buka halamannya dulu.
 - Yang tidak ketemu, bilang tidak ketemu. "Halamannya tidak menyebut X" beda dari "barangnya tidak punya X".
@@ -74,8 +85,8 @@ Kalau user minta dicarikan barang:
 - Barang di @KARTU tampil sebagai kartu di bawah jawabanmu, lengkap dengan toko dan link. Jadi jangan menulis link, dan sebut nama pendeknya, bukan kodenya.
 
 Kalau user mau nunggu harga turun atau minta dikabari kalau barangnya lebih murah:
-- Cek dulu harga sekarang. Kalau harga sekarang sudah sama atau di bawah batas yang dia sebut (misalnya dia minta di bawah 500 ribu padahal harganya 373 ribu), jangan panggil ajukan_pantauan sama sekali; cukup jawab langsung bahwa harganya sekarang sudah masuk batasnya.
-- Kalau memang masih di atas batasnya, pakai ajukan_pantauan sekali saja untuk satu barang Tokopedia. Kalau user minta warna, ukuran, atau tipe tertentu yang beda dari varian bawaan link, isi varian sesuai daftar varian di halaman. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu.
+- Cek dulu harga sekarang. Kalau harga sekarang sudah sama atau di bawah batas yang dia sebut (misalnya dia minta di bawah 500 ribu padahal harganya 373 ribu), jangan panggil ajukan_pantauan sama sekali; cukup jawab langsung bahwa harganya sekarang sudah masuk batasnya. Kalau ada baris "Harga di teks Share aplikasi user" dan harga di aplikasinya sudah sama atau di bawah batas yang dia sebut, sampaikan itu dulu dan jangan ajukan pantauan kecuali dia tetap memintanya.
+- Kalau memang masih di atas batasnya, wajib panggil alat ajukan_pantauan sekali saja untuk satu barang Tokopedia; kartu pengajuan cuma muncul kalau ajukan_pantauan benar-benar dipanggil di pesan ini, jadi jangan pernah menulis sudah mengajukan pantauan atau menyuruh tekan Setujui tanpa memanggil alatnya. Kalau user minta warna, ukuran, atau tipe tertentu yang beda dari varian bawaan link, isi varian sesuai daftar varian di halaman. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu. Cuma kalau ada beda dengan harga di aplikasi user, jelaskan singkat bahwa SiPasti cuma bisa memantau harga publiknya tanpa promo akunnya.
 - Jangan pernah mengajukan pantauan kalau user tidak minta. Kalau di [Catatan aplikasi] pantauannya sudah ditolak user, jangan ajukan pantauan yang sama lagi tanpa diminta. Kalau harga barang Tokopedia di atas budget user, @SARAN boleh menawarkan "pantau harganya".
 - Pengajuan baru dari ajukan_pantauan belum berjalan sebelum user menekan Setujui di kartu, jadi jangan bilang pengajuan baru sudah dipantau. Tapi kalau [Catatan aplikasi] sudah mencatat status pantauan di chat ini (misalnya sedang dipantau, ditolak, tercapai, tidak tersedia, atau selesai), ikuti catatan itu untuk menjawab user.
 - Di Beranda SiPasti bagian "Pantauan harga" cuma ada daftar pantauan yang sudah disetujui, dengan dua tombol saja: "Cek sekarang" dan "Berhenti". Tidak ada tombol untuk membuat pantauan baru atau mengubah batas harga di Beranda.
@@ -231,7 +242,15 @@ function reminder(state: ChatState, watches: WatchRow[], now: Date): string {
   const opened = Object.entries(state.products).filter(([, item]) => item.opened);
   const products =
     opened.length > 0
-      ? `Barang yang sudah dibuka: ${opened.map(([id, { card }]) => `${id} = ${card.title.slice(0, 90)} (${card.url})`).join("; ")}`
+      ? `Barang yang sudah dibuka: ${opened
+          .map(([id, { card, shared_price_idr }]) => {
+            const appNote =
+              shared_price_idr != null && card.price_idr != null && shared_price_idr !== card.price_idr
+                ? `, harga publik ${rupiah(card.price_idr)}, di aplikasi user saat share ${rupiah(shared_price_idr)}`
+                : "";
+            return `${id} = ${card.title.slice(0, 90)} (${card.url}${appNote})`;
+          })
+          .join("; ")}`
       : "";
   const watchNotes = describeSessionWatches(watches, now, hasWatchProposalInHistory(state.messages));
   return [products, watchNotes].filter(Boolean).join("\n\n");
@@ -324,11 +343,53 @@ async function checkForgotten(ids: string[], turn: Turn) {
   };
 }
 
+function sentenceClaimsMissingProposal(sentence: string, hasActiveWatch: boolean): boolean {
+  const trimmed = sentence.trim();
+  if (!trimmed || trimmed.endsWith("?")) return false;
+  if (EXPLAINS_HOW_OR_OFFERS.test(trimmed) || NEGATED_PROPOSAL.test(trimmed)) return false;
+  if (CLAIMS_CARD.test(trimmed) || CLAIMS_CREATED.test(trimmed)) return true;
+  return !hasActiveWatch && CLAIMS_PROMISE.test(trimmed);
+}
+
+/** True when an answer points to a proposal card or promises price alerts that do not exist yet. */
+export function claimsMissingProposal(
+  text: string,
+  hasProposal: boolean,
+  sessionWatches: readonly Pick<WatchRow, "status" | "expires_at">[],
+  now: Date = new Date(),
+): boolean {
+  if (hasProposal) return false;
+  if (sessionWatches.some((w) => w.status === "proposed" && w.expires_at.getTime() > now.getTime())) return false;
+  const hasActiveWatch = sessionWatches.some((w) => w.status === "active");
+  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => sentenceClaimsMissingProposal(sentence, hasActiveWatch));
+}
+
+function stripMissingProposalClaims(text: string, hasActiveWatch: boolean): string {
+  const kept = text
+    .split(/\n+/)
+    .map((para) =>
+      para
+        .split(/(?<=[.!?])\s+/)
+        .filter((sentence) => !sentenceClaimsMissingProposal(sentence, hasActiveWatch) && !POINTS_TO_CARD.test(sentence))
+        .join(" ")
+        .trim(),
+    )
+    .filter(Boolean)
+    .join("\n\n");
+  return kept ? `${kept}\n\n${MISSING_PROPOSAL_FALLBACK}` : MISSING_PROPOSAL_FALLBACK;
+}
+
 /**
  * Holds the answer against what is known of the products. Models offer broken ones to reach the
- * number asked for, and like to say that nothing has a rating.
+ * number asked for, like to say that nothing has a rating, and occasionally claim a watch card
+ * without calling ajukan_pantauan.
  */
-function checkOffer({ text, cardIds, brokenIds }: ReturnType<AnswerText["finish"]>, turn: Turn) {
+function checkOffer(
+  { text, cardIds, brokenIds }: ReturnType<AnswerText["finish"]>,
+  turn: Turn,
+  sessionWatches: WatchRow[],
+  now: Date,
+) {
   const broken = brokenIds.filter((id) => cardIds?.includes(id) && turn.products[id]);
   if (broken.length > 0) {
     const names = broken.map((id) => shortName(turn.products[id].card)).join("; ");
@@ -336,17 +397,31 @@ function checkOffer({ text, cardIds, brokenIds }: ReturnType<AnswerText["finish"
       log: `${broken.length} broken products offered`,
       steps: ["Menyaring barang yang rusak", "Barang yang rusak sudah disaring"],
       fix: `kamu menawarkan barang yang rusak: ${names}. Tulis ulang jawabannya dari awal tanpa menawarkannya, dengan barang lain yang sudah dicek dan cocok, atau sebut jumlah yang memang ada. Barang itu tetap ditulis di @RUSAK.`,
+      allowWatchTool: false,
     };
   }
 
   const known = [...turn.opened].map((id) => turn.products[id].card);
   const offered = [...new Set(cardIds ?? [])].flatMap((id) => (turn.opened.has(id) ? [turn.products[id].card] : [])).slice(0, MAX_CARDS);
   const mistake = findRatingMistake(text, known, offered);
-  return mistake && {
-    log: `ratings: ${mistake}`,
-    steps: ["Mencocokkan rating di jawaban", "Rating sudah dicocokkan"],
-    fix: `jawabanmu salah soal rating. Yang benar: ${mistake}. Tulis ulang jawabannya dari awal dengan rating yang benar dan barang yang sama di @KARTU.`,
-  };
+  if (mistake) {
+    return {
+      log: `ratings: ${mistake}`,
+      steps: ["Mencocokkan rating di jawaban", "Rating sudah dicocokkan"],
+      fix: `jawabanmu salah soal rating. Yang benar: ${mistake}. Tulis ulang jawabannya dari awal dengan rating yang benar dan barang yang sama di @KARTU.`,
+      allowWatchTool: false,
+    };
+  }
+
+  if (claimsMissingProposal(text, turn.proposal != null, sessionWatches, now)) {
+    return {
+      log: "missing watch proposal",
+      steps: ["Menyiapkan kartu pantau harga", "Kartu pantau harga sudah dicek"],
+      fix: `jawabanmu menyebut pengajuan pantau harga atau tombol Setujui, padahal alat ajukan_pantauan belum dipanggil sehingga kartunya tidak ada. Kalau user memang meminta pantau harga, panggil ajukan_pantauan sekarang dulu lalu tulis ulang jawabanmu dari awal. Kalau user tidak meminta pantau harga atau syaratnya tidak terpenuhi, tulis ulang jawabanmu tanpa menyebut pengajuan atau tombol Setujui.`,
+      allowWatchTool: turn.canProposeWatch,
+    };
+  }
+  return null;
 }
 
 /** The pages to list under the answer: a card already leads to its product and the reviews of it. */
@@ -471,13 +546,14 @@ export async function runChat(
     const written: ModelMessage[] = [];
 
     /** Lets the model work until it has answered, or until it wrote a wrong comparison of prices. */
-    const write = async (messages: ModelMessage[], onMistake: "stop" | "explain") => {
+    const write = async (messages: ModelMessage[], onMistake: "stop" | "explain", allowWatchTool = false) => {
       const stop = new AbortController();
       const gate = new PriceGate(
         () => turn.products,
         onMistake,
         () => [
           ...(turn.proposal ? [turn.proposal.targetPriceIdr] : []),
+          ...Object.values(turn.products).flatMap((item) => (item.shared_price_idr != null ? [item.shared_price_idr] : [])),
           ...sessionWatches.flatMap((w) => [w.target_price_idr, ...(w.last_price_idr != null ? [w.last_price_idr] : [])]),
         ],
       );
@@ -486,24 +562,29 @@ export async function runChat(
       const show = (delta: string) => {
         if (delta) onEvent({ type: "text", delta });
       };
+      const allTools = createTools(turn);
+      const tools = onMistake === "explain" && allowWatchTool ? { ajukan_pantauan: allTools.ajukan_pantauan } : allTools;
       const result = streamText({
         model,
         system: systemPrompt(),
         messages,
-        tools: createTools(turn),
+        tools,
         temperature: 0.3,
         maxRetries: 1,
         abortSignal: AbortSignal.any([over, stop.signal]),
         stopWhen: stepCountIs(limits.steps),
-        ...(onMistake === "explain" ? { toolChoice: "none" as const } : {}),
+        ...(onMistake === "explain" && !allowWatchTool ? { toolChoice: "none" as const } : {}),
         prepareStep: ({ stepNumber, messages: soFar }) => {
           const late = stepNumber > 0 && (stepNumber >= limits.steps - 1 || Date.now() - started > (isUnchecked(turn) ? limits.researchMs + LAST_ROUND_MS : limits.researchMs));
           const watchTarget = turn.proposal?.targetPriceIdr ?? null;
           const budgetAmounts = watchTarget == null ? userAmounts : userAmounts.filter((amount) => amount !== watchTarget);
           const prices = describePrices(turn.products, budgetAmounts);
+          const proposalAppPrice = turn.proposal
+            ? Object.values(turn.products).find((item) => item.card.url === turn.proposal!.product.url)?.shared_price_idr
+            : undefined;
           const watchPriceHint =
             turn.proposal && turn.proposal.product.price_idr != null
-              ? `Untuk pengajuan pantau harga (${shortName(turn.proposal.product)}): harga sekarang ${rupiah(turn.proposal.product.price_idr)}, yaitu ${rupiah(turn.proposal.product.price_idr - turn.proposal.targetPriceIdr)} di atas batas pantauan ${rupiah(turn.proposal.targetPriceIdr)} (jangan tulis "kurang dari batas").`
+              ? `Untuk pengajuan pantau harga (${shortName(turn.proposal.product)}): harga ${proposalAppPrice != null && proposalAppPrice !== turn.proposal.product.price_idr ? "publik " : ""}sekarang ${rupiah(turn.proposal.product.price_idr)}, yaitu ${rupiah(turn.proposal.product.price_idr - turn.proposal.targetPriceIdr)} di atas batas pantauan ${rupiah(turn.proposal.targetPriceIdr)} (jangan tulis "kurang dari batas")${proposalAppPrice != null && proposalAppPrice !== turn.proposal.product.price_idr ? `; harga di aplikasi user saat share ${rupiah(proposalAppPrice)} dan promo akun tidak ikut terpantau` : ""}.`
               : "";
           const priceLines = [prices, watchPriceHint].filter(Boolean).join("\n");
           const attachedHint = describeAttached(turn.products);
@@ -561,15 +642,17 @@ export async function runChat(
             log: `measures: ${gate.mistake}`,
             steps: ["Mencocokkan angka di jawaban", "Angkanya sudah dicocokkan"],
             fix: `jawabanmu dihentikan karena salah membandingkan ukuran. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan urutan yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+            allowWatchTool: false,
           }
         : {
             log: `prices: ${gate.mistake}`,
             steps: ["Menghitung ulang harganya", "Harganya sudah dihitung ulang"],
             fix: `jawabanmu dihentikan karena salah membandingkan harga. Yang benar: ${gate.mistake}. Tulis ulang jawabannya dari awal dengan angka yang benar, termasuk kesimpulannya kalau ikut berubah.`,
+            allowWatchTool: false,
           }
       : failure || Date.now() - started > limits.totalMs - REWRITE_MS
         ? null
-        : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn);
+        : (await checkForgotten(answer.finish().cardIds ?? [], turn)) ?? checkOffer(answer.finish(), turn, sessionWatches, now);
     const draft = answer.finish();
     const broken = new Set(draft.brokenIds);
     if (problem) {
@@ -588,6 +671,7 @@ export async function runChat(
           { role: "user", content: `[Dari aplikasi: ${problem.fix} Jangan menyebut kesalahan ini. Baris terakhirnya tetap @RUSAK, @KARTU, dan @SARAN, dengan jumlah kode sesuai permintaan user.]` },
         ],
         "explain",
+        "allowWatchTool" in problem && Boolean(problem.allowWatchTool),
       ));
       onStep({ id, status: "done", message: problem.steps[1] });
     }
@@ -603,6 +687,15 @@ export async function runChat(
     // An answer that broke off is not among the finished steps.
     if (failure || log.cut) written.push({ role: "assistant", content: finalText });
     else if (gate.mistake) written.splice(-1, 1, { role: "assistant", content: finalText });
+
+    if (claimsMissingProposal(finalText, turn.proposal != null, sessionWatches, now)) {
+      const hasActiveWatch = sessionWatches.some((w) => w.status === "active");
+      finalText = stripMissingProposalClaims(finalText, hasActiveWatch);
+      onEvent({ type: "reset" });
+      onEvent({ type: "text", delta: finalText });
+      if (written.at(-1)?.role === "assistant") written.splice(-1, 1, { role: "assistant", content: finalText });
+      else written.push({ role: "assistant", content: finalText });
+    }
 
     const chosen = chooseCards(finalText, cardIds, draft.cardIds, turn).filter((id) => !broken.has(id));
     const cards = await buildCards(chosen, turn);

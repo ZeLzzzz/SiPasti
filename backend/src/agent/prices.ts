@@ -77,9 +77,15 @@ export function describePrices(products: Products, userAmounts: number[]): strin
     lines.push(`${id} kisaran harga: ${rupiah(card.price_min_idr!)} sampai ${rupiah(card.price_max_idr!)}.`);
   }
   for (const amount of priced.length > 0 ? userAmounts : []) {
-    const each = priced.map(([id, { card }]) => {
-      const left = amount - card.price_idr!;
-      return `${id} ${left >= 0 ? `sisa ${rupiah(left)}` : `kurang ${rupiah(-left)}`}`;
+    const each = priced.map(([id, { card, shared_price_idr }]) => {
+      const pubLeft = amount - card.price_idr!;
+      const pubText = pubLeft >= 0 ? `sisa ${rupiah(pubLeft)}` : `kurang ${rupiah(-pubLeft)}`;
+      if (shared_price_idr != null && shared_price_idr !== card.price_idr) {
+        const appLeft = amount - shared_price_idr;
+        const appText = appLeft >= 0 ? `sisa ${rupiah(appLeft)}` : `kurang ${rupiah(-appLeft)}`;
+        return `${id} ${appText} dari harga di aplikasi user ${rupiah(shared_price_idr)} (dari harga publik ${rupiah(card.price_idr!)}: ${pubText})`;
+      }
+      return `${id} ${pubText}`;
     });
     lines.push(`Dari ${rupiah(amount)} yang disebut user: ${each.join(", ")}.`);
   }
@@ -172,7 +178,11 @@ export function findPriceMistake(
   const offer = sentence.match(CHEAPER_ONE);
   if (offer && !THAN.test(offer[0])) {
     // Lists hold so many prices that "sisa budget Rp500.000" would equal one of them.
-    const known = new Set(Object.values(products).filter((item) => item.opened).map((item) => item.card.price_idr));
+    const known = new Set(
+      Object.values(products)
+        .filter((item) => item.opened)
+        .flatMap((item) => [item.card.price_idr, item.shared_price_idr]),
+    );
     const named = findAmounts(before).filter((a) => a.per === null && known.has(a.value)).map((a) => a.value);
     const offered = findAmounts(sentence.slice(offer.index! + offer[0].length)).find((a) => known.has(a.value))?.value;
     const limit = offer[1] ? Math.min(...named) : Math.max(...named);
@@ -209,7 +219,9 @@ export function findPriceMistake(
       gap &&
       start != null &&
       !b.written &&
-      (Object.values(products).some((item) => item.card.price_idr === start + sign * gap.value) ||
+      (Object.values(products).some(
+        (item) => item.card.price_idr === start + sign * gap.value || item.shared_price_idr === start + sign * gap.value,
+      ) ||
         extraPrices.some((price) => price === start + sign * gap.value))
     ) {
       continue;

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeSessionWatches } from "../src/agent/chat.js";
+import { claimsMissingProposal } from "../src/agent/chat.js";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { PostgresSessionStore } from "../src/db/sessionStore.js";
@@ -1320,5 +1321,306 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
     const lastSentNamed = JSON.stringify(llmNamed.requests.at(-1)!.messages.at(-1));
     expect(lastSentNamed).toContain("Rp65.000 di atas batas pantauan Rp500.000");
     expect(lastSentNamed).not.toContain("kurang Rp65.000");
+  });
+
+  it("Tokopedia app share price: shows both prices to model, keeps public card/watch, persists across turns, and guards watch proposals", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+    const shortUrl = "https://tk.tokopedia.com/YSJ9XLed4s/";
+    const parentUrl = "https://www.tokopedia.com/logitech-indonesia/logitech-pebble-2-m350s-1729688092530870512";
+    const samePriceVariantsHtml = TOKOPEDIA_HTML
+      .replace('"name": "Moondrop CHU 2 DSP In Ear Monitor Earphone"', '"name": "Logitech Pebble 2 M350s"')
+      .replace('"productID": "1730999001"', '"productID": "9999999999"')
+      .replace('"value": 565000', '"value": 373000')
+      .replaceAll('"price": 565000', '"price": 373000')
+      .replaceAll('"price": 449000', '"price": 373000')
+      .replaceAll('"price": 499000', '"price": 373000')
+      .replace('"optionName": ["DSP"]', '"optionName": ["White"]')
+      .replace('"optionName": ["NON DSP"]', '"optionName": ["Rose"]')
+      .replace('"optionName": ["CHU 3 Black Jack 3.5"]', '"optionName": ["Graphite"]');
+
+    const promoShare = `Ada diskon 30% jadi Rp348.000, nih. Cek di Tokopedia sebelum diskonnya habis! ${shortUrl}`;
+    const sameShare = `Ada diskon 25% jadi Rp373.000, nih. Cek di Tokopedia! ${shortUrl}`;
+
+    const pebbleWeb = (url: string) => {
+      if (url === shortUrl) return new Response(null, { status: 302, headers: { location: parentUrl } });
+      if (url === parentUrl) return new Response(samePriceVariantsHtml, { headers: { "Content-Type": "text/html" } });
+      if (url === TOKOPEDIA_URL) return new Response(TOKOPEDIA_HTML, { headers: { "Content-Type": "text/html" } });
+      return new Response("", { status: 404 });
+    };
+
+    // 1. Promo share (Rp348.000 vs public Rp373.000): card stays Rp373.000, model sees one line right after Harga with Rp25.000 diff.
+    const llmTurn1 = stubLlm({
+      web: pebbleWeb,
+      steps: ["Cocok buat laptopmu. Di aplikasimu Rp348.000, di halaman publik Rp373.000.\n@KARTU: BRG1\n@SARAN:"],
+    });
+    const turn1 = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { message: "ini cocok gak?", links: [{ url: shortUrl, text: promoShare }] },
+        })
+      ).json(),
+    );
+    expect(turn1.cards[0]).toMatchObject({ price_idr: 373_000 });
+    const openedText = String(llmTurn1.requests[0].messages.find((m) => m.role === "tool")?.content ?? "");
+    expect(openedText).toMatch(/Harga[^\n]*Rp373\.000\nHarga di teks Share aplikasi user: Rp348\.000 \(Rp25\.000 lebih murah dari harga publik Rp373\.000/);
+
+    // 2. Turn 2 in same chat (no links/share text sent): app price is remembered, limit 320rb proposes watch on public price 373rb with promo disclaimer.
+    const llmTurn2 = stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 320_000, varian: "White" } }] },
+        "Siap, pengajuan untuk White Rp320.000 (pantauan cuma cek harga publik Rp373.000 tanpa promo akunmu).\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const turn2 = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { session_id: turn1.session_id, message: "kemahalan, kabarin kalau yang White di bawah 320 ribu" },
+        })
+      ).json(),
+    );
+    expect(turn2.proposal).toMatchObject({
+      target_price_idr: 320_000,
+      product: { variant: "White", price_idr: 373_000 },
+    });
+    expect(JSON.stringify(llmTurn2.requests[0].messages)).toContain("Rp348.000");
+    const watchToolText = llmTurn2.toolResults().at(-1)!;
+    expect(watchToolText).toContain("Rp348.000");
+    expect(watchToolText).toContain("promo");
+
+    // 3. New chat with promo (Rp348.000) and limit Rp350.000: app price already meets limit -> ajukan_pantauan refuses unless user asks anyway.
+    const llmLimitMet = stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 350_000, varian: "White" } }] },
+        "Di aplikasimu harganya sudah Rp348.000, sudah di bawah Rp350.000.\n@KARTU: BRG1\n@SARAN: tetap pantau harga publiknya",
+      ],
+    });
+    const limitMet = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { message: "kemahalan, kabarin kalau yang White di bawah 350 ribu", links: [{ url: shortUrl, text: promoShare }] },
+        })
+      ).json(),
+    );
+    expect(limitMet.proposal).toBeNull();
+    expect(llmLimitMet.toolResults().at(-1)!).toContain("Rp348.000");
+
+    // 3b. User asks to watch the public price anyway -> allowed with tetap_pantau_publik: true.
+    stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 350_000, varian: "White", tetap_pantau_publik: true } }] },
+        "Siap, pantau harga publik White di bawah Rp350.000.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const forced = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { session_id: limitMet.session_id, message: "tetap pantau harga publiknya aja" },
+        })
+      ).json(),
+    );
+    expect(forced.proposal).toMatchObject({
+      target_price_idr: 350_000,
+      product: { variant: "White", price_idr: 373_000 },
+    });
+
+    // 4. Share text equals another variant's price on that page (Rp449.000 = NON DSP variant on Moondrop): NOT a promo!
+    const llmVariantMatch = stubLlm({
+      web: pebbleWeb,
+      steps: ["Oke.\n@KARTU: BRG1\n@SARAN:"],
+    });
+    await req("POST", "/api/v1/chat", {
+      body: {
+        message: "bagus gak?",
+        links: [{ url: TOKOPEDIA_URL, text: `Ada diskon jadi Rp449.000, nih! ${TOKOPEDIA_URL}` }],
+      },
+    });
+    const variantOpened = String(llmVariantMatch.requests[0].messages.find((m) => m.role === "tool")?.content ?? "");
+    expect(variantOpened).not.toContain("Harga di teks Share aplikasi user");
+
+    // 5. Share text equals public price (Rp373.000): nothing changes, no app-price line, proposal at Rp350.000 works directly.
+    const llmSame = stubLlm({
+      web: pebbleWeb,
+      steps: [
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 350_000, varian: "White" } }] },
+        "Siap, pengajuan White Rp350.000.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const sameRes = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { message: "kemahalan, kabarin kalau yang White di bawah 350 ribu", links: [{ url: shortUrl, text: sameShare }] },
+        })
+      ).json(),
+    );
+    expect(sameRes.proposal).toMatchObject({ target_price_idr: 350_000, product: { variant: "White", price_idr: 373_000 } });
+    expect(String(llmSame.requests[0].messages.find((m) => m.role === "tool")?.content ?? "")).not.toContain("Harga di teks Share aplikasi user");
+    expect(llmSame.toolResults().at(-1)!).not.toContain("promo");
+
+    // 6. Old chat stored in DB without shared_price_idr keeps working.
+    const oldSessionId = "ses_old_without_shared_price";
+    await pool.query(
+      `INSERT INTO chat_sessions (session_id, messages, products, expires_at) VALUES ($1, $2::jsonb, $3::jsonb, NOW() + INTERVAL '1 day')`,
+      [
+        oldSessionId,
+        JSON.stringify([{ role: "user", content: "ini cocok gak?" }, { role: "assistant", content: "Cocok." }]),
+        JSON.stringify({
+          BRG1: {
+            opened: true,
+            card: {
+              title: "Logitech Pebble 2 M350s",
+              price_idr: 373_000,
+              price_min_idr: null,
+              price_max_idr: null,
+              variant: null,
+              marketplace: "Tokopedia",
+              shop: "Logitech Indonesia",
+              rating: 4.8,
+              rating_count: 205,
+              url: parentUrl,
+              image_url: null,
+            },
+          },
+        }),
+      ],
+    );
+    stubLlm({ web: pebbleWeb, steps: ["Masih aman.\n@KARTU: BRG1\n@SARAN:"] });
+    const oldRes = await req("POST", "/api/v1/chat", { body: { session_id: oldSessionId, message: "aman gak?" } });
+    expect(oldRes.status).toBe(200);
+  });
+
+  it("missing proposal guard: rewrites with ajukan_pantauan on claim without call, falls back on second claim, and leaves waiting/harmless answers alone", async () => {
+    const tc = makeClock();
+    const { req } = buildApp({ clock: tc.clock });
+
+    // 1. Claim without calling ajukan_pantauan -> rewritten with ajukan_pantauan allowed -> calls tool and returns proposal.
+    const llmRecovered = stubLlm({
+      web,
+      steps: [
+        "Harga sekarang Rp565.000, jadi aku ajukan pantauan di bawah Rp500.000. Pantauannya baru jalan setelah kamu tekan Setujui di kartu.\n@KARTU: BRG1\n@SARAN:",
+        { tools: [{ name: "ajukan_pantauan", input: { barang: "BRG1", batas_harga: 500_000 } }] },
+        "Pengajuan pantauan sudah siap di batas Rp500.000. Tekan Setujui di kartu di bawah ya.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const streamRes = await req("POST", "/api/v1/chat/stream", {
+      body: { message: "kemahalan, kabarin kalau di bawah 500 ribu", links: [{ url: TOKOPEDIA_URL }] },
+    });
+    const streamText = await streamRes.text();
+    expect(streamText).toContain("event: reset");
+    const recovered = ChatResponseSchema.parse(JSON.parse(streamText.trim().split("\ndata: ").at(-1)!));
+    expect(recovered.proposal).toMatchObject({ target_price_idr: 500_000, product: { price_idr: 565_000 } });
+    expect(recovered.answer).toContain("Tekan Setujui di kartu di bawah ya.");
+    expect(llmRecovered.requests).toHaveLength(3);
+    expect(JSON.stringify(llmRecovered.requests[1].messages)).toContain("ajukan_pantauan");
+
+    // 2. Claim twice (still no tool call on rewrite) -> must NOT point to a card; short fallback says card could not be made.
+    const llmTwice = stubLlm({
+      web,
+      steps: [
+        "Harga sekarang Rp565.000. Aku ajukan pantauan di bawah Rp500.000. Tekan Setujui di kartu.\n@KARTU: BRG1\n@SARAN:",
+        "Aku sudah siapkan pengajuan pantauan di bawah Rp500.000. Tekan Setujui di kartu di bawah.\n@KARTU: BRG1\n@SARAN:",
+      ],
+    });
+    const twiceStream = await req("POST", "/api/v1/chat/stream", {
+      body: { message: "kabarin di bawah 500rb", links: [{ url: TOKOPEDIA_URL }] },
+    });
+    const twiceText = await twiceStream.text();
+    expect(twiceText).toContain("event: reset");
+    const twice = ChatResponseSchema.parse(JSON.parse(twiceText.trim().split("\ndata: ").at(-1)!));
+    expect(twice.proposal).toBeNull();
+    expect(twice.answer).not.toMatch(/\bSetujui\b/i);
+    expect(twice.answer).not.toContain("siapkan pengajuan");
+    expect(twice.answer).toContain("Kartu pengajuan pantau harga belum berhasil dibuat");
+    expect(twice.answer).toContain("coba minta lagi");
+    expect(llmTwice.requests).toHaveLength(2);
+
+    // 3. Claim while an older unexpired proposal is still waiting in this chat -> card IS there, so no rewrite!
+    const llmWaiting = stubLlm({
+      web,
+      steps: ["Pengajuannya masih menunggu. Tekan Setujui di kartu di bawah dulu ya.\n@KARTU: BRG1\n@SARAN:"],
+    });
+    const waiting = ChatResponseSchema.parse(
+      await (
+        await req("POST", "/api/v1/chat", {
+          body: { session_id: recovered.session_id, message: "udah dipantau belum?" },
+        })
+      ).json(),
+    );
+    expect(waiting.proposal).toBeNull();
+    expect(waiting.answer).toBe("Pengajuannya masih menunggu. Tekan Setujui di kartu di bawah dulu ya.");
+    expect(llmWaiting.requests).toHaveLength(1);
+
+    // 4. Harmless mentions (how it works, offer/question, active watch, refusal) -> left alone without rewrite!
+    for (const harmless of [
+      "Cara kerja pantau harga: kamu sebut batasnya, nanti aku siapkan kartu pengajuan lalu kamu tekan Setujui.",
+      "Harganya Rp565.000. Mau kupantau harganya di bawah Rp500.000?",
+      "Pantauanmu sedang aktif di batas Rp500.000. Kalau mau berhenti, tekan Berhenti di Beranda SiPasti.",
+      "Aku nggak ajukan pantauan karena harganya sudah masuk batasmu.",
+    ]) {
+      const llmHarmless = stubLlm({ web, steps: [`${harmless}\n@KARTU: BRG1\n@SARAN:`] });
+      const res = ChatResponseSchema.parse(
+        await (
+          await req("POST", "/api/v1/chat", {
+            body: { message: "gimana caranya?", links: [{ url: TOKOPEDIA_URL }] },
+          })
+        ).json(),
+      );
+      expect(res.answer).toBe(harmless);
+      expect(llmHarmless.requests).toHaveLength(1);
+    }
+  });
+});
+
+describe("claimsMissingProposal", () => {
+  const now = new Date("2026-06-01T10:00:00Z");
+  const future = new Date("2026-06-02T10:00:00Z");
+
+  it.each([
+    "Tekan Setujui di kartu di bawah, nanti harganya dicek tiap 6 jam.",
+    "Tinggal setujui kartunya, nanti aku kabari kalau turun.",
+    "Udah kusiapin pantauannya, tinggal kamu setujui.",
+    "Oke, kupantau ya. Setujui dulu di kartu.",
+    "Aku udah siapin pantauan buat White di Rp350.000.",
+    "Pantauannya udah kubuat, cek kartunya di bawah.",
+    "Kartunya sudah ada di bawah, tekan tombol Setujui biar mulai.",
+    "Aku siapkan pengajuan pantauan buat varian White dengan batas Rp320.000.",
+    "Siap, pengajuan pantauan untuk varian White sudah kubuat dengan batas Rp350.000.",
+    "Siap, nanti kukabarin kalau sudah di bawah Rp350.000.",
+    "Oke, aku kabarin kalau harganya turun ke Rp350.000.",
+    "Aku bakal kabarin kamu kalau turun di bawah 350 ribu.",
+    "Aku udah ajuin pantauan White di Rp350.000.",
+    "Sip, pantauannya jalan begitu kamu setujui.",
+    "Pengajuannya sudah di bawah ya, batasnya Rp350.000.",
+  ])("catches claim without proposal: %s", (sentence) => {
+    expect(claimsMissingProposal(sentence, false, [], now)).toBe(true);
+  });
+
+  it.each([
+    "Nanti setelah kamu sebut batasnya, aku siapkan kartu dan kamu tinggal tekan Setujui.",
+    "Aku nggak bisa menyetujui sendiri, cuma kamu yang bisa tekan Setujui.",
+    "Kemarin pengajuannya kamu tolak, jadi sekarang nggak ada yang dipantau.",
+    "Kalau mau dipantau harga publiknya, bilang aja.",
+    "Pantauanmu masih aktif, terakhir dicek jam 10.",
+    "Kalau kamu setuju, aku bisa pantau harganya.",
+    "Harganya sudah masuk batasmu, jadi nggak perlu dipantau.",
+    "Tokonya setuju tukar barang dalam 7 hari.",
+    "Mau kukabarin kalau turun?",
+    "Pantau harga cuma bisa buat barang Tokopedia, jadi yang Shopee ini nggak bisa kupantau.",
+    "Setahuku klaim garansinya harus disetujui toko dulu.",
+    "Pengajuan garansinya lewat toko, biasanya 7 hari.",
+    "Penjualnya bakal kabari kalau stok White ada lagi.",
+    "Dua-duanya pakai kartu grafis RTX 4050.",
+  ])("leaves harmless sentence alone: %s", (sentence) => {
+    expect(claimsMissingProposal(sentence, false, [], now)).toBe(false);
+  });
+
+  it("allows notification promises when an active watch exists, while still catching nonexistent card pointers", () => {
+    const active = [{ status: "active" as const, expires_at: future }];
+    expect(claimsMissingProposal("Siap, nanti kukabarin kalau sudah di bawah Rp350.000.", false, active, now)).toBe(false);
+    expect(claimsMissingProposal("Oke, aku kabarin kalau harganya turun ke Rp350.000.", false, active, now)).toBe(false);
+    expect(claimsMissingProposal("Tekan Setujui di kartu di bawah, nanti harganya dicek tiap 6 jam.", false, active, now)).toBe(true);
   });
 });

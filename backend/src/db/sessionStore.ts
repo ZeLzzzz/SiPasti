@@ -16,6 +16,8 @@ export interface ShelfItem {
   opened: boolean;
   /** True when the user attached or pasted this product's link in the chat. */
   attached?: boolean;
+  /** Price from the user's Share text when a shop page has a different public price (e.g. account promo). */
+  shared_price_idr?: number;
 }
 
 export interface ChatState {
