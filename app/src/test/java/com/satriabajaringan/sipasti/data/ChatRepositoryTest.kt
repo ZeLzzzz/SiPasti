@@ -2,8 +2,10 @@ package com.satriabajaringan.sipasti.data
 
 import com.satriabajaringan.sipasti.data.model.ChatMessage
 import com.satriabajaringan.sipasti.data.model.ChatRequest
+import com.satriabajaringan.sipasti.data.remote.SiPastiClient
 import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.remote.SiPastiJson
+import java.util.concurrent.TimeUnit
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -39,8 +41,15 @@ class ChatRepositoryTest {
         server.shutdown()
     }
 
-    private fun newApp(apiKey: String = "kunci-tes") =
-        TestApp(server.url("/").toString().removeSuffix("/"), folder.root, apiKey)
+    private fun newApp(
+        apiKey: String = "kunci-tes",
+        previewTimeoutMillis: Long = SiPastiClient.DEFAULT_PREVIEW_TIMEOUT_MS,
+    ) = TestApp(
+        baseUrl = server.url("/").toString().removeSuffix("/"),
+        folder = folder.root,
+        apiKey = apiKey,
+        previewTimeoutMillis = previewTimeoutMillis,
+    )
 
     private fun nextRequest(): ChatRequest {
         val request = server.takeRequest()
@@ -199,12 +208,15 @@ class ChatRepositoryTest {
     }
 
     @Test
-    fun `link dari teks Share Tokopedia terkirim ke preview`() {
+    fun `link dan teks Share Tokopedia terkirim ke preview`() {
         server.enqueue(json("preview-tokopedia-1.json"))
         app.onMain { app.basket.add(SHARED_TEXT) }
         val item = app.waitForBasket { items -> items.any { it.isReady } }.single()
 
-        assertEquals("""{"url":"https://tk.tokopedia.com/ZStLt9VgT/"}""", server.takeRequest().body.readUtf8())
+        assertEquals(
+            """{"url":"https://tk.tokopedia.com/ZStLt9VgT/","raw_text":"$SHARED_TEXT"}""",
+            server.takeRequest().body.readUtf8(),
+        )
         assertEquals("URBAN GEEKS", item.preview?.shop)
     }
 
@@ -247,12 +259,106 @@ class ChatRepositoryTest {
     @Test
     fun `barang keempat ditolak dan teks tanpa link tidak jadi kartu`() {
         share("https://a.id/1", "preview-tokopedia-1.json")
-        share("https://a.id/2", "preview-tokopedia-1.json")
-        share("https://a.id/3", "preview-tokopedia-1.json")
+        share("https://a.id/2", "preview-tokopedia-2.json")
+        server.enqueue(
+            jsonBody(
+                """{"title":"Produk 3","price_idr":99000,"marketplace":"Tokopedia","url":"https://www.tokopedia.com/toko/produk-3"}""",
+            ),
+        )
+        app.onMain { app.basket.add("https://a.id/3") }
+        app.waitForBasket { items -> items.size == 3 && items.all { it.isReady } }
+        assertEquals("/api/v1/preview", server.takeRequest().path)
 
         assertEquals("FULL", app.onMain { app.basket.add("https://a.id/4") }.name)
         assertEquals("NO_LINK", app.onMain { app.basket.add("halo") }.name)
         assertEquals(3, app.basket.items.value.size)
+    }
+
+    @Test
+    fun `preview dibatasi 25 detik dengan pesan produk sendiri dan pingInterval aktif`() {
+        assertEquals(25_000L, SiPastiClient.DEFAULT_PREVIEW_TIMEOUT_MS)
+        assertEquals(20_000, app.client.http.pingIntervalMillis)
+
+        app.kill()
+        app = newApp(previewTimeoutMillis = 300L)
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
+
+        app.onMain { app.basket.add(SHARED_TEXT) }
+        val failed = app.waitForBasket { items -> items.any { it.errorMessage != null } }.single()
+        assertEquals("Halaman produknya kelamaan dibuka. Coba lagi ya.", failed.errorMessage)
+        assertEquals("/api/v1/preview", server.takeRequest().path)
+
+        // Coba lagi berhasil membuka kartu.
+        server.enqueue(json("preview-tokopedia-1.json"))
+        app.onMain { app.basket.load(failed.url) }
+        val loaded = app.waitForBasket { items -> items.singleOrNull()?.isReady == true }.single()
+        assertNull(loaded.errorMessage)
+        assertEquals("URBAN GEEKS", loaded.preview?.shop)
+    }
+
+    @Test
+    fun `dua link pendek ke barang yang sama tetap satu kartu, sedangkan beda varian tetap dua`() {
+        val canonicalDsp = "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-dsp-38518"
+        val canonicalNonDsp = "https://www.tokopedia.com/urbangeeks/moondrop-chu-2-non-dsp-38519"
+        val dspJson = """{"title":"Moondrop CHU 2 - DSP","price_idr":565000,"variant":"DSP","marketplace":"Tokopedia","url":"$canonicalDsp"}"""
+        val nonDspJson = """{"title":"Moondrop CHU 2 - NON DSP","price_idr":449000,"variant":"NON DSP","marketplace":"Tokopedia","url":"$canonicalNonDsp"}"""
+
+        // Share pertama dengan link pendek A.
+        server.enqueue(jsonBody(dspJson))
+        app.onMain { app.basket.add("Cek barang https://tk.tokopedia.com/shortA/") }
+        app.waitForBasket { it.size == 1 && it.single().isReady }
+        server.takeRequest()
+
+        // Share kedua dengan link pendek B yang mengarah ke canonical url yang sama: kartu lama dipertahankan.
+        server.enqueue(jsonBody(dspJson))
+        app.onMain { app.basket.add("Cek barang lagi https://tk.tokopedia.com/shortB/") }
+        assertEquals("/api/v1/preview", server.takeRequest().path)
+        val afterDup = app.waitForBasket { it.size == 1 && it.single().isReady }
+        assertEquals("https://tk.tokopedia.com/shortA/", afterDup.single().url)
+
+        // Dua link pendek datang bersamaan dan yang baru selesai duluan: tetap simpan yang lebih lama.
+        server.enqueue(jsonBody(nonDspJson).setBodyDelay(250, TimeUnit.MILLISECONDS))
+        server.enqueue(jsonBody(nonDspJson))
+        app.onMain {
+            app.basket.add("https://tk.tokopedia.com/var1/")
+            app.basket.add("https://tk.tokopedia.com/var2/")
+        }
+        server.takeRequest()
+        server.takeRequest()
+        val afterConcurrent = app.waitForBasket { items ->
+            items.size == 2 && items.all { it.isReady }
+        }
+        assertEquals(
+            listOf("https://tk.tokopedia.com/shortA/", "https://tk.tokopedia.com/var1/"),
+            afterConcurrent.map { it.url },
+        )
+    }
+
+    @Test
+    fun `teks Share Shopee dikirim sebagai raw_text dan harga dari server tampil di kartu`() {
+        val shopeeText = "Temukan Moondrop Chu 2 seharga Rp1.390.461. Dapatkan sekarang juga di Shopee! https://id.shp.ee/abc123"
+        server.enqueue(
+            jsonBody(
+                """{"title":"Moondrop Chu 2","price_idr":1390461,"marketplace":"Shopee","url":"https://shopee.co.id/product/1"}""",
+            ),
+        )
+
+        app.onMain { app.basket.add(shopeeText) }
+        val loaded = app.waitForBasket { it.size == 1 && it.single().isReady }.single()
+        val body = server.takeRequest().body.readUtf8()
+        assertEquals("""{"url":"https://id.shp.ee/abc123","raw_text":"$shopeeText"}""", body)
+        assertEquals(1_390_461L, loaded.preview?.priceIdr)
+
+        // Aplikasi tidak membaca harga dari teks sendiri: kalau server kirim null, tetap null.
+        val shopeeNoPrice = "Temukan Barang B seharga Rp250.000 di Shopee! https://id.shp.ee/def456"
+        server.enqueue(
+            jsonBody(
+                """{"title":"Barang B","price_idr":null,"marketplace":"Shopee","url":"https://shopee.co.id/product/2"}""",
+            ),
+        )
+        app.onMain { app.basket.add(shopeeNoPrice) }
+        val items = app.waitForBasket { it.size == 2 && it.all { item -> item.isReady } }
+        assertNull(items.last().preview?.priceIdr)
     }
 
     @Test

@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
+import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.ui.components.TopBar
 import com.satriabajaringan.sipasti.ui.components.TopBarButton
 import com.satriabajaringan.sipasti.ui.preview.SampleData
@@ -45,7 +46,7 @@ fun HomeScreen(
     onAsk: () -> Unit,
     onOpenChat: (id: String) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenWatchLink: (url: String) -> Unit = {},
+    onOpenWatchProduct: (ProductCard) -> Unit = {},
     onCheckWatch: (id: String) -> Unit = {},
     onStopWatch: (id: String) -> Unit = {},
     onDismissWatchError: () -> Unit = {},
@@ -78,7 +79,7 @@ fun HomeScreen(
                             WatchList(
                                 watches = state.watches,
                                 errorMessage = state.watchError,
-                                onOpenProduct = onOpenWatchLink,
+                                onOpenProduct = onOpenWatchProduct,
                                 onCheckNow = onCheckWatch,
                                 onStop = onStopWatch,
                                 onDismissError = onDismissWatchError,

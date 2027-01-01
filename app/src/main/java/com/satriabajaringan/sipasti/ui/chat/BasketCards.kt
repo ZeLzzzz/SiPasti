@@ -215,8 +215,8 @@ private fun ReadyProduct(product: ProductCard) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            // Harga Shopee tidak terbaca. Barisnya dihilangkan, jangan pernah "Rp0".
-            product.priceIdr?.let { price ->
+            // Harga bisa null kalau tidak terbaca. Jangan pernah tampilkan "Rp0".
+            product.priceIdr?.takeIf { it > 0 }?.let { price ->
                 Text(
                     text = listOfNotNull(rupiah(price), product.variant).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),

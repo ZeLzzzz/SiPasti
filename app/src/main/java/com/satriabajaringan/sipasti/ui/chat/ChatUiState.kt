@@ -2,6 +2,7 @@ package com.satriabajaringan.sipasti.ui.chat
 
 import com.satriabajaringan.sipasti.data.model.BasketItem
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Step
 
@@ -34,6 +35,8 @@ data class ChatUiState(
     val proposalActions: Map<String, ProposalActionUiState> = emptyMap(),
     /** Minta izin notifikasi sekali sesudah persetujuan pantauan pertama. */
     val askNotificationPermission: Boolean = false,
+    /** Waktu sekarang untuk menentukan "Dicek barusan" pada kartu pantauan. */
+    val nowMillis: Long = System.currentTimeMillis(),
 ) {
     val canSend get() = !isWorking && basket.all { it.isReady }
 }
@@ -63,6 +66,7 @@ data class ChatActions(
     val onNewChat: () -> Unit = {},
     val onClose: () -> Unit = {},
     val onOpenLink: (url: String) -> Unit = {},
+    val onOpenProduct: (ProductCard) -> Unit = {},
     val onRemoveProduct: (url: String) -> Unit = {},
     val onReloadProduct: (url: String) -> Unit = {},
     val onProductNameChange: (url: String, name: String) -> Unit = { _, _ -> },

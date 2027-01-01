@@ -33,6 +33,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.satriabajaringan.sipasti.R
 import com.satriabajaringan.sipasti.data.model.ChatMessage
+import com.satriabajaringan.sipasti.data.model.ProductCard
 import com.satriabajaringan.sipasti.data.model.Rating
 import com.satriabajaringan.sipasti.data.model.Source
 import com.satriabajaringan.sipasti.ui.components.MarkdownText
@@ -48,35 +49,50 @@ internal val SiPastiBubbleShape = RoundedCornerShape(
     bottomEnd = 18.dp,
 )
 
+/**
+ * Menyaring kartu barang di jawaban: bila jawaban membawa pengajuan pantauan, kartu dengan url
+ * yang sama tidak diulang karena barang itu sudah ada di kartu pengajuan.
+ */
+internal fun cardsForAnswer(answer: ChatMessage.FromSiPasti): List<ProductCard> {
+    val proposedUrl = answer.proposal
+        ?.takeIf { it.type == "price_watch" }
+        ?.product?.url?.takeIf { it.isNotBlank() }
+        ?: return answer.cards
+    return answer.cards.filterNot { it.url == proposedUrl }
+}
+
 /** Satu jawaban yang sudah selesai (gaya bersih ala Gemini mobile: tanpa bubble, aksi ikon, disclaimer). */
 @Composable
 fun AnswerView(
     answer: ChatMessage.FromSiPasti,
     onOpenLink: (String) -> Unit,
     modifier: Modifier = Modifier,
+    onOpenProduct: (ProductCard) -> Unit = { product -> product.url?.let(onOpenLink) },
     proposalAction: ProposalActionUiState? = null,
+    nowMillis: Long = System.currentTimeMillis(),
     onApproveProposal: (targetPriceIdr: Long?, days: Int?) -> Unit = { _, _ -> },
     onRefuseProposal: () -> Unit = {},
     onCopy: () -> Unit = {},
     onShare: () -> Unit = {},
     onRate: (Rating) -> Unit = {},
 ) {
+    val priceWatchProposal = answer.proposal?.takeIf { it.type == "price_watch" }
+    val cards = cardsForAnswer(answer)
+
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         MarkdownText(
             text = answer.answer,
             onOpenLink = onOpenLink,
             modifier = Modifier.fillMaxWidth(),
         )
-        answer.cards.forEach { product ->
-            ProductCardView(product, onClick = { product.url?.let(onOpenLink) })
-        }
-        answer.proposal?.takeIf { it.type == "price_watch" }?.let { proposal ->
+        priceWatchProposal?.let { proposal ->
             WatchProposalCard(
                 state = ProposalUiState(
                     proposal = proposal,
                     state = answer.proposalState,
                     approvedWatch = answer.approvedWatch,
                     firstCheckedAt = answer.firstCheckedAt,
+                    nowMillis = nowMillis,
                     isBusy = proposalAction?.isBusy == true,
                     errorMessage = proposalAction?.errorMessage,
                 ),
@@ -84,8 +100,11 @@ fun AnswerView(
                 onRefuse = onRefuseProposal,
             )
         }
+        cards.forEach { product ->
+            ProductCardView(product, onClick = { onOpenProduct(product) })
+        }
         if (answer.sources.isNotEmpty()) {
-            val label = if (answer.cards.isEmpty()) {
+            val label = if (cards.isEmpty() && priceWatchProposal == null) {
                 "${answer.sources.size} halaman dibuka"
             } else {
                 "${answer.sources.size} halaman lain dibuka"
@@ -270,5 +289,19 @@ private fun AnswerViewLargeFontPreview() {
 private fun AnswerViewTextOnlyPreview() {
     SiPastiTheme {
         Surface { AnswerView(SampleData.answerTextOnly, onOpenLink = {}, modifier = Modifier.padding(20.dp)) }
+    }
+}
+
+@Preview
+@Composable
+private fun AnswerViewWithProposalAndOtherCardPreview() {
+    SiPastiTheme {
+        Surface {
+            AnswerView(
+                SampleData.answerWithProposalAndCards,
+                onOpenLink = {},
+                modifier = Modifier.padding(20.dp),
+            )
+        }
     }
 }

@@ -77,6 +77,17 @@ def scroll_to(text):
     sys.exit(f"Tidak menemukan {text!r} sesudah digulung")
 
 
+def scroll_up_to(text):
+    """Menggulung obrolan ke atas sampai teksnya terlihat."""
+    for _ in range(8):
+        if any(text in n[0] for n in nodes()):
+            return
+        shell("input swipe 540 700 540 1300 400")
+        time.sleep(1)
+    shot("GAGAL")
+    sys.exit(f"Tidak menemukan {text!r} sesudah digulung ke atas")
+
+
 def gone(text):
     assert not any(text in n[0] for n in nodes()), f"{text!r} seharusnya tidak ada"
 
@@ -239,6 +250,11 @@ def in_other_modes(name, last):
         shot(f"{name}-{mode}")
         for _ in range(4):
             shell("input swipe 540 650 540 300 400")
+        for _ in range(6):
+            if any(last in n[0] for n in nodes()):
+                break
+            shell("input swipe 540 650 540 300 400")
+            time.sleep(0.5)
         time.sleep(1)
         wait(last)
         shot(f"{name}-{mode}-bawah")
@@ -706,19 +722,29 @@ def price_watch():
     tap("Chat dengan SiPasti")
     wait("Share barang dari")
 
-    # Pengajuan muncul di bawah jawaban, lalu cek saat diputar dan font 200%.
+    # Pengajuan muncul langsung di bawah jawaban, sebelum kartu barang lain; barang yang diajukan tidak diulang.
     ask("kabarin kalau di bawah 350 ribu")
-    scroll_to("Nggak usah")
     wait("Harga sekarang Rp373.000")
     wait("Kabari kalau Rp350.000 atau kurang")
     wait("Dicek tiap 6 jam selama 14 hari")
     wait("Setujui", exact=True)
     wait("Ubah", exact=True)
+    wait("Nggak usah", exact=True)
+    gone("Ke pesan terbaru")
     shot("80-pantau-kartu-pengajuan")
-    in_other_modes("81-pantau-kartu", "Nggak usah")
+    scroll_to("Buka di Tokopedia")
+    seen = nodes()
+    m331_ys = [c[1] for t, _, c in seen if "Logitech M331" in t]
+    assert m331_ys, [t for t, _, _ in seen if t]
+    setujui_ys = [c[1] for t, _, c in seen if t == "Setujui"]
+    if setujui_ys:
+        assert setujui_ys[0] < m331_ys[0], "Kartu pengajuan harus di atas kartu barang lain"
+    gone("Logitech Official Store")
+    scroll_up_to("Harga sekarang Rp373.000")
+    in_other_modes("81-pantau-kartu", "bisa salah")
 
     # Ubah batas harga dan lama pantauan sebelum disetujui.
-    scroll_to("Ubah")
+    scroll_up_to("Ubah")
     tap("Ubah")
     wait("Ubah pantauan harga")
     clear_watch_price()
@@ -739,9 +765,10 @@ def price_watch():
         wait("Allow", seconds=20, exact=True)
         shot("83-pantau-izin-notifikasi")
         tap("Allow")
-    scroll_to("Dipantau")
+    wait("Dipantau")
     wait("Cek pertama Rp373.000")
     wait("Rp340.000")
+    wait("Dicek barusan")
     shot("84-pantau-disetujui")
 
     # Beranda: Pantauan harga di atas Riwayat cek, lalu diputar & font 200%, lalu Cek sekarang.
@@ -750,6 +777,7 @@ def price_watch():
     wait("Logitech Pebble 2")
     wait("Harga terakhir Rp373.000")
     wait("Batas Rp340.000")
+    wait("Dicek barusan")
     wait("Cek sekarang", exact=True)
     wait("Berhenti", exact=True)
     rows = [text for text, _, _ in nodes()]
@@ -761,6 +789,7 @@ def price_watch():
     fake_server.Handler.set_next_check_price(365000)
     tap("Cek sekarang")
     wait("Harga terakhir Rp365.000")
+    wait("Dicek barusan")
     shot("87-pantau-cek-sekarang")
 
     # Aplikasi ditutup, harga mencapai target di server, JobScheduler memunculkan notifikasi.
@@ -793,6 +822,7 @@ def price_watch():
     tap("Lanjutkan chat")
     scroll_to("Harga tercapai")
     wait("Harga terakhir Rp335.000")
+    wait("Dicek barusan")
     gone("Cek pertama")
     shot("90-pantau-chat-tercapai")
     tap("Kembali")
@@ -807,19 +837,28 @@ def price_watch():
     gone("Pantauan harga")
     shot("92-pantau-sesudah-hapus")
 
-    # Kartu yang sama di panel Share: setujui dulu, lalu hentikan lewat Beranda dan cek kartu di chat.
+    # Kartu yang sama di panel Share sesudah percakapan panjang: ketiga tombol tidak tertutup panah ke bawah.
     shop()
     share(SHARE_1)
     wait("Tutup panel")
     wait("Moondrop")
+    ask("jawaban superpanjang")
+    wait("Ke pesan terbaru")
     ask("kabarin kalau turun")
-    scroll_to("Nggak usah")
+    for _ in range(4):
+        if any(t == "Nggak usah" for t, _, _ in nodes()):
+            break
+        shell("input swipe 540 1300 540 1000 400")
+        time.sleep(1)
     wait("Harga sekarang Rp373.000")
     wait("Setujui", exact=True)
     wait("Ubah", exact=True)
+    wait("Nggak usah", exact=True)
+    gone("Ke pesan terbaru")
     shot("93-pantau-panel-share")
     tap("Setujui")
-    scroll_to("Dipantau")
+    wait("Dipantau")
+    wait("Dicek barusan")
     tap("Tutup")
     closed("tombol Tutup sesudah pengajuan di panel Share")
 
@@ -841,8 +880,53 @@ def price_watch():
     ask("kabarin sekali lagi")
     scroll_to("Nggak usah")
     tap("Nggak usah")
-    scroll_to("Nggak dipantau")
+    wait("Nggak dipantau")
     shot("96-pantau-ditolak")
+
+
+def phone_test_fixes():
+    """Cek T-023: tombol ke bawah di jawaban panjang (selesai & saat mengalir), dan dua link pendek ke barang sama."""
+    tap("Chat baru")
+    wait("Share barang dari")
+    ask("jawaban superpanjang")
+    wait("Ke pesan terbaru")
+    gone("Selesai, ini bagian paling bawah.")
+    shot("97-ke-bawah-sebelum")
+    tap("Ke pesan terbaru")
+    time.sleep(1)
+    wait("Selesai, ini bagian paling bawah.")
+    gone("Ke pesan terbaru")
+    shot("98-ke-bawah-sesudah")
+
+    # Tekan tombol ke bawah saat jawaban masih mengalir: tetap sampai ujung bawah dan tombol hilang.
+    tap("Chat baru")
+    wait("Share barang dari")
+    before = fake_server.Handler.answered
+    write("jawaban superpanjang mengalir")
+    tap("Kirim")
+    tap("Ke pesan terbaru")
+    wait_answer(before + 1)
+    wait("Selesai, ini bagian paling bawah.")
+    gone("Ke pesan terbaru")
+    shot("99-ke-bawah-mengalir")
+
+    # Dua link pendek berbeda ke barang yang sama tetap satu kartu.
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 1
+    share("Cek barang sama https://tk.tokopedia.com/DUPLIKAT1/")
+    time.sleep(3)
+    wait("Moondrop")
+    gone("Maksimal tiga barang")
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 1, "Link pendek kedua ke barang sama seharusnya dibuang"
+    shot("100-duplikat-tetap-satu")
+    share(SHARE_2)
+    wait("Handsfree")
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 2
+    tap("Tutup")
+    closed("tombol Tutup sesudah cek duplikat")
 
 
 def full_screen():
@@ -912,6 +996,7 @@ if __name__ == "__main__":
         share_panel()
         chat_actions()
         price_watch()
+        phone_test_fixes()
         full_screen()
         # Preview tidak bergantung pada versi Android, jadi cukup sekali.
         if SDK == 35:

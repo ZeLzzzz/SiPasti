@@ -23,3 +23,10 @@ fun feedbackMessageFor(e: SiPastiException): String = when (e) {
     is SiPastiException.TooSlow -> "Server kelamaan menjawab. Coba lagi ya."
     else -> messageFor(e)
 }
+
+/** Sama, untuk membuka kartu barang dari Share (/preview). */
+fun previewMessageFor(e: SiPastiException): String = when (e) {
+    is SiPastiException.TooSlow -> "Halaman produknya kelamaan dibuka. Coba lagi ya."
+    is SiPastiException.TooManyRequests -> "Kebanyakan permintaan. Coba lagi ${e.retryAfterSeconds} detik lagi."
+    else -> messageFor(e)
+}
