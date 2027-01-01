@@ -1590,6 +1590,10 @@ describe("claimsMissingProposal", () => {
     "Siap, pengajuan pantauan untuk varian White sudah kubuat dengan batas Rp350.000.",
     "Siap, nanti kukabarin kalau sudah di bawah Rp350.000.",
     "Oke, aku kabarin kalau harganya turun ke Rp350.000.",
+    "Aku bakal kabarin kamu kalau turun di bawah 350 ribu.",
+    "Aku udah ajuin pantauan White di Rp350.000.",
+    "Sip, pantauannya jalan begitu kamu setujui.",
+    "Pengajuannya sudah di bawah ya, batasnya Rp350.000.",
   ])("catches claim without proposal: %s", (sentence) => {
     expect(claimsMissingProposal(sentence, false, [], now)).toBe(true);
   });
@@ -1605,6 +1609,10 @@ describe("claimsMissingProposal", () => {
     "Tokonya setuju tukar barang dalam 7 hari.",
     "Mau kukabarin kalau turun?",
     "Pantau harga cuma bisa buat barang Tokopedia, jadi yang Shopee ini nggak bisa kupantau.",
+    "Setahuku klaim garansinya harus disetujui toko dulu.",
+    "Pengajuan garansinya lewat toko, biasanya 7 hari.",
+    "Penjualnya bakal kabari kalau stok White ada lagi.",
+    "Dua-duanya pakai kartu grafis RTX 4050.",
   ])("leaves harmless sentence alone: %s", (sentence) => {
     expect(claimsMissingProposal(sentence, false, [], now)).toBe(false);
   });

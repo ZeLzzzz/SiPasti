@@ -37,12 +37,12 @@ const MISSING_PROPOSAL_FALLBACK = "Kartu pengajuan pantau harga belum berhasil d
 const EXPLAINS_HOW_OR_OFFERS =
   /\b(?:cara\s+kerja|caranya|nanti\s+(?:setelah|kalau|jika|bila)|biasanya|misalnya)\b|\b(?:mau|ingin|perlu|boleh)\s+(?:aku\s+|ku)?(?:meng)?(?:ajukan|siap(?:kan|in)|pantau|kabar(?:i|in))/i;
 const NEGATED_PROPOSAL =
-  /\b(?:nggak|enggak|gak|ga|tidak|belum|bukan|jangan|gagal)\s+(?:bisa\s+)?(?:aku\s+|ku)?(?:meng)?(?:ajukan|siap(?:kan|in)|menyiap(?:kan|in)|buat(?:kan)?|dibuat|diajukan|disiapkan|muncul|pantau|kabar(?:i|in))/i;
+  /\b(?:nggak|enggak|gak|ga|tidak|belum|bukan|jangan|gagal)\s+(?:bisa\s+)?(?:aku\s+|ku)?(?:meng)?(?:aju(?:kan|in)|siap(?:kan|in)|menyiap(?:kan|in)|buat(?:kan)?|dibuat|diajukan|disiapkan|muncul|pantau|kabar(?:i|in))/i;
 const CLAIMS_CARD =
-  /(?<!\bbisa\s+)\b(?:tekan|klik|pencet|ketuk|pilih|tap)\b[^.!?\n]{0,20}\bsetujui\b|\b(?:tinggal|silakan|coba|yuk|ayo)\s+(?:kamu\s+)?setujui\b|\bsetujui\b[^.!?\n]{0,25}\b(?:di\s+)?kartu(?:nya)?\b|\b(?:cek|lihat|ubah\b[^.!?\n]{0,20}\bdi)\s+kartu(?:nya)?\s+di\s+bawah\b|\bkartu(?:\s+pengajuan)?(?:nya)?\s+(?:sudah|udah|baru)?\s*(?:siap|muncul|ada\s+di\s+bawah)\b/i;
+  /(?<!\bbisa\s+)\b(?:tekan|klik|pencet|ketuk|pilih|tap)\b[^.!?\n]{0,20}\bsetujui\b|\b(?:tinggal|silakan|coba|yuk|ayo)\s+(?:kamu\s+)?setujui\b|\bsetujui\b[^.!?\n]{0,25}\b(?:di\s+)?kartu(?:nya)?\b|\b(?:cek|lihat|ubah\b[^.!?\n]{0,20}\bdi)\s+kartu(?:nya)?\s+di\s+bawah\b|\b(?:begitu|setelah|sesudah)\s+(?:kamu\s+)?setujui\b|\b(?:pengajuan|kartu(?:\s+pengajuan)?)(?:nya)?\s+(?:sudah|udah|baru)?\s*(?:siap|muncul|(?:ada\s+)?di\s+bawah(?!\s*(?:rp|\d)))\b/i;
 const CLAIMS_CREATED =
-  /\b(?:aku|saya|sudah|udah|baru)\s+(?:sudah\s+|udah\s+|baru\s+)?(?:(?:ku)?(?:meng)?ajukan|(?:ku)?(?:men)?siap(?:kan|in)|(?:ku)?(?:mem)?buat(?:kan)?)\s+(?:pengajuan|pantauan)\b|\b(?:kusiap(?:kan|in)|kuajukan|kubuat(?:kan)?)\s+(?:pengajuan|pantauan)(?:nya)?\b|\b(?:pengajuan|pantauan)(?:\s+pantauan)?(?:nya)?(?:\s+harga)?\b[^.!?\n]{0,45}\b(?:sudah|udah)\s+(?:ku)?(?:siap(?:kan|in)?|buat(?:kan)?|dibuat|disiapkan|diajukan|muncul)\b/i;
-const CLAIMS_PROMISE = /(?<!\bbisa\s+)\b(?:ku|aku\s+|saya\s+)(?:pantau|kabar(?:i|in))\b/i;
+  /\b(?:aku|saya|sudah|udah|baru)\s+(?:sudah\s+|udah\s+|baru\s+)?(?:(?:ku)?(?:meng)?aju(?:kan|in)|(?:ku)?(?:men)?siap(?:kan|in)|(?:ku)?(?:mem)?buat(?:kan)?)\s+(?:pengajuan|pantauan)\b|\b(?:kusiap(?:kan|in)|kuaju(?:kan|in)|kubuat(?:kan)?)\s+(?:pengajuan|pantauan)(?:nya)?\b|\b(?:pengajuan|pantauan)(?:\s+pantauan)?(?:nya)?(?:\s+harga)?\b[^.!?\n]{0,45}\b(?:sudah|udah)\s+(?:ku)?(?:siap(?:kan|in)?|buat(?:kan)?|dibuat|disiapkan|diajukan|muncul)\b/i;
+const CLAIMS_PROMISE = /(?<!\bbisa\s+)\b(?:ku|(?:aku|saya)\s+(?:(?:bakal|akan|pasti|langsung)\s+)?)(?:pantau|kabar(?:i|in))\b/i;
 const POINTS_TO_CARD = /\b(?:setujui|kartu\s+(?:di\s+bawah|pengajuan)|ubah\b[^.!?\n]{0,25}\bdi\s+kartu)\b/i;
 /** When the model did not name any products. */
 const MAX_GUESSED_CARDS = 4;
