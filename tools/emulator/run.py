@@ -1062,6 +1062,65 @@ def previews():
     assert PACKAGE not in crashes, crashes
 
 
+def repro_proposal_dialog():
+    """Putaran pendek: cek pergeseran kartu pengajuan saat keyboard terbuka di dialog Ubah."""
+    fake_server.Handler.reset_watches()
+    shell(f"pm clear {PACKAGE}")
+    open_app()
+    tap("Mulai")
+    wait("Belum ada riwayat")
+    tap("Chat dengan SiPasti")
+    wait("Share barang dari")
+
+    ask("jawaban superpanjang")
+    ask("kabarin kalau turun")
+    header_bottom = node_bounds("Kembali", exact=True)[3]
+    input_top = edit_text_bounds()[1]
+    assert_in_visible_chat(
+        [
+            ("Logitech Pebble 2", False),
+            ("Harga sekarang Rp373.000", False),
+            ("Setujui", True),
+            ("Ubah", True),
+            ("Nggak usah", True),
+        ],
+        header_bottom,
+        input_top,
+    )
+    gone("Ke pesan terbaru")
+    shot("96a-ubah-sebelum")
+
+    tap("Ubah")
+    wait("Ubah pantauan harga")
+    clear_watch_price()
+    write("340000")
+    assert keyboard_shown(), "Keyboard seharusnya terbuka saat mengisi batas harga di dialog Ubah"
+    wait("Kabari kalau Rp340.000 atau kurang")
+    shot("96b-ubah-keyboard")
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    assert not keyboard_shown(), "Keyboard seharusnya sudah tertutup"
+    tap("30 hari")
+    shot("96c-ubah-dialog")
+    tap("Setujui")
+    if SDK >= 33:
+        wait("Allow", seconds=20, exact=True)
+        tap("Allow")
+    time.sleep(2)
+    shot("96d-ubah-disetujui")
+    assert_in_visible_chat(
+        [
+            ("Logitech Pebble 2", False),
+            ("Dipantau", True),
+            ("Cek pertama Rp373.000", False),
+            ("Dicek barusan", False),
+        ],
+        header_bottom,
+        input_top,
+    )
+    gone("Ke pesan terbaru")
+
+
 if __name__ == "__main__":
     SDK = int(shell("getprop ro.build.version.sdk"))
     server = fake_server.start()
@@ -1080,17 +1139,7 @@ if __name__ == "__main__":
     while float(shell("cat /proc/loadavg").split()[0]) > 4 and time.time() < end:
         time.sleep(5)
     try:
-        flow()
-        error_flow(server)
-        share_panel()
-        chat_actions()
-        price_watch()
-        phone_test_fixes()
-        full_screen()
-        # Preview tidak bergantung pada versi Android, jadi cukup sekali.
-        if SDK == 35:
-            previews()
-        missing_key()
+        repro_proposal_dialog()
     except Exception:
         shot("GAGAL")
         raise

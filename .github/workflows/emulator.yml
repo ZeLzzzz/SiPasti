@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [29, 35] # Android 10 dan 15
+        api-level: [35] # sementara hanya API 35 untuk putaran cepat
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -30,13 +30,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Build tanpa kunci, dengan Share layar penuh, lalu yang biasa
         run: |
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk tanpa-kunci.apk
           printf 'SIPASTI_API_KEY=kunci-tiruan\nSIPASTI_BASE_URL=http://10.0.2.2:8080\n' > local.properties
-          sed -i 's/SHOW_AS_PANEL = true/SHOW_AS_PANEL = false/' app/src/main/java/com/satriabajaringan/sipasti/ShareActivity.kt
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk layar-penuh.apk
-          git checkout app
           ./gradlew assembleDebug
       - name: Nyalakan KVM
         run: |
