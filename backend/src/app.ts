@@ -7,6 +7,12 @@ import { resolveLanguageModel } from "./agent/models.js";
 import { identifyDeviceFromUpload } from "./agent/vision.js";
 import { loadConfig, type AppConfig } from "./config.js";
 import {
+  PostgresDailyLimitStore,
+  jakartaDay,
+  secondsUntilJakartaMidnight,
+  type DailyLimitStore,
+} from "./db/dailyLimitStore.js";
+import {
   DatabaseUnavailableError,
   PostgresSessionStore,
   generateSessionId,
@@ -18,7 +24,7 @@ import {
   toWatch,
   type WatchStore,
 } from "./db/watchStore.js";
-import { apiKeyAuth, rateLimiter } from "./middleware/security.js";
+import { apiKeyAuth, extractClientIp, rateLimiter } from "./middleware/security.js";
 import { buildOpenApiSpec, renderSwaggerUiHtml } from "./openapi.js";
 import {
   ApproveWatchRequestSchema,
@@ -149,6 +155,8 @@ export interface CreateAppOptions {
   watchClock?: WatchClock;
   watchReader?: ShopPageReader;
   watchFirstCheckTimeoutMs?: number;
+  dailyLimitStore?: DailyLimitStore | null;
+  dailyLimitClock?: WatchClock;
   previewTimeoutMs?: number;
   previewSlowMs?: number;
 }
@@ -161,6 +169,8 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
   let watchClock: WatchClock = systemClock;
   let watchReader: ShopPageReader | undefined;
   let watchFirstCheckTimeoutMs: number | undefined;
+  let dailyLimitStoreOverride: DailyLimitStore | null | undefined;
+  let dailyLimitClock: WatchClock = systemClock;
   let previewTimeoutMs: number | undefined;
   let previewSlowMs: number | undefined;
 
@@ -174,6 +184,8 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     watchClock = configOrOptions.watchClock ?? systemClock;
     watchReader = configOrOptions.watchReader;
     watchFirstCheckTimeoutMs = configOrOptions.watchFirstCheckTimeoutMs;
+    dailyLimitStoreOverride = configOrOptions.dailyLimitStore;
+    dailyLimitClock = configOrOptions.dailyLimitClock ?? systemClock;
     previewTimeoutMs = configOrOptions.previewTimeoutMs;
     previewSlowMs = configOrOptions.previewSlowMs;
   }
@@ -223,6 +235,53 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     return defaultWatchService;
   };
 
+  let defaultDailyLimitStore: DailyLimitStore | null = null;
+  const resolveDailyLimitStore = (): DailyLimitStore | null => {
+    if (dailyLimitStoreOverride !== undefined) return dailyLimitStoreOverride;
+    if (!defaultDailyLimitStore) {
+      const store = resolveSessionStore();
+      const cfg = resolveConfig();
+      if (store instanceof PostgresSessionStore && store.configured && cfg.databaseConfigured) {
+        defaultDailyLimitStore = new PostgresDailyLimitStore(store, cfg.databaseUrl);
+      }
+    }
+    return defaultDailyLimitStore;
+  };
+
+  /**
+   * Atomically checks and counts a model-backed request right before calling the model.
+   * Without a database there is no daily limit; if the database fails while counting,
+   * allow the request with one log line and never log an IP or hash.
+   */
+  async function checkDailyLimit(c: Context): Promise<Response | null> {
+    const dailyLimit = resolveDailyLimitStore();
+    if (!dailyLimit?.configured) return null;
+    const config = resolveConfig();
+    const now = dailyLimitClock.now();
+    const day = jakartaDay(now);
+    const rawIp = extractClientIp({ get: (name) => c.req.header(name) });
+    try {
+      const result = await dailyLimit.consume({
+        day,
+        rawIp,
+        totalLimit: config.dailyLimitTotal,
+        perNetworkLimit: config.dailyLimitPerNetwork,
+      });
+      if (result.allowed) return null;
+      c.header("Retry-After", String(secondsUntilJakartaMidnight(now)));
+      return c.json(
+        {
+          error: "Batas pertanyaan harian sudah tercapai. Coba lagi besok.",
+          code: "DAILY_LIMIT",
+        },
+        429,
+      );
+    } catch {
+      console.warn("[SiPasti] Daily question limit unavailable, allowing request");
+      return null;
+    }
+  }
+
   app.use(
     "*",
     cors({
@@ -254,6 +313,15 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     const databaseConfigured = Boolean(store?.configured);
     const databaseOk = store && databaseConfigured ? await store.ping() : false;
     const usage = databaseOk ? await monthlySearchUsage(config) : null;
+    const dailyLimit = resolveDailyLimitStore();
+    let dailyUsed: number | null = null;
+    if (databaseOk && dailyLimit?.configured) {
+      try {
+        dailyUsed = await dailyLimit.usedOnDay(jakartaDay(dailyLimitClock.now()));
+      } catch {
+        dailyUsed = null;
+      }
+    }
 
     const body = HealthResponseSchema.parse({
       ok: true,
@@ -269,6 +337,14 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
       analysis_mode: config.analysisMode,
       search_usage: usage && { ...usage, credits: creditsUsed(usage) },
       search_paused: isSearchPaused(config),
+      daily_questions:
+        dailyUsed == null
+          ? null
+          : {
+              used: dailyUsed,
+              limit: config.dailyLimitTotal,
+              limit_per_network: config.dailyLimitPerNetwork,
+            },
     });
     return c.json(body);
   });
@@ -360,6 +436,9 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     if (request instanceof Response) return request;
     try {
       const chat = await openChat(request);
+      if (c.req.raw.signal.aborted) return c.body(null);
+      const limited = await checkDailyLimit(c);
+      if (limited) return limited;
       return c.json(await chat(c.req.raw.signal));
     } catch (error) {
       if (c.req.raw.signal.aborted) return c.body(null);
@@ -378,6 +457,9 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
       const { status, code, message } = toChatError(error);
       return c.json({ error: message, code }, status);
     }
+    if (c.req.raw.signal.aborted) return c.body(null);
+    const limited = await checkDailyLimit(c);
+    if (limited) return limited;
     return streamSSE(c, async (stream) => {
       const send = (event: string, data: unknown) => stream.writeSSE({ event, data: JSON.stringify(data) });
       const gone = new AbortController();
@@ -521,6 +603,9 @@ export function createApp(configOrOptions?: AppConfig | CreateAppOptions): Hono 
     if (bytes.byteLength > MAX_UPLOAD_BYTES) {
       return c.json({ detail: "Uploaded file exceeds the 10 MB limit." }, 413);
     }
+
+    const limited = await checkDailyLimit(c);
+    if (limited) return limited;
 
     try {
       const config = resolveConfig();

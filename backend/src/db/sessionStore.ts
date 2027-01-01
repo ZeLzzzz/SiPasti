@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { ModelMessage } from "ai";
 import pg from "pg";
 import type { FeedbackRequest, ProductCard } from "../schemas.js";
+import { jakartaDay } from "./dailyLimitStore.js";
 import { runMigrations } from "./migrate.js";
 
 export const SESSION_TTL_DAYS = 7;
@@ -166,6 +167,7 @@ export class PostgresSessionStore implements SessionStore {
             OR (status IN ('reached', 'unavailable', 'ended') AND finished_at IS NOT NULL AND finished_at <= $2)`,
         [now, finishedBefore],
       );
+      await this.query("DELETE FROM daily_questions WHERE day < $1", [jakartaDay(now)]);
       return sessions;
     } catch (error) {
       console.warn(`[SiPasti] Expired session cleanup error: ${String(error)}`);

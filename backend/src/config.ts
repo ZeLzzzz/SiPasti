@@ -32,6 +32,8 @@ const RawEnvSchema = z.object({
   SIPASTI_API_KEY: z.string().optional().default(""),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1000).max(3_600_000).default(60_000),
   RATE_LIMIT_MAX_REQUESTS: z.coerce.number().int().min(1).max(10_000).default(15),
+  DAILY_LIMIT_TOTAL: z.coerce.number().int().min(1).max(1_000_000).default(300),
+  DAILY_LIMIT_PER_NETWORK: z.coerce.number().int().min(1).max(1_000_000).default(40),
   TAVILY_API_KEY: z.string().optional().default(""),
   LLM_PROVIDER: z
     .string()
@@ -62,6 +64,8 @@ export interface AppConfig {
   apiKeyRequired: boolean;
   rateLimitWindowMs: number;
   rateLimitMaxRequests: number;
+  dailyLimitTotal: number;
+  dailyLimitPerNetwork: number;
   tavilyApiKey: string;
   llmProvider: LlmProvider;
   geminiApiKey: string;
@@ -196,6 +200,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     apiKeyRequired: sipastiApiKey.length > 0,
     rateLimitWindowMs: parsed.RATE_LIMIT_WINDOW_MS,
     rateLimitMaxRequests: parsed.RATE_LIMIT_MAX_REQUESTS,
+    dailyLimitTotal: parsed.DAILY_LIMIT_TOTAL,
+    dailyLimitPerNetwork: parsed.DAILY_LIMIT_PER_NETWORK,
     tavilyApiKey,
     llmProvider: parsed.LLM_PROVIDER,
     geminiApiKey,
