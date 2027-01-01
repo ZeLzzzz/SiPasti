@@ -1,7 +1,7 @@
 import "dotenv/config";
 import pg from "pg";
 
-const TEST_TABLES = ["search_cache", "search_usage", "chat_sessions", "feedback", "price_watches"];
+const TEST_TABLES = ["search_cache", "search_usage", "chat_sessions", "feedback", "price_watches", "daily_questions"];
 
 /**
  * Empties sipasti_test tables when the test run ends, also when a test fails,
