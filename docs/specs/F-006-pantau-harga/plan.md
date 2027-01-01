@@ -8,6 +8,8 @@
 - Aplikasi mengambil status dari server saat dibuka, dan tiap jam lewat `JobScheduler` bawaan Android. Tidak ada library baru (D-014).
 
 ## Kontrak
+Yang berlaku ada di `backend/docs/android.md` bagian 12. Di bawah ini rancangannya.
+
 Semua endpoint di bawah butuh `X-API-Key` dan `X-Device-Id` (UUID). Waktu ditulis ISO 8601 UTC, harga dalam rupiah bulat. Batasnya 60 permintaan per menit per IP, terpisah dari batas pertanyaan.
 
 ### Pengajuan di jawaban chat
@@ -49,7 +51,7 @@ Semua endpoint di bawah butuh `X-API-Key` dan `X-Device-Id` (UUID). Waktu dituli
 Pengajuan terikat ke HP pertama yang menyetujui atau menolaknya.
 
 Semua tombol aman ditekan ulang, karena jawaban server bisa hilang di jalan:
-- Menyetujui ulang dari HP yang sama menjawab pantauan yang sama.
+- Menyetujui ulang dari HP yang sama menjawab pantauan yang sama. Kalau batas atau lamanya berubah, pantauan itu diperbarui.
 - `reject` dan `DELETE` menjawab `204` juga untuk pantauan yang sudah tidak ada atau milik HP lain, tanpa mengubah punya HP lain.
 - `reject` dari HP yang sama menghentikan pantauan yang ternyata sudah aktif. Pilihan terakhir user yang berlaku.
 - Kalau daftar pantauan memuat id pengajuan yang masih menunggu, aplikasi menampilkan kartunya sebagai "Dipantau".
@@ -82,7 +84,7 @@ Semua tombol aman ditekan ulang, karena jawaban server bisa hilang di jalan:
 Kalau cek pertama gagal, pantauannya tetap `active` dengan `last_price_idr` dan `last_checked_at` `null`.
 
 ## Data
-Satu tabel, `price_watches`, dari pengajuan sampai selesai, dengan status tambahan `proposed` dan `rejected` yang tidak pernah dikirim ke aplikasi. `session_id` hanya catatan, karena pantauan hidup lebih lama daripada chat. Pengajuan yang tidak disetujui dihapus setelah 24 jam, pantauan yang selesai setelah 30 hari.
+Satu tabel, `price_watches`, dari pengajuan sampai selesai, dengan status tambahan `proposed` dan `rejected` yang tidak pernah dikirim ke aplikasi. `session_id` dipakai supaya SiPasti tahu keadaan pantauan di chat itu waktu ditanya, tapi tidak terikat ke tabel chat, karena pantauan hidup lebih lama. Pengajuan yang tidak disetujui dihapus setelah 24 jam, pantauan yang selesai setelah 30 hari.
 
 ## Risiko
 - **Harga varian lain terbaca:** cocokkan varian yang sama dengan saat diajukan. Varian yang tidak ketemu dihitung sebagai gagal, bukan memakai harga varian lain.

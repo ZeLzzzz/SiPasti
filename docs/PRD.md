@@ -24,24 +24,25 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 - Alur utama di HP dengan toko asli (T-017)
 - Hapus, ganti nama, sematkan, jempol, dan masukan di chat, tanpa login (T-018)
 - Pantau harga dengan persetujuan user (T-019, T-020, T-021)
+- Batas pertanyaan harian, sebelum APK-nya dibagikan (T-025)
 - APK release, gladi, dan video cadangan (T-010)
 
 ## Di luar scope
 - Tombol mengambang, izin overlay, dan membaca layar.
 - Checkout atau pembayaran, iOS, login/akun.
 - Mengingat hal soal user dari satu chat ke chat lain (D-024). Di dalam satu chat, yang sudah dikatakan user tetap diketahui.
-- Fitur backend baru, selain jempol dan masukan (D-027) dan pantau harga (D-028).
+- Fitur backend baru, selain jempol dan masukan (D-027), pantau harga (D-028), dan batas harian (D-029).
 
 ## Batasan
 - **Deadline:** 6 Januari 2027 pukul 23.59 WIB, diunggah lewat Dashboard Peserta (D-020). Telat satu menit ditolak, dan sesudah itu kode, arsitektur, dan fitur inti tidak boleh diubah.
 - **Stack:** Kotlin + Jetpack Compose, minSdk 26, package `com.satriabajaringan.sipasti`. UI berbahasa Indonesia santai.
 - **API:** `https://sipasti-api.zelzz.dev`, kontraknya hanya `backend/docs/android.md`.
-- **Batas permintaan:** 15 per menit untuk satu Wi-Fi. Membuka kartu juga dihitung, jadi satu alur dua barang memakai minimal 3 permintaan.
+- **Batas permintaan:** 15 per menit untuk satu Wi-Fi. Membuka kartu juga dihitung, jadi satu alur dua barang memakai minimal 3 permintaan. Dengan T-025 ada juga batas harian: 40 pertanyaan per jaringan internet, dan 300 untuk semua orang.
 - **Kunci API** hanya ada di `local.properties` dan tidak pernah masuk git.
 - **Waktu jawab:** biasanya 3–20 detik, paling lama 75.
 - **Jawaban bisa salah:** UI tidak boleh menampilkannya sebagai kepastian.
 - **Isi jawaban:** biasanya 2–5 kartu barang, sampai 10 kalau user minta. Link barang hanya ada di kartu.
-- **Shopee:** harga dan isi ulasan tidak terbaca.
+- **Shopee:** harganya hanya terbaca dari teks Share, dan isi ulasannya tidak terbaca.
 
 ## Syarat lomba
 [Tech League 2026](https://league.gdgocipb.com), cabang Software Development. Aturan lengkapnya di [guidebook](https://league.gdgocipb.com/league/guidebook/software-development.pdf).
@@ -64,9 +65,10 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 |---|---|
 | Build, tes unit, dan lint | Lulus di GitHub Actions, dan di laptop Arch Linux dengan JDK 17 |
 | Seluruh alur di emulator Android 10 dan 15, dengan server tiruan | Lulus |
-| Tokopedia asli dan server asli di Infinix X6815D, Android 13 | Panel, kartu, dan jawaban jalan. Sisanya di T-017 |
+| Tokopedia asli dan server asli di Infinix X6815D, Android 13 | Panel, kartu, dan jawaban jalan |
+| Tokopedia dan Shopee asli di Realme RMX3085, Android 13 | Alur utama dan pantau harga jalan, sampai notifikasinya. Rinciannya di T-017 |
+| Notifikasi sesudah HP dinyalakan ulang, TalkBack, dan aplikasi yang dimatikan paksa oleh sistem | Belum |
 | Membuka project di Android Studio | **Belum ada yang mencoba.** Jadi langkah pertama Zaki dan Adit |
-| Aplikasi Shopee asli | Belum |
 
 ## Sumber
 1. Keputusan di bawah dan guardrail di `AGENTS.md`
@@ -85,7 +87,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-005 | Tanpa checkout, iOS, dan login | Di luar masalah yang diselesaikan | Hazel / 2026-12-27 | scope |
 | D-006 | Desain mengikuti demo web, tanpa mockup baru; onboarding jadi satu layar yang menjelaskan Share | Desain Sabri dengan alur yang sudah dites | Hazel / 2026-12-27 | `DESIGN.md`, F-005 |
 | D-007 | Kotlin + Compose, Material 3 dengan token biru gelap Sabri | Project dan desainnya sudah ada | Hazel / 2026-12-27 | T-002 |
-| D-008 | Backend tidak ditambah fitur, kecuali D-027; kontraknya `android.md` | Sudah cukup | Hazel / 2026-12-27 | G-003 |
+| D-008 | Backend tidak ditambah fitur, kecuali D-027, D-028, dan D-029; kontraknya `android.md` | Sudah cukup | Hazel / 2026-12-27 | G-003 |
 | D-009 | Hazel, Zaki, dan Adit menulis kode; Sabri mendesain | Pembagian tim | Hazel / 2026-12-28 | `BACKLOG.md` |
 | D-010 | Kunci API dibaca dari `local.properties` dan dibagikan lewat chat pribadi | Repo publik | Hazel / 2026-12-27 | G-001 |
 | D-011 | Share membuka panel dari bawah di atas toko; tokonya tetap terlihat dan digelapkan. Dari ikon aplikasi tetap layar penuh | Arahan Hazel sesudah melihat aplikasi dasarnya | Hazel / 2026-12-28 | T-001, T-016, T-017 |
@@ -105,6 +107,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-026 | MVVM; layar hanya menerima `UiState` dan fungsi, sehingga mendesain tidak pernah menyentuh logika | Sama dengan D-025 | Hazel / 2026-12-28 | F-001, F-005, G-008 |
 | D-027 | Satu tambahan backend: `POST /api/v1/feedback` untuk jempol dan masukan. Hapus, ganti nama, dan sematkan cukup di HP | Tim perlu tahu jawaban mana yang salah, dan semuanya jalan tanpa login | Hazel / 2026-12-29 | T-018, D-008 |
 | D-028 | Aksi agent yang menunggu persetujuan user: pantau harga. Agent hanya mengajukan, dan backend boleh ditambah untuk ini | Syarat wajib lomba, dan beneran berguna buat yang belanja | Hazel / 2027-01-01 | F-006, D-008 |
+| D-029 | Server membatasi 300 pertanyaan sehari untuk semua orang, dan 40 per jaringan internet | APK-nya publik, jadi kunci API di dalamnya bisa diambil siapa saja, dan tiap pertanyaan berbayar | Hazel / 2027-01-01 | T-025, D-008 |
 
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |
