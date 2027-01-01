@@ -960,13 +960,13 @@ def price_watch():
     gone("Pantauan harga")
     shot("92-pantau-sesudah-hapus")
 
-    # Kartu yang sama di panel Share sesudah percakapan panjang: jawaban promo (100% & 200%), lalu Ubah + Batal + Setujui.
+    # Cek promo di panel Share dijalankan di chat sendiri: adb shell input text keluar dari touch mode dan memfokuskan tombol Setujui pengajuan lama di atas layar saat dialog Ubah dibuka.
     shop()
     share(SHARE_1)
     wait("Tutup panel")
     wait("Moondrop")
-    ask("jawaban superpanjang")
-    wait("Ke pesan terbaru")
+    tap("Chat baru")
+    wait("Share barang dari")
 
     # Jawaban panjang dua paragraf + 1 sumber di kerapatan HP asli (480 = 360x800 dp), font biasa.
     shell("wm density 480")
@@ -992,6 +992,13 @@ def price_watch():
     shell("settings put system font_scale 1.0")
     time.sleep(3)
 
+    # Kartu yang sama di panel Share sesudah percakapan panjang: dialog Ubah + Batal, lalu Setujui di kartu.
+    tap("Chat baru")
+    wait("Share barang dari")
+    share(SHARE_1)
+    wait("Moondrop")
+    ask("jawaban superpanjang")
+    wait("Ke pesan terbaru")
     ask("kabarin kalau turun")
     for _ in range(4):
         if any(t == "Nggak usah" for t, _, _ in nodes()):
@@ -1261,6 +1268,42 @@ def price_watch():
     assert find_node_bounds("Ke pesan terbaru", exact=True) is not None, (
         "User yang menggulung ke atas saat jawaban mengalir seharusnya tidak ditarik turun"
     )
+
+    # Beranda tanpa pantauan (riwayat panjang) dibuka dari ikon, lalu pantauan disetujui di panel Share,
+    # dan aplikasi dibuka lagi dari ikon: "Pantauan harga" harus langsung terlihat tanpa menggulung.
+    for question in ("cek satu", "cek dua", "cek tiga"):
+        tap("Chat baru")
+        wait("Share barang dari")
+        ask(question)
+    tap("Kembali")
+    wait("Riwayat cek", exact=True)
+    gone("Pantauan harga")
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(1)
+    open_app()
+    wait("Riwayat cek", exact=True)
+    gone("Pantauan harga")
+
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    ask("kabarin kalau turun")
+    tap("Setujui")
+    wait("Dipantau")
+    tap("Tutup")
+    closed("tombol Tutup sesudah setujui untuk cek Beranda")
+
+    open_app()
+    wait("Pantauan harga", exact=True)
+    wait("Logitech Pebble 2")
+    shot("96h-pantau-beranda-dari-ikon")
+    tap("Berhenti")
+    wait("Hentikan pantauan?")
+    tap("Berhenti")
+    time.sleep(2)
+    gone("Pantauan harga")
+    tap("Lanjutkan chat")
 
 
 def phone_test_fixes():
