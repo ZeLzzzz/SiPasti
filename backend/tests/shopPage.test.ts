@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { PreviewResponseSchema } from "../src/schemas.js";
+import { lastingImageUrl } from "../src/services/pages.js";
 import {
   parseReviewAnswer,
   parseShopeePage,
@@ -35,8 +36,7 @@ function shops(pages: Record<string, string | number>, others: string[] = []) {
     const page = pages[url];
     if (typeof page === "string") return new Response(page);
     if (typeof page === "number") return new Response("", { status: page });
-    // Checking for the public copy of a photo is free.
-    if (!url.startsWith("https://images.tokopedia.net/")) others.push(url);
+    others.push(url);
     return Response.json({ results: [] });
   };
 }
@@ -224,5 +224,43 @@ describe("POST /api/v1/preview", () => {
     expect(shopRequests).toBe(1);
     expect(others).toHaveLength(2);
     expect(others.every((other) => other.includes("tavily"))).toBe(true);
+  });
+});
+
+describe("lastingImageUrl", () => {
+  it("rewrites both Tokopedia signed link forms to public links even when expired, keeps other valid signed links, and makes no network request", () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const live = Math.floor(Date.now() / 1000) + 3600;
+    const soon = Math.floor(Date.now() / 1000) + 300;
+    const expired = Math.floor(Date.now() / 1000) - 600;
+
+    const hashSigned = (exp: number) =>
+      `https://p16-images-sign-sg.tokopedia-static.net/tos-alisg-i-aphluv4xwc-sg/e87e291bbded425b83b2563824be76b4~tplv-aphluv4xwc-resize-jpeg:700:0.jpeg?x-expires=${exp}&x-signature=abc`;
+    const legacySigned = (exp: number) =>
+      `https://p16-images-sign-sg.tokopedia-static.net/tos-alisg-i-aphluv4xwc-sg/img/VqbcmM/2024/5/1/abc-123.jpg~tplv-aphluv4xwc-resize-jpeg:700:0.jpeg?x-expires=${exp}&x-signature=abc`;
+
+    expect(lastingImageUrl(hashSigned(live))).toBe(
+      "https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/e87e291bbded425b83b2563824be76b4~.jpeg",
+    );
+    expect(lastingImageUrl(legacySigned(live))).toBe(
+      "https://images.tokopedia.net/img/cache/700/VqbcmM/2024/5/1/abc-123.jpg",
+    );
+    expect(lastingImageUrl(hashSigned(expired))).toBe(
+      "https://images.tokopedia.net/img/cache/700/aphluv/1997/1/1/e87e291bbded425b83b2563824be76b4~.jpeg",
+    );
+    expect(lastingImageUrl(legacySigned(expired))).toBe(
+      "https://images.tokopedia.net/img/cache/700/VqbcmM/2024/5/1/abc-123.jpg",
+    );
+
+    const otherLive = `https://cdn.example/photo.jpg?expires=${live}`;
+    const otherSoon = `https://cdn.example/photo.jpg?expires=${soon}`;
+    const otherExpired = `https://cdn.example/photo.jpg?x-expires=${expired}`;
+    expect(lastingImageUrl(otherLive)).toBe(otherLive);
+    expect(lastingImageUrl(otherSoon)).toBeNull();
+    expect(lastingImageUrl(otherExpired)).toBeNull();
+    expect(lastingImageUrl("https://cdn.example/plain.jpg")).toBe("https://cdn.example/plain.jpg");
+    expect(lastingImageUrl(null)).toBeNull();
+
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

@@ -251,11 +251,11 @@ async function openShopProduct(url: string, config: AppConfig): Promise<OpenedPa
     return fallback ?? { status: "unreadable", url, reason: "tokonya sedang menolak dibaca" };
   }
   const { page } = result;
-  return { status: "read", url, title: page.title, text: describeShopPage(page, url), product: await shopCard(page, url), shopPage: page };
+  return { status: "read", url, title: page.title, text: describeShopPage(page, url), product: shopCard(page, url), shopPage: page };
 }
 
 /** The card of a product, with the variant the link opens or another one of the page. */
-export async function shopCard(page: ShopPage, url: string, variant: ShopVariant | null = null): Promise<ProductCard> {
+export function shopCard(page: ShopPage, url: string, variant: ShopVariant | null = null): ProductCard {
   const prices = page.variants.flatMap((v) => v.price_idr ?? []);
   const dependsOnVariant = new Set(prices).size > 1;
   return {
@@ -269,7 +269,7 @@ export async function shopCard(page: ShopPage, url: string, variant: ShopVariant
     rating: page.rating,
     rating_count: page.rating_count,
     url: variant?.url ?? url,
-    image_url: await lastingImageUrl(variant?.image_url ?? page.image_url),
+    image_url: lastingImageUrl(variant?.image_url ?? page.image_url),
   };
 }
 
@@ -383,10 +383,11 @@ const MIN_IMAGE_LIFE_MS = 10 * 60 * 1000;
 
 /**
  * A link to the same photo that will still open for a while, or null. Tokopedia signs its photo
- * links for an hour or two; the same file is public on its older image host, which is free to
- * check. That host answers 200 with an empty body for files it does not have.
+ * links for 3 hours, shorter than the page cache, so matching links are rewritten directly to its
+ * public image host without checking first. Other signed links are kept only while they have at
+ * least ten minutes left.
  */
-export async function lastingImageUrl(imageUrl: string | null): Promise<string | null> {
+export function lastingImageUrl(imageUrl: string | null): string | null {
   if (!imageUrl) return null;
   const expires = imageUrl.match(/[?&](?:x-)?expires=(\d{10})(?:&|$)/i)?.[1];
   if (!expires) return imageUrl;
@@ -395,13 +396,7 @@ export async function lastingImageUrl(imageUrl: string | null): Promise<string |
     /tokopedia-static\.net\/tos-alisg-i-aphluv4xwc-sg\/(?:img\/([\w/.-]+)|([0-9a-f]{32}))~/,
   );
   if (file) {
-    const publicUrl = `https://images.tokopedia.net/img/cache/700/${file[1] ?? `aphluv/1997/1/1/${file[2]}~.jpeg`}`;
-    try {
-      const response = await fetch(publicUrl, { method: "HEAD", signal: AbortSignal.timeout(2_000) });
-      if (response.ok && Number(response.headers.get("content-length")) > 0) return publicUrl;
-    } catch {
-      // Fall back to the signed link while it lasts.
-    }
+    return `https://images.tokopedia.net/img/cache/700/${file[1] ?? `aphluv/1997/1/1/${file[2]}~.jpeg`}`;
   }
   return Number(expires) * 1000 - Date.now() > MIN_IMAGE_LIFE_MS ? imageUrl : null;
 }
