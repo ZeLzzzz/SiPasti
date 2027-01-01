@@ -330,6 +330,27 @@ export function sharedPriceNote(shared: SharedPrice): string {
   return `Kisaran harga (dari teks yang dilihat user saat Share, bukan dari halaman Shopee; tergantung varian): ${rupiah(shared.price_min_idr!)} sampai ${rupiah(shared.price_max_idr!)}`;
 }
 
+/**
+ * Returns the app/share price only when the shop page has a different public price
+ * and the share price does not match any variant on that page (otherwise it is just another variant).
+ */
+export function resolveAppSharedPrice(
+  pagePriceIdr: number | null,
+  variants: readonly ShopVariant[] | undefined,
+  sharedPriceIdr: number | null | undefined,
+): number | undefined {
+  if (pagePriceIdr == null || sharedPriceIdr == null || sharedPriceIdr === pagePriceIdr) return undefined;
+  if (variants?.some((v) => v.price_idr === sharedPriceIdr)) return undefined;
+  return sharedPriceIdr;
+}
+
+/** One line next to the page's public price when the user's Share text shows a different app price. */
+export function appPriceNote(publicPriceIdr: number, sharedPriceIdr: number): string {
+  const diff = Math.abs(publicPriceIdr - sharedPriceIdr);
+  const relation = sharedPriceIdr < publicPriceIdr ? "lebih murah" : "lebih mahal";
+  return `Harga di teks Share aplikasi user: ${rupiah(sharedPriceIdr)} (${rupiah(diff)} ${relation} dari harga publik ${rupiah(publicPriceIdr)}; bisa beda karena promo akun user atau sudah berubah, jangan bilang harga user salah).`;
+}
+
 /** The page as text for the model: the facts first, because old tool output gets cut. */
 function describeShopPage(page: ShopPage, url: string): string {
   const lines = [`Nama: ${page.title}`];

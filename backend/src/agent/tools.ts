@@ -9,8 +9,8 @@ import {
   type ChatResponse,
   type ProductCard,
 } from "../schemas.js";
-import { detectMarketplace, extractUrls, nameFromLink } from "../services/links.js";
-import { applyShopeeSharedPrice, describeStars, describeVariants, openPage, rupiah, sharedPriceNote, shopCard, type OpenedPage } from "../services/pages.js";
+import { detectMarketplace, extractSharedPrice, extractUrls, nameFromLink } from "../services/links.js";
+import { appPriceNote, applyShopeeSharedPrice, describeStars, describeVariants, openPage, resolveAppSharedPrice, rupiah, sharedPriceNote, shopCard, type OpenedPage } from "../services/pages.js";
 import { SHOP_PAGE_SIZE, findOnTokopedia, readShopPage, readShopPageFresh, readTokopediaReviews, reviewPageUrl, shopProductUrl, type ListFilter, type ListedProduct, type ShopPage, type ShopReviews } from "../services/shopPage.js";
 import { untilAborted } from "../services/shopQueue.js";
 import { isSearchPaused, tavilySearch } from "../services/tavily.js";
@@ -101,7 +101,13 @@ function asData(tag: string, attributes: Record<string, string>, text: string): 
   return `<${tag}${attrs}>\n${text.replace(new RegExp(`<(/?${tag})`, "gi"), "‹$1")}\n</${tag}>`;
 }
 
-function shelve(turn: Turn, card: ProductCard, opened: boolean, attached = false): string {
+function shelve(
+  turn: Turn,
+  card: ProductCard,
+  opened: boolean,
+  attached = false,
+  sharedPriceIdr?: number | null,
+): string {
   const known = Object.entries(turn.products).find(([, item]) => item.card.url === card.url);
   if (known) {
     const mergedCard = applyShopeeSharedPrice(card, {
@@ -110,16 +116,26 @@ function shelve(turn: Turn, card: ProductCard, opened: boolean, attached = false
       price_max_idr: known[1].card.price_max_idr,
     }).card;
     const isAttached = Boolean(attached || known[1].attached);
+    const nextShared = sharedPriceIdr === null ? undefined : (sharedPriceIdr ?? known[1].shared_price_idr);
+    const extra = {
+      ...(isAttached ? { attached: true } : {}),
+      ...(nextShared != null ? { shared_price_idr: nextShared } : {}),
+    };
     if (opened || !known[1].opened) {
-      turn.products[known[0]] = { card: mergedCard, opened, ...(isAttached ? { attached: true } : {}) };
-    } else if (isAttached && !known[1].attached) {
-      turn.products[known[0]] = { ...known[1], attached: true };
+      turn.products[known[0]] = { card: mergedCard, opened, ...extra };
+    } else if (isAttached !== Boolean(known[1].attached) || nextShared !== known[1].shared_price_idr) {
+      turn.products[known[0]] = { card: known[1].card, opened: known[1].opened, ...extra };
     }
     return known[0];
   }
   // Not a letter that model names use: "P30" is also a phone.
   const id = `BRG${Object.keys(turn.products).length + 1}`;
-  turn.products[id] = { card, opened, ...(attached ? { attached: true } : {}) };
+  turn.products[id] = {
+    card,
+    opened,
+    ...(attached ? { attached: true } : {}),
+    ...(sharedPriceIdr != null ? { shared_price_idr: sharedPriceIdr } : {}),
+  };
   return id;
 }
 
@@ -158,8 +174,11 @@ export function openLink(turn: Turn, rawUrl: string, part = 1, options: OpenLink
 
     let productCard = page.product;
     let pageText = page.text;
+    let appPrice: number | null | undefined;
     if (productCard) {
-      const prior = Object.values(turn.products).find((item) => item.card.url === productCard!.url)?.card;
+      const priorItem = Object.values(turn.products).find((item) => item.card.url === productCard!.url);
+      const prior = priorItem?.card;
+      const pageHadOwnPrice = productCard.price_idr != null;
       const fromText = applyShopeeSharedPrice(productCard, options.sharedText);
       const merged = fromText.applied
         ? fromText
@@ -173,13 +192,24 @@ export function openLink(turn: Turn, rawUrl: string, part = 1, options: OpenLink
         pageText = /^Harga: tidak ditampilkan Shopee[^\n]*/m.test(pageText)
           ? pageText.replace(/^Harga: tidak ditampilkan Shopee[^\n]*/m, line)
           : `${line}\n${pageText}`;
+      } else if (pageHadOwnPrice) {
+        const sharedFromText = extractSharedPrice(options.sharedText)?.price_idr ?? null;
+        const candidate = sharedFromText ?? priorItem?.shared_price_idr;
+        const resolved = resolveAppSharedPrice(productCard.price_idr, page.shopPage?.variants, candidate);
+        appPrice = resolved ?? (sharedFromText != null ? null : undefined);
+        if (resolved != null) {
+          const line = appPriceNote(productCard.price_idr!, resolved);
+          pageText = /^Harga[^\n]*/m.test(pageText)
+            ? pageText.replace(/^Harga[^\n]*/m, (match) => `${match}\n${line}`)
+            : `${line}\n${pageText}`;
+        }
       }
     }
 
     const parts = Math.max(1, Math.ceil(pageText.length / PART_CHARS));
     const at = Math.min(Math.max(1, part), parts);
     const text = pageText.slice((at - 1) * PART_CHARS, at * PART_CHARS);
-    const product = productCard ? shelve(turn, productCard, true, Boolean(options.attached)) : null;
+    const product = productCard ? shelve(turn, productCard, true, Boolean(options.attached), appPrice) : null;
     if (product) {
       turn.opened.add(product);
       if (page.shopPage) turn.openedPages.set(product, page.shopPage);
@@ -451,6 +481,7 @@ function proposePriceWatch(
   rawProduct: string,
   rawLimit: number,
   rawVariant?: string,
+  allowWatchPublic = false,
 ): Promise<string> {
   return step(turn, "Menyiapkan pengajuan pantau harga", async () => {
     const url = toLink(turn, rawProduct);
@@ -523,7 +554,7 @@ function proposePriceWatch(
       }
 
       if (code in turn.products) {
-        turn.products[code] = { card, opened: true };
+        turn.products[code] = { ...turn.products[code], card, opened: true };
         openedId = code;
       } else {
         openedId = shelve(turn, card, true);
@@ -568,7 +599,7 @@ function proposePriceWatch(
         }
         chosenOutOfStock = !choice.variant.in_stock;
         card = await shopCard(shopPage, productUrl, choice.variant);
-        if (openedId) turn.products[openedId] = { card, opened: true };
+        if (openedId) turn.products[openedId] = { ...turn.products[openedId], card, opened: true };
       } else {
         const choice = pickVariant(shopPage, wantedVariant, { allowOutOfStock: true });
         if (!choice.fits) {
@@ -581,7 +612,7 @@ function proposePriceWatch(
     } else if (card.variant == null && shopPage && shopPage.variants.length === 1) {
       chosenOutOfStock = !shopPage.variants[0].in_stock;
       card = await shopCard(shopPage, productUrl, shopPage.variants[0]);
-      if (openedId) turn.products[openedId] = { card, opened: true };
+      if (openedId) turn.products[openedId] = { ...turn.products[openedId], card, opened: true };
     } else if (card.variant == null && shopPage && shopPage.variants.length > 1) {
       const variantList = shopPage.variants
         .map(
@@ -610,9 +641,26 @@ function proposePriceWatch(
       ];
     }
 
+    const appPrice = resolveAppSharedPrice(
+      card.price_idr,
+      shopPage?.variants,
+      openedId ? turn.products[openedId]?.shared_price_idr : undefined,
+    );
+    if (openedId && appPrice == null && turn.products[openedId]?.shared_price_idr != null) {
+      const { shared_price_idr: _, ...rest } = turn.products[openedId];
+      turn.products[openedId] = rest;
+    }
+
     if (target >= card.price_idr) {
       return [
         `Batas harga (${rupiah(target)}) harus di bawah harga sekarang (${rupiah(card.price_idr)}), jadi tidak perlu dipantau. Jangan panggil ajukan_pantauan lagi dengan batas lain; cukup jelaskan ke user bahwa harganya sekarang sudah masuk batas yang dia minta.`,
+        "Pengajuan pantau harga tidak dibuat",
+      ];
+    }
+
+    if (appPrice != null && target >= appPrice && !allowWatchPublic) {
+      return [
+        `Harga di aplikasi user saat share (${rupiah(appPrice)}) sudah masuk batas ${rupiah(target)}, sementara harga publik di halaman sekarang ${rupiah(card.price_idr)}. Pengajuan pantau harga belum dibuat. Sampaikan dulu ke user bahwa harga di aplikasinya sudah masuk batasnya, jelaskan singkat bahwa SiPasti cuma bisa memantau harga publik (${rupiah(card.price_idr)}) tanpa promo akunnya, dan tawarkan kalau dia tetap mau memantau harga publiknya. Cuma isi tetap_pantau_publik=true kalau user sendiri tetap memintanya.`,
         "Pengajuan pantau harga tidak dibuat",
       ];
     }
@@ -635,11 +683,15 @@ function proposePriceWatch(
       ? " Stok varian ini sedang habis; pantauan tetap bisa diajukan dan baru dianggap tercapai kalau harganya masuk batas saat stoknya ada lagi."
       : "";
     const diff = card.price_idr - target;
+    const appWatchNote =
+      appPrice != null
+        ? ` Harga di aplikasi user saat share ${rupiah(appPrice)}${appPrice > target ? ` (${rupiah(appPrice - target)} di atas batas)` : " (sudah masuk batas)"}, tetapi SiPasti cuma bisa memantau harga publiknya (${rupiah(card.price_idr)}), jadi promo di akun user tidak ikut terpantau; sampaikan ini ke user.`
+        : "";
     const limitNote = turn.userAmounts.has(target)
       ? ""
       : ` Batas ${rupiah(target)} ini adalah usulanmu sendiri, bukan angka yang disebut user: di jawabanmu jelaskan bahwa batas ini usulanmu dan bisa diubah di kartu, jangan pernah bilang "yang kamu sebut" atau seolah user yang menyebutnya.`;
     return [
-      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga sekarang ${rupiah(card.price_idr)}, yaitu ${rupiah(diff)} di atas batas pantauan), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari.${stockNote}${limitNote} Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
+      `Pengajuan pantau harga siap untuk ${card.title}${variantNote} dengan batas ${rupiah(target)} (harga ${appPrice != null ? "publik " : ""}sekarang ${rupiah(card.price_idr)}, yaitu ${rupiah(diff)} di atas batas pantauan), dicek tiap ${DEFAULT_CHECK_EVERY_HOURS} jam selama ${DEFAULT_WATCH_DAYS} hari.${appWatchNote}${stockNote}${limitNote} Ini baru pengajuan: kartunya akan muncul di bawah jawabanmu, dan belum ada pemantauan yang berjalan sebelum user menekan tombol Setujui, jadi jangan bilang harganya sudah atau sedang dipantau.`,
       "Menyiapkan pengajuan pantau harga",
     ];
   });
@@ -723,14 +775,16 @@ export function createTools(turn: Turn) {
     }),
     ajukan_pantauan: tool({
       description:
-        "Ajukan pemantauan harga untuk satu barang Tokopedia. Cuma pakai kalau harga sekarang masih di atas batas yang diminta user. Kalau harga sekarang sudah di bawah atau sama dengan batas yang diminta user, JANGAN panggil alat ini sama sekali, cukup jawab langsung. Isi varian kalau user minta warna, ukuran, atau tipe yang beda dari varian bawaan link. Ini cuma menyiapkan pengajuan; pemantauan baru berjalan setelah user menekan Setujui di kartu.",
+        "Ajukan pemantauan harga untuk satu barang Tokopedia. Cuma pakai kalau harga sekarang masih di atas batas yang diminta user. Kalau harga sekarang (atau harga di aplikasi user saat share) sudah di bawah atau sama dengan batas yang diminta user, JANGAN panggil alat ini sama sekali, cukup jawab langsung kecuali user tetap memintanya. Isi varian kalau user minta warna, ukuran, atau tipe yang beda dari varian bawaan link. Ini cuma menyiapkan pengajuan; pemantauan baru berjalan setelah user menekan Setujui di kartu.",
       inputSchema: z.object({
         barang: url.describe("Kode barang seperti BRG3, atau alamat lengkap halaman produk Tokopedia"),
         batas_harga: z.number().describe("Batas harga dalam rupiah bulat, harus di bawah harga sekarang"),
         varian: z.string().trim().min(1).optional()
           .describe('Nama varian yang mau dipantau jika beda dari varian bawaan link, ambil dari daftar varian di halaman, misalnya "Graphite" atau "NON DSP"'),
+        tetap_pantau_publik: z.boolean().optional()
+          .describe("Isi true cuma kalau user tetap minta memantau harga publik walaupun harga di aplikasinya sudah masuk batas"),
       }),
-      execute: (input) => proposePriceWatch(turn, input.barang, input.batas_harga, input.varian),
+      execute: (input) => proposePriceWatch(turn, input.barang, input.batas_harga, input.varian, Boolean(input.tetap_pantau_publik)),
     }),
   };
 }

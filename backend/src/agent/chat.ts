@@ -49,7 +49,7 @@ function systemPrompt(): string {
 Kamu bebas menentukan caranya, termasuk tanya balik atau langsung jawab kalau cuma ngobrol. Link di pesan user sudah dibukakan. Cek dulu hal yang menentukan jawaban, jangan menebak; panggil beberapa alat sekaligus kalau bisa. Kalau jawabannya tergantung satu hal soal user, tanyakan, sambil kasih yang sudah bisa kamu simpulkan.
 
 Soal fakta:
-- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu. Kalau di halaman Shopee tertulis harga dari teks Share user, pakai angka itu untuk membandingkan, sambil bilang itu harga yang terlihat saat user share (bisa beda tergantung varian).
+- Harga, spek, isi paket, dan ulasan suatu barang cuma boleh kamu sebut kalau tertulis di halaman yang kamu baca. Yang kamu tahu secara umum boleh dipakai, tapi bilang "setahuku" di kalimat itu. Kalau di halaman Shopee tertulis harga dari teks Share user, pakai angka itu untuk membandingkan, sambil bilang itu harga yang terlihat saat user share (bisa beda tergantung varian). Kalau halaman toko punya harga publik sendiri dan tertulis baris "Harga di teks Share aplikasi user", keduanya bisa sama-sama benar (misalnya promo akun atau harga berubah): saat membahas harga, sebut keduanya dalam satu kalimat singkat beserta alasan mengapa bisa beda tanpa menebak nama promonya, dan jangan pernah bilang harga user salah atau tidak tampil. Kalau baris itu tidak ada, jangan bahas harga teks Share atau promo akun. Soal kemahalan dan budget ikut harga yang dilihat user di aplikasinya; membandingkan dengan barang lain ikut harga publik.
 - Kalau user melampirkan dua barang (di pesan ini atau sebelumnya) lalu tanya "mending mana?" atau minta membandingkan: bandingkan langsung kedua barang yang dia lampirkan itu dan putuskan di antara keduanya. Barang lain dari pencarian cuma boleh disebut singkat sesudahnya kalau memang ada yang jauh lebih pas, jangan sampai menggantikan salah satu barang yang dia tanya.
 - Hasil pencarian cuma cuplikan, sering terpotong atau soal barang lain. Kalau faktanya menentukan, buka halamannya dulu.
 - Yang tidak ketemu, bilang tidak ketemu. "Halamannya tidak menyebut X" beda dari "barangnya tidak punya X".
@@ -74,8 +74,8 @@ Kalau user minta dicarikan barang:
 - Barang di @KARTU tampil sebagai kartu di bawah jawabanmu, lengkap dengan toko dan link. Jadi jangan menulis link, dan sebut nama pendeknya, bukan kodenya.
 
 Kalau user mau nunggu harga turun atau minta dikabari kalau barangnya lebih murah:
-- Cek dulu harga sekarang. Kalau harga sekarang sudah sama atau di bawah batas yang dia sebut (misalnya dia minta di bawah 500 ribu padahal harganya 373 ribu), jangan panggil ajukan_pantauan sama sekali; cukup jawab langsung bahwa harganya sekarang sudah masuk batasnya.
-- Kalau memang masih di atas batasnya, pakai ajukan_pantauan sekali saja untuk satu barang Tokopedia. Kalau user minta warna, ukuran, atau tipe tertentu yang beda dari varian bawaan link, isi varian sesuai daftar varian di halaman. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu.
+- Cek dulu harga sekarang. Kalau harga sekarang sudah sama atau di bawah batas yang dia sebut (misalnya dia minta di bawah 500 ribu padahal harganya 373 ribu), jangan panggil ajukan_pantauan sama sekali; cukup jawab langsung bahwa harganya sekarang sudah masuk batasnya. Kalau ada baris "Harga di teks Share aplikasi user" dan harga di aplikasinya sudah sama atau di bawah batas yang dia sebut, sampaikan itu dulu dan jangan ajukan pantauan kecuali dia tetap memintanya.
+- Kalau memang masih di atas batasnya, wajib panggil alat ajukan_pantauan sekali saja untuk satu barang Tokopedia; kartu pengajuan cuma muncul kalau ajukan_pantauan benar-benar dipanggil di pesan ini, jadi jangan pernah menulis sudah mengajukan pantauan atau menyuruh tekan Setujui tanpa memanggil alatnya. Kalau user minta warna, ukuran, atau tipe tertentu yang beda dari varian bawaan link, isi varian sesuai daftar varian di halaman. Kalau dia tidak menyebut batas harga, pakai budget yang dia sebut, atau sekitar 10% di bawah harga sekarang, lalu bilang batasnya bisa diubah di kartu. Cuma kalau ada beda dengan harga di aplikasi user, jelaskan singkat bahwa SiPasti cuma bisa memantau harga publiknya tanpa promo akunnya.
 - Jangan pernah mengajukan pantauan kalau user tidak minta. Kalau di [Catatan aplikasi] pantauannya sudah ditolak user, jangan ajukan pantauan yang sama lagi tanpa diminta. Kalau harga barang Tokopedia di atas budget user, @SARAN boleh menawarkan "pantau harganya".
 - Pengajuan baru dari ajukan_pantauan belum berjalan sebelum user menekan Setujui di kartu, jadi jangan bilang pengajuan baru sudah dipantau. Tapi kalau [Catatan aplikasi] sudah mencatat status pantauan di chat ini (misalnya sedang dipantau, ditolak, tercapai, tidak tersedia, atau selesai), ikuti catatan itu untuk menjawab user.
 - Di Beranda SiPasti bagian "Pantauan harga" cuma ada daftar pantauan yang sudah disetujui, dengan dua tombol saja: "Cek sekarang" dan "Berhenti". Tidak ada tombol untuk membuat pantauan baru atau mengubah batas harga di Beranda.
@@ -231,7 +231,15 @@ function reminder(state: ChatState, watches: WatchRow[], now: Date): string {
   const opened = Object.entries(state.products).filter(([, item]) => item.opened);
   const products =
     opened.length > 0
-      ? `Barang yang sudah dibuka: ${opened.map(([id, { card }]) => `${id} = ${card.title.slice(0, 90)} (${card.url})`).join("; ")}`
+      ? `Barang yang sudah dibuka: ${opened
+          .map(([id, { card, shared_price_idr }]) => {
+            const appNote =
+              shared_price_idr != null && card.price_idr != null && shared_price_idr !== card.price_idr
+                ? `, harga publik ${rupiah(card.price_idr)}, di aplikasi user saat share ${rupiah(shared_price_idr)}`
+                : "";
+            return `${id} = ${card.title.slice(0, 90)} (${card.url}${appNote})`;
+          })
+          .join("; ")}`
       : "";
   const watchNotes = describeSessionWatches(watches, now, hasWatchProposalInHistory(state.messages));
   return [products, watchNotes].filter(Boolean).join("\n\n");
@@ -478,6 +486,7 @@ export async function runChat(
         onMistake,
         () => [
           ...(turn.proposal ? [turn.proposal.targetPriceIdr] : []),
+          ...Object.values(turn.products).flatMap((item) => (item.shared_price_idr != null ? [item.shared_price_idr] : [])),
           ...sessionWatches.flatMap((w) => [w.target_price_idr, ...(w.last_price_idr != null ? [w.last_price_idr] : [])]),
         ],
       );
@@ -501,9 +510,12 @@ export async function runChat(
           const watchTarget = turn.proposal?.targetPriceIdr ?? null;
           const budgetAmounts = watchTarget == null ? userAmounts : userAmounts.filter((amount) => amount !== watchTarget);
           const prices = describePrices(turn.products, budgetAmounts);
+          const proposalAppPrice = turn.proposal
+            ? Object.values(turn.products).find((item) => item.card.url === turn.proposal!.product.url)?.shared_price_idr
+            : undefined;
           const watchPriceHint =
             turn.proposal && turn.proposal.product.price_idr != null
-              ? `Untuk pengajuan pantau harga (${shortName(turn.proposal.product)}): harga sekarang ${rupiah(turn.proposal.product.price_idr)}, yaitu ${rupiah(turn.proposal.product.price_idr - turn.proposal.targetPriceIdr)} di atas batas pantauan ${rupiah(turn.proposal.targetPriceIdr)} (jangan tulis "kurang dari batas").`
+              ? `Untuk pengajuan pantau harga (${shortName(turn.proposal.product)}): harga ${proposalAppPrice != null && proposalAppPrice !== turn.proposal.product.price_idr ? "publik " : ""}sekarang ${rupiah(turn.proposal.product.price_idr)}, yaitu ${rupiah(turn.proposal.product.price_idr - turn.proposal.targetPriceIdr)} di atas batas pantauan ${rupiah(turn.proposal.targetPriceIdr)} (jangan tulis "kurang dari batas")${proposalAppPrice != null && proposalAppPrice !== turn.proposal.product.price_idr ? `; harga di aplikasi user saat share ${rupiah(proposalAppPrice)} dan promo akun tidak ikut terpantau` : ""}.`
               : "";
           const priceLines = [prices, watchPriceHint].filter(Boolean).join("\n");
           const attachedHint = describeAttached(turn.products);

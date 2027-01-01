@@ -108,8 +108,9 @@ function matchSharedPrice(text: string): SharedPrice | null {
 export function extractSharedPrice(rawText: string | null | undefined): SharedPrice | null {
   if (!rawText) return null;
   const text = rawText.replace(/https?:\/\/\S+/gi, " ");
+  const afterJadi = text.match(/\bjadi\s+([^\n]+)/i)?.[1];
   const afterLabel = text.match(/\b(?:seharga|dengan\s+harga|harga|for)\s+([^\n]+)/i)?.[1];
-  return (afterLabel ? matchSharedPrice(afterLabel) : null) ?? matchSharedPrice(text);
+  return (afterJadi ? matchSharedPrice(afterJadi) : null) ?? (afterLabel ? matchSharedPrice(afterLabel) : null) ?? matchSharedPrice(text);
 }
 
 /** Product name extracted from a shop app's Share text when the link itself has no readable slug (e.g. id.shp.ee). */
