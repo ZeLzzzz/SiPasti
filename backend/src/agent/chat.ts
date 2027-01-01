@@ -35,13 +35,14 @@ const STAY_INSIDE = "\n\nAda toko yang belum punya rating dan penjualan, jadi ba
 const SAYS_STAY_INSIDE = /(?:bayar|transaksi|chat)[^.\n]{0,60}(?:tokopedia|toko online|aplikasi)/i;
 const MISSING_PROPOSAL_FALLBACK = "Kartu pengajuan pantau harga belum berhasil dibuat, coba minta lagi ya.";
 const EXPLAINS_HOW_OR_OFFERS =
-  /\b(?:cara\s+kerja|caranya|nanti|biasanya|misalnya)\b|\b(?:mau|ingin|perlu|boleh)\s+(?:aku\s+|ku)?(?:meng)?(?:ajukan|siapkan|pantau)/i;
+  /\b(?:cara\s+kerja|caranya|nanti\s+(?:setelah|kalau|jika|bila)|biasanya|misalnya)\b|\b(?:mau|ingin|perlu|boleh)\s+(?:aku\s+|ku)?(?:meng)?(?:ajukan|siap(?:kan|in)|pantau|kabar(?:i|in))/i;
 const NEGATED_PROPOSAL =
-  /\b(?:nggak|enggak|gak|ga|tidak|belum|bukan|jangan|gagal)\s+(?:bisa\s+)?(?:aku\s+|ku)?(?:meng)?(?:ajukan|siapkan|menyiapkan|buat|buatkan|dibuat|diajukan|disiapkan|muncul)/i;
-const CLAIMS_SETUJUI =
-  /\b(?:tekan|klik|pencet|ketuk|pilih|tap)\b[^.!?\n]{0,30}\bsetujui\b|\bsetujui\b[^.!?\n]{0,25}\b(?:di\s+)?kartu(?:nya)?\b/i;
-const CLAIMS_PROPOSED =
-  /\b(?:aku|saya|sudah|udah|baru)\s+(?:sudah\s+|udah\s+|baru\s+)?(?:ku)?(?:(?:meng)?ajukan\s+pantauan|(?:men)?siapkan\s+pengajuan|(?:mem)?buat(?:kan)?\s+pengajuan)\b|\b(?:pengajuan\s+pantau(?:an)?(?:nya)?(?:\s+harga)?|kartu\s+pengajuan(?:nya)?)\s+(?:sudah\s+|udah\s+)?(?:siap|dibuat|disiapkan|diajukan|muncul|ada\s+di\s+bawah)\b/i;
+  /\b(?:nggak|enggak|gak|ga|tidak|belum|bukan|jangan|gagal)\s+(?:bisa\s+)?(?:aku\s+|ku)?(?:meng)?(?:ajukan|siap(?:kan|in)|menyiap(?:kan|in)|buat(?:kan)?|dibuat|diajukan|disiapkan|muncul|pantau|kabar(?:i|in))/i;
+const CLAIMS_CARD =
+  /(?<!\bbisa\s+)\b(?:tekan|klik|pencet|ketuk|pilih|tap)\b[^.!?\n]{0,20}\bsetujui\b|\b(?:tinggal|silakan|coba|yuk|ayo)\s+(?:kamu\s+)?setujui\b|\bsetujui\b[^.!?\n]{0,25}\b(?:di\s+)?kartu(?:nya)?\b|\b(?:cek|lihat|ubah\b[^.!?\n]{0,20}\bdi)\s+kartu(?:nya)?\s+di\s+bawah\b|\bkartu(?:\s+pengajuan)?(?:nya)?\s+(?:sudah|udah|baru)?\s*(?:siap|muncul|ada\s+di\s+bawah)\b/i;
+const CLAIMS_CREATED =
+  /\b(?:aku|saya|sudah|udah|baru)\s+(?:sudah\s+|udah\s+|baru\s+)?(?:(?:ku)?(?:meng)?ajukan|(?:ku)?(?:men)?siap(?:kan|in)|(?:ku)?(?:mem)?buat(?:kan)?)\s+(?:pengajuan|pantauan)\b|\b(?:kusiap(?:kan|in)|kuajukan|kubuat(?:kan)?)\s+(?:pengajuan|pantauan)(?:nya)?\b|\b(?:pengajuan|pantauan)(?:\s+pantauan)?(?:nya)?(?:\s+harga)?\b[^.!?\n]{0,45}\b(?:sudah|udah)\s+(?:ku)?(?:siap(?:kan|in)?|buat(?:kan)?|dibuat|disiapkan|diajukan|muncul)\b/i;
+const CLAIMS_PROMISE = /(?<!\bbisa\s+)\b(?:ku|aku\s+|saya\s+)(?:pantau|kabar(?:i|in))\b/i;
 const POINTS_TO_CARD = /\b(?:setujui|kartu\s+(?:di\s+bawah|pengajuan)|ubah\b[^.!?\n]{0,25}\bdi\s+kartu)\b/i;
 /** When the model did not name any products. */
 const MAX_GUESSED_CARDS = 4;
@@ -342,29 +343,34 @@ async function checkForgotten(ids: string[], turn: Turn) {
   };
 }
 
-function sentenceClaimsProposal(sentence: string): boolean {
+function sentenceClaimsMissingProposal(sentence: string, hasActiveWatch: boolean): boolean {
   const trimmed = sentence.trim();
   if (!trimmed || trimmed.endsWith("?")) return false;
   if (EXPLAINS_HOW_OR_OFFERS.test(trimmed) || NEGATED_PROPOSAL.test(trimmed)) return false;
-  return CLAIMS_SETUJUI.test(trimmed) || CLAIMS_PROPOSED.test(trimmed);
+  if (CLAIMS_CARD.test(trimmed) || CLAIMS_CREATED.test(trimmed)) return true;
+  return !hasActiveWatch && CLAIMS_PROMISE.test(trimmed);
 }
 
-function hasWaitingProposal(sessionWatches: WatchRow[], now: Date): boolean {
-  return sessionWatches.some((w) => w.status === "proposed" && w.expires_at.getTime() > now.getTime());
+/** True when an answer points to a proposal card or promises price alerts that do not exist yet. */
+export function claimsMissingProposal(
+  text: string,
+  hasProposal: boolean,
+  sessionWatches: readonly Pick<WatchRow, "status" | "expires_at">[],
+  now: Date = new Date(),
+): boolean {
+  if (hasProposal) return false;
+  if (sessionWatches.some((w) => w.status === "proposed" && w.expires_at.getTime() > now.getTime())) return false;
+  const hasActiveWatch = sessionWatches.some((w) => w.status === "active");
+  return text.split(/(?<=[.!?])\s+|\n+/).some((sentence) => sentenceClaimsMissingProposal(sentence, hasActiveWatch));
 }
 
-function claimsMissingProposal(text: string, turn: Turn, sessionWatches: WatchRow[], now: Date): boolean {
-  if (turn.proposal != null || hasWaitingProposal(sessionWatches, now)) return false;
-  return text.split(/(?<=[.!?])\s+|\n+/).some(sentenceClaimsProposal);
-}
-
-function stripMissingProposalClaims(text: string): string {
+function stripMissingProposalClaims(text: string, hasActiveWatch: boolean): string {
   const kept = text
     .split(/\n+/)
     .map((para) =>
       para
         .split(/(?<=[.!?])\s+/)
-        .filter((sentence) => !sentenceClaimsProposal(sentence) && !POINTS_TO_CARD.test(sentence))
+        .filter((sentence) => !sentenceClaimsMissingProposal(sentence, hasActiveWatch) && !POINTS_TO_CARD.test(sentence))
         .join(" ")
         .trim(),
     )
@@ -407,7 +413,7 @@ function checkOffer(
     };
   }
 
-  if (claimsMissingProposal(text, turn, sessionWatches, now)) {
+  if (claimsMissingProposal(text, turn.proposal != null, sessionWatches, now)) {
     return {
       log: "missing watch proposal",
       steps: ["Menyiapkan kartu pantau harga", "Kartu pantau harga sudah dicek"],
@@ -682,8 +688,9 @@ export async function runChat(
     if (failure || log.cut) written.push({ role: "assistant", content: finalText });
     else if (gate.mistake) written.splice(-1, 1, { role: "assistant", content: finalText });
 
-    if (claimsMissingProposal(finalText, turn, sessionWatches, now)) {
-      finalText = stripMissingProposalClaims(finalText);
+    if (claimsMissingProposal(finalText, turn.proposal != null, sessionWatches, now)) {
+      const hasActiveWatch = sessionWatches.some((w) => w.status === "active");
+      finalText = stripMissingProposalClaims(finalText, hasActiveWatch);
       onEvent({ type: "reset" });
       onEvent({ type: "text", delta: finalText });
       if (written.at(-1)?.role === "assistant") written.splice(-1, 1, { role: "assistant", content: finalText });

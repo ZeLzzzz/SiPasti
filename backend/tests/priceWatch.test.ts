@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { describeSessionWatches } from "../src/agent/chat.js";
+import { claimsMissingProposal } from "../src/agent/chat.js";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { PostgresSessionStore } from "../src/db/sessionStore.js";
@@ -1570,5 +1571,48 @@ describe.skipIf(!testDbUrl)("price watches end-to-end (sipasti_test)", () => {
       expect(res.answer).toBe(harmless);
       expect(llmHarmless.requests).toHaveLength(1);
     }
+  });
+});
+
+describe("claimsMissingProposal", () => {
+  const now = new Date("2026-06-01T10:00:00Z");
+  const future = new Date("2026-06-02T10:00:00Z");
+
+  it.each([
+    "Tekan Setujui di kartu di bawah, nanti harganya dicek tiap 6 jam.",
+    "Tinggal setujui kartunya, nanti aku kabari kalau turun.",
+    "Udah kusiapin pantauannya, tinggal kamu setujui.",
+    "Oke, kupantau ya. Setujui dulu di kartu.",
+    "Aku udah siapin pantauan buat White di Rp350.000.",
+    "Pantauannya udah kubuat, cek kartunya di bawah.",
+    "Kartunya sudah ada di bawah, tekan tombol Setujui biar mulai.",
+    "Aku siapkan pengajuan pantauan buat varian White dengan batas Rp320.000.",
+    "Siap, pengajuan pantauan untuk varian White sudah kubuat dengan batas Rp350.000.",
+    "Siap, nanti kukabarin kalau sudah di bawah Rp350.000.",
+    "Oke, aku kabarin kalau harganya turun ke Rp350.000.",
+  ])("catches claim without proposal: %s", (sentence) => {
+    expect(claimsMissingProposal(sentence, false, [], now)).toBe(true);
+  });
+
+  it.each([
+    "Nanti setelah kamu sebut batasnya, aku siapkan kartu dan kamu tinggal tekan Setujui.",
+    "Aku nggak bisa menyetujui sendiri, cuma kamu yang bisa tekan Setujui.",
+    "Kemarin pengajuannya kamu tolak, jadi sekarang nggak ada yang dipantau.",
+    "Kalau mau dipantau harga publiknya, bilang aja.",
+    "Pantauanmu masih aktif, terakhir dicek jam 10.",
+    "Kalau kamu setuju, aku bisa pantau harganya.",
+    "Harganya sudah masuk batasmu, jadi nggak perlu dipantau.",
+    "Tokonya setuju tukar barang dalam 7 hari.",
+    "Mau kukabarin kalau turun?",
+    "Pantau harga cuma bisa buat barang Tokopedia, jadi yang Shopee ini nggak bisa kupantau.",
+  ])("leaves harmless sentence alone: %s", (sentence) => {
+    expect(claimsMissingProposal(sentence, false, [], now)).toBe(false);
+  });
+
+  it("allows notification promises when an active watch exists, while still catching nonexistent card pointers", () => {
+    const active = [{ status: "active" as const, expires_at: future }];
+    expect(claimsMissingProposal("Siap, nanti kukabarin kalau sudah di bawah Rp350.000.", false, active, now)).toBe(false);
+    expect(claimsMissingProposal("Oke, aku kabarin kalau harganya turun ke Rp350.000.", false, active, now)).toBe(false);
+    expect(claimsMissingProposal("Tekan Setujui di kartu di bawah, nanti harganya dicek tiap 6 jam.", false, active, now)).toBe(true);
   });
 });
