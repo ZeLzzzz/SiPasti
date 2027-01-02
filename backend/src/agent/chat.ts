@@ -1,6 +1,6 @@
 import { stepCountIs, streamText, type LanguageModel, type ModelMessage } from "ai";
 import type { AppConfig } from "../config.js";
-import type { ChatState } from "../db/sessionStore.js";
+import type { ChatState, ShelfItem } from "../db/sessionStore.js";
 import type { WatchRow } from "../db/watchStore.js";
 import type { ChatRequest, ChatResponse, ProductCard } from "../schemas.js";
 import { extractUrls } from "../services/links.js";
@@ -9,7 +9,7 @@ import { reviewPageUrl } from "../services/shopPage.js";
 import { asOneCaller } from "../services/shopQueue.js";
 import { withCreditLog } from "../services/tavily.js";
 import { AnswerText, plainWriting } from "./answerText.js";
-import { describeCopies, findCopiedTitles, isUnproven, shortName } from "./candidates.js";
+import { describeCopies, findCopiedTitles, isUnproven, shortName, titleSimilarity } from "./candidates.js";
 import { PriceGate, describePrices, findAmounts } from "./prices.js";
 import { findRatingMistake } from "./ratings.js";
 import { withoutDashes } from "./dashes.js";
@@ -46,6 +46,11 @@ const CLAIMS_PROMISE = /(?<!\bbisa\s+)\b(?:ku|(?:aku|saya)\s+(?:(?:bakal|akan|pa
 const POINTS_TO_CARD = /\b(?:setujui|kartu\s+(?:di\s+bawah|pengajuan)|ubah\b[^.!?\n]{0,25}\bdi\s+kartu)\b/i;
 /** When the model did not name any products. */
 const MAX_GUESSED_CARDS = 4;
+/** Minimum Jaccard word overlap for two listings from one shop to count as twins (measured on stored chats). */
+const TWIN_TITLE_SIMILARITY = 0.55;
+/** Amount that only appears as the reference of a comparison ("lebih kencang dari TUF yang Rp7.850.000"). */
+const COMPARISON_REF =
+  /\b(?:(?:lebih|beda|selisih)\s+[^.!?,;:\n]{1,30}\bdari|daripada|dari\s+pada|dibanding(?:kan)?|ketimbang)\b[^.!?,;:\n]{0,40}$/i;
 
 export type ChatEvent =
   | ({ type: "step" } & StepEvent)
@@ -256,18 +261,92 @@ function reminder(state: ChatState, watches: WatchRow[], now: Date): string {
   return [products, watchNotes].filter(Boolean).join("\n\n");
 }
 
+const exactPricesOf = (item: ShelfItem): number[] =>
+  [...new Set([item.card.price_idr, item.shared_price_idr].filter((price): price is number => price != null))];
+
+function sameShop(a: ProductCard, b: ProductCard): boolean {
+  const shopA = a.shop?.trim().toLowerCase();
+  const shopB = b.shop?.trim().toLowerCase();
+  return Boolean(shopA && shopA === shopB);
+}
+
+function hasOwnPriceInAnswer(item: ShelfItem, text: string, amounts: ReadonlySet<number>): boolean {
+  if (exactPricesOf(item).some((price) => amounts.has(price))) return true;
+  const { price_idr, price_min_idr, price_max_idr } = item.card;
+  if (price_idr == null && item.shared_price_idr == null && price_min_idr != null && price_max_idr != null) {
+    const rangeAmounts = findAmounts(text.replace(/[-–—]|\b(?:sampai|s\/d|hingga)\b/gi, ", ")).filter((a) => a.per === null);
+    return rangeAmounts.some(({ value }) => value >= price_min_idr && value <= price_max_idr);
+  }
+  return false;
+}
+
+/**
+ * Replaces a card whose price is absent from the answer with its same-shop twin when the answer
+ * names that twin's unique exact price.
+ */
+function replaceMismatchedTwins(
+  text: string,
+  ids: string[],
+  products: Record<string, ShelfItem>,
+  broken: ReadonlySet<string>,
+  inLine: ReadonlySet<string>,
+): string[] {
+  const amounts = findAmounts(text).filter((a) => a.per === null);
+  if (amounts.length === 0) return ids;
+  const allAmounts = new Set(amounts.map((a) => a.value));
+  const offeredAmounts = new Set(
+    amounts.filter((a) => !COMPARISON_REF.test(text.slice(0, a.start))).map((a) => a.value),
+  );
+  if (offeredAmounts.size === 0) return ids;
+
+  const opened = Object.entries(products).filter(([, item]) => item.opened);
+  const priceCounts = new Map<number, number>();
+  for (const [, item] of opened) {
+    for (const price of exactPricesOf(item)) priceCounts.set(price, (priceCounts.get(price) ?? 0) + 1);
+  }
+  const rejected = new Set(findRejected(text, opened.map(([, item]) => item.card)));
+  const used = new Set([...inLine, ...ids]);
+
+  return ids.map((id) => {
+    const item = products[id];
+    if (!item?.opened || hasOwnPriceInAnswer(item, text, allAmounts)) return id;
+
+    const twins = opened.filter(([candId, cand]) => {
+      if (candId === id || used.has(candId) || broken.has(candId) || rejected.has(cand.card)) return false;
+      if (!sameShop(item.card, cand.card)) return false;
+      if (titleSimilarity(item.card.title, cand.card.title) < TWIN_TITLE_SIMILARITY) return false;
+      return exactPricesOf(cand).some((price) => offeredAmounts.has(price) && priceCounts.get(price) === 1);
+    });
+    if (twins.length !== 1) return id;
+    const [twinId] = twins[0];
+    used.add(twinId);
+    return twinId;
+  });
+}
+
 /** The products to show: those of the line for the app, held against the text, or those the text names. */
-function chooseCards(text: string, ids: string[] | null, draftIds: string[] | null, turn: Turn): string[] {
+export function chooseCards(
+  text: string,
+  ids: string[] | null,
+  draftIds: string[] | null,
+  turn: Pick<Turn, "products" | "opened" | "maxPrice">,
+  broken: ReadonlySet<string> = new Set(),
+): string[] {
   const cardOf = (id: string) => turn.products[id]?.card;
-  const isNamed = (id: string) => cardOf(id)?.price_idr != null && text.includes(rupiah(cardOf(id).price_idr!));
+  const amounts = new Set(findAmounts(text).filter((a) => a.per === null).map((a) => a.value));
+  const isNamed = (id: string) => {
+    const price = cardOf(id)?.price_idr;
+    return price != null && (text.includes(rupiah(price)) || amounts.has(price));
+  };
   // A model that writes its answer again now and then forgets the line.
   const named = [...turn.opened].filter(isNamed);
   const line = ids ?? (named.length > 0 ? named : draftIds) ?? [...turn.opened].slice(0, MAX_GUESSED_CARDS);
   const rejected = new Set(findRejected(text, line.flatMap((id) => cardOf(id) ?? [])));
-  const kept = line.filter((id) => cardOf(id) && !rejected.has(cardOf(id)));
+  const kept = [...new Set(line)].filter((id) => cardOf(id) && !broken.has(id) && !rejected.has(cardOf(id)));
+  const matched = replaceMismatchedTwins(text, kept, turn.products, broken, new Set(line));
   // Over the limit it searched with, and the text does not even name the price: not meant, unless it is all there is.
-  const affordable = kept.filter((id) => !turn.maxPrice || (cardOf(id).price_idr ?? 0) <= turn.maxPrice || isNamed(id));
-  return affordable.length > 0 ? affordable : kept;
+  const affordable = matched.filter((id) => !turn.maxPrice || (cardOf(id).price_idr ?? 0) <= turn.maxPrice || isNamed(id));
+  return affordable.length > 0 ? affordable : matched;
 }
 
 function describeAttached(products: ChatState["products"]): string {
@@ -697,7 +776,7 @@ export async function runChat(
       else written.push({ role: "assistant", content: finalText });
     }
 
-    const chosen = chooseCards(finalText, cardIds, draft.cardIds, turn).filter((id) => !broken.has(id));
+    const chosen = chooseCards(finalText, cardIds, draft.cardIds, turn, broken);
     const cards = await buildCards(chosen, turn);
     const unproven = cards.some(({ url }) => turn.found.has(url) && isUnproven(turn.found.get(url)!));
     if (unproven && !SAYS_STAY_INSIDE.test(finalText)) {
