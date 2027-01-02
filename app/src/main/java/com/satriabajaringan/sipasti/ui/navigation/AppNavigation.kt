@@ -2,9 +2,9 @@ package com.satriabajaringan.sipasti.ui.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.satriabajaringan.sipasti.BuildConfig
@@ -15,50 +15,66 @@ import com.satriabajaringan.sipasti.ui.onboarding.OnboardingScreen
 import com.satriabajaringan.sipasti.ui.settings.SettingsScreen
 import com.satriabajaringan.sipasti.ui.settings.SettingsUiState
 
-private enum class Screen { ONBOARDING, HOME, CHAT, SETTINGS }
+enum class AppDestination { HOME, CHAT }
 
-/** Menentukan layar mana yang tampil saat aplikasi dibuka dari ikonnya. */
+/** Bukan data class: tiap permintaan baru adalah objek berbeda sehingga selalu terbaca sekali. */
+class AppNavigationRequest(val destination: AppDestination)
+
+internal enum class AppScreen { ONBOARDING, HOME, CHAT, SETTINGS }
+
+internal fun initialScreen(
+    hasSeenOnboarding: Boolean,
+    request: AppDestination?,
+): AppScreen = when (request) {
+    AppDestination.CHAT -> AppScreen.CHAT
+    AppDestination.HOME, null -> if (hasSeenOnboarding) AppScreen.HOME else AppScreen.ONBOARDING
+}
+
+/** Menentukan layar mana yang tampil saat aplikasi dibuka. */
 @Composable
 fun AppNavigation(
     preferences: AppPreferences,
     isKeyMissing: Boolean,
-    openHomeSignal: Int = 0,
+    navigationRequest: AppNavigationRequest? = null,
 ) {
     var screen by rememberSaveable {
-        mutableStateOf(if (preferences.hasSeenOnboarding) Screen.HOME else Screen.ONBOARDING)
+        mutableStateOf(initialScreen(preferences.hasSeenOnboarding, navigationRequest?.destination))
     }
-
-    LaunchedEffect(openHomeSignal) {
-        if (openHomeSignal > 0 && preferences.hasSeenOnboarding) {
-            screen = Screen.HOME
+    var lastRequest by remember { mutableStateOf<AppNavigationRequest?>(null) }
+    if (navigationRequest !== lastRequest) {
+        lastRequest = navigationRequest
+        when (navigationRequest?.destination) {
+            AppDestination.HOME -> if (preferences.hasSeenOnboarding) screen = AppScreen.HOME
+            AppDestination.CHAT -> screen = AppScreen.CHAT
+            null -> Unit
         }
     }
 
     // Penjelasan Share yang dibuka lagi dari Pengaturan kembali ke Pengaturan.
     val previous = when (screen) {
-        Screen.HOME -> null
-        Screen.CHAT, Screen.SETTINGS -> Screen.HOME
-        Screen.ONBOARDING -> if (preferences.hasSeenOnboarding) Screen.SETTINGS else null
+        AppScreen.HOME -> null
+        AppScreen.CHAT, AppScreen.SETTINGS -> AppScreen.HOME
+        AppScreen.ONBOARDING -> if (preferences.hasSeenOnboarding) AppScreen.SETTINGS else null
     }
     BackHandler(enabled = previous != null) { previous?.let { screen = it } }
 
     when (screen) {
-        Screen.ONBOARDING -> OnboardingScreen(
+        AppScreen.ONBOARDING -> OnboardingScreen(
             doneText = if (previous == null) "Mulai" else "Selesai",
             onDone = {
-                screen = previous ?: Screen.HOME
+                screen = previous ?: AppScreen.HOME
                 preferences.hasSeenOnboarding = true
             },
         )
-        Screen.HOME -> HomeRoute(
-            onOpenChat = { screen = Screen.CHAT },
-            onOpenSettings = { screen = Screen.SETTINGS },
+        AppScreen.HOME -> HomeRoute(
+            onOpenChat = { screen = AppScreen.CHAT },
+            onOpenSettings = { screen = AppScreen.SETTINGS },
         )
-        Screen.CHAT -> ChatRoute(closeText = "Kembali", onClose = { screen = Screen.HOME })
-        Screen.SETTINGS -> SettingsScreen(
+        AppScreen.CHAT -> ChatRoute(closeText = "Kembali", onClose = { screen = AppScreen.HOME })
+        AppScreen.SETTINGS -> SettingsScreen(
             state = SettingsUiState(version = BuildConfig.VERSION_NAME, isKeyMissing = isKeyMissing),
-            onBack = { screen = Screen.HOME },
-            onOpenGuide = { screen = Screen.ONBOARDING },
+            onBack = { screen = AppScreen.HOME },
+            onOpenGuide = { screen = AppScreen.ONBOARDING },
         )
     }
 }

@@ -67,6 +67,7 @@ data class ChatActions(
     val onSuggestionClick: (String) -> Unit = {},
     val onRetry: () -> Unit = {},
     val onNewChat: () -> Unit = {},
+    val onOpenInApp: () -> Unit = {},
     val onClose: () -> Unit = {},
     val onOpenLink: (url: String) -> Unit = {},
     val onOpenProduct: (ProductCard) -> Unit = {},

@@ -1,11 +1,13 @@
 package com.satriabajaringan.sipasti.ui.share
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.Composable
@@ -25,6 +27,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -38,26 +43,95 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+// Kurva sesuai token gerak di DESIGN.md: cubic-bezier(0.2, 0, 0, 1).
+private val PanelEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Aksi yang diteruskan SharePanelRoute ke ChatRoute di dalamnya. */
+class PanelControls(
+    val close: () -> Unit,
+    val expand: () -> Unit,
+    val headerDrag: Modifier,
+)
+
+internal enum class PanelRelease {
+    OPEN_APP,
+    SETTLE,
+    CLOSE,
+}
+
 /**
- * Gerakan panel Share: naik saat dibuka, digeser, dan turun saat ditutup. Tampilannya ada di SharePanel.kt.
+ * Keputusan saat jari dilepas dari panel: buka penuh di aplikasi, kembali ke posisi awal, atau tutup.
+ * Tarikan ke atas hanya berlaku kalau dimulai dari bagian atas panel (pegangan atau kepala chat).
+ */
+internal fun decidePanelRelease(
+    hiddenPart: Float,
+    expandPx: Float,
+    expandThresholdPx: Float,
+    velocity: Float,
+    fastSwipe: Float,
+    allowExpand: Boolean,
+): PanelRelease {
+    if (hiddenPart > 0f) {
+        return if (velocity > fastSwipe || (velocity > -fastSwipe && hiddenPart > 0.25f)) {
+            PanelRelease.CLOSE
+        } else {
+            PanelRelease.SETTLE
+        }
+    }
+    if (
+        allowExpand &&
+        expandPx > 0f &&
+        (velocity < -fastSwipe || (velocity < fastSwipe && expandPx >= expandThresholdPx))
+    ) {
+        return PanelRelease.OPEN_APP
+    }
+    return PanelRelease.SETTLE
+}
+
+/**
+ * Gerakan panel Share: naik saat dibuka, digeser turun untuk menutup, atau ditarik naik ke aplikasi.
+ * Tampilannya ada di SharePanel.kt.
  *
  * Bukan ModalBottomSheet dari Material, karena di versi yang dipakai (1.3.1) panel itu bergeser saat keyboard
  * terbuka, dan ikut tertutup kalau jawaban panjang digulung cepat ke atas.
  */
 @Composable
-fun SharePanelRoute(onClosed: () -> Unit, content: @Composable (close: () -> Unit) -> Unit) {
+fun SharePanelRoute(
+    onClosed: () -> Unit,
+    onExpanded: () -> Unit,
+    content: @Composable (PanelControls) -> Unit,
+) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val currentOnClosed by rememberUpdatedState(onClosed)
-    val fastSwipe = with(LocalDensity.current) { 800.dp.toPx() } // per detik
+    val currentOnExpanded by rememberUpdatedState(onExpanded)
+    val fastSwipe = with(density) { 800.dp.toPx() } // per detik
+    val expandThresholdPx = with(density) { 64.dp.toPx() }
     // Sesudah layar diputar, panelnya langsung terbuka tanpa naik lagi.
     var wasOpened by rememberSaveable { mutableStateOf(false) }
     val panel = remember {
-        PanelPosition(startsOpen = wasOpened, fastSwipe, scope) { currentOnClosed() }
+        PanelPosition(
+            startsOpen = wasOpened,
+            fastSwipe = fastSwipe,
+            expandThresholdPx = expandThresholdPx,
+            scope = scope,
+            onClosed = { currentOnClosed() },
+            onExpanded = { currentOnExpanded() },
+        )
     }
     val close: () -> Unit = {
         keyboard?.hide()
         panel.close()
+    }
+    val expand: () -> Unit = {
+        keyboard?.hide()
+        panel.expand()
+    }
+    val handleDrag = rememberTopStripDrag(panel)
+    val headerDrag = rememberTopStripDrag(panel)
+    val controls = remember(panel, keyboard, handleDrag, headerDrag) {
+        PanelControls(close = close, expand = expand, headerDrag = headerDrag)
     }
 
     LaunchedEffect(Unit) {
@@ -77,11 +151,12 @@ fun SharePanelRoute(onClosed: () -> Unit, content: @Composable (close: () -> Uni
                 .semantics { paneTitle = "SiPasti" }
                 .nestedScroll(remember(panel) { ListAndPanelScroll(panel) })
                 .draggable(
-                    state = rememberDraggableState { panel.dragBy(it) },
+                    state = rememberDraggableState { panel.dragBy(it, allowExpand = false) },
                     orientation = Orientation.Vertical,
-                    onDragStopped = { velocity -> panel.release(velocity) },
+                    onDragStopped = { velocity -> panel.release(velocity, allowExpand = false) },
                 )
                 .graphicsLayer { translationY = panel.hiddenPart * size.height },
+            topDrag = handleDrag,
             handle = Modifier
                 .clickable(
                     interactionSource = null,
@@ -92,52 +167,157 @@ fun SharePanelRoute(onClosed: () -> Unit, content: @Composable (close: () -> Uni
                 )
                 // Dibacakan TalkBack.
                 .semantics { contentDescription = "Tutup panel" },
+            expandDp = with(density) { panel.expandPx.toDp() },
+            onMaxGapChanged = { panel.maxGapPx = it },
         ),
-        content = { content(close) },
+        content = { content(controls) },
     )
 }
 
-/** Letak panel. hiddenPart 0 = terbuka penuh, 1 = seluruhnya di bawah layar. */
+/**
+ * Mengukur kecepatan di koordinat jendela karena tinggi panel ikut berubah selama ditarik ke atas.
+ * Ketukan di tombol kepala atau pegangan tetap lewat normal.
+ */
+@Composable
+private fun rememberTopStripDrag(panel: PanelPosition): Modifier {
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    return remember(panel) {
+        Modifier
+            .onGloballyPositioned { coordsRef[0] = it }
+            .pointerInput(panel) {
+                val velocityTracker = VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = { velocityTracker.resetTracking() },
+                    onDragEnd = { panel.release(velocityTracker.calculateVelocity().y, allowExpand = true) },
+                    onDragCancel = { panel.release(0f, allowExpand = true) },
+                ) { change, dragAmount ->
+                    change.consume()
+                    val pos = coordsRef[0]?.takeIf { it.isAttached }?.localToWindow(change.position)
+                        ?: change.position
+                    velocityTracker.addPosition(change.uptimeMillis, pos)
+                    panel.dragBy(dragAmount, allowExpand = true)
+                }
+            }
+    }
+}
+
+/** Letak panel. hiddenPart 0 = terbuka, 1 = di bawah layar. expandPx > 0 = sedang ditarik naik. */
 private class PanelPosition(
     startsOpen: Boolean,
     private val fastSwipe: Float,
+    private val expandThresholdPx: Float,
     private val scope: CoroutineScope,
     private val onClosed: () -> Unit,
+    private val onExpanded: () -> Unit,
 ) {
     var hiddenPart by mutableFloatStateOf(if (startsOpen) 0f else 1f)
         private set
+    var expandPx by mutableFloatStateOf(0f)
+        private set
     var height = 1
+    var maxGapPx = 0f
 
     private var animation: Job? = null
-    private var isClosing = false
+    private var isLeaving = false
 
-    fun open() = moveTo(0f)
+    private val maxExpandPx: Float
+        get() = maxOf(maxGapPx, expandThresholdPx * 1.5f)
+
+    fun open() {
+        if (isLeaving) return
+        animateValue(hiddenPart, 0f, 300, { hiddenPart = it })
+    }
 
     fun close() {
-        if (isClosing) return
-        isClosing = true
-        moveTo(1f, onEnd = onClosed)
+        if (isLeaving) return
+        isLeaving = true
+        expandPx = 0f
+        animateValue(hiddenPart, 1f, 300, { hiddenPart = it }, onEnd = onClosed)
     }
 
-    /** Mengembalikan jarak yang benar-benar ditempuh panel. */
-    fun dragBy(distance: Float): Float {
-        if (isClosing) return 0f
+    fun expand() {
+        if (isLeaving) return
+        isLeaving = true
+        hiddenPart = 0f
+        animateValue(expandPx, maxGapPx.coerceAtLeast(expandPx), 220, { expandPx = it }, onEnd = onExpanded)
+    }
+
+    fun settle() {
+        if (isLeaving) return
+        if (hiddenPart > 0f) {
+            animateValue(hiddenPart, 0f, 220, { hiddenPart = it })
+        } else if (expandPx > 0f) {
+            animateValue(expandPx, 0f, 220, { expandPx = it })
+        }
+    }
+
+    /** Mengembalikan jarak yang benar-benar ditempuh panel. distance > 0 ke bawah, < 0 ke atas. */
+    fun dragBy(distance: Float, allowExpand: Boolean = false): Float {
+        if (isLeaving || distance == 0f) return 0f
         animation?.cancel()
-        val before = hiddenPart
-        hiddenPart = (before + distance / height).coerceIn(0f, 1f)
-        return (hiddenPart - before) * height
+        var remaining = distance
+        var consumed = 0f
+
+        if (remaining > 0f) {
+            if (expandPx > 0f) {
+                val reduce = minOf(expandPx, remaining)
+                expandPx -= reduce
+                remaining -= reduce
+                consumed += reduce
+            }
+            if (remaining > 0f) {
+                val before = hiddenPart
+                hiddenPart = (before + remaining / height).coerceIn(0f, 1f)
+                consumed += (hiddenPart - before) * height
+            }
+        } else {
+            if (hiddenPart > 0f) {
+                val before = hiddenPart
+                hiddenPart = (before + remaining / height).coerceIn(0f, 1f)
+                val moved = (hiddenPart - before) * height
+                remaining -= moved
+                consumed += moved
+            }
+            if (remaining < 0f && allowExpand) {
+                val before = expandPx
+                expandPx = (before - remaining).coerceIn(0f, maxExpandPx)
+                consumed -= (expandPx - before)
+            }
+        }
+        return consumed
     }
 
-    /** Jari diangkat: tutup kalau digeser cukup jauh atau cepat, kalau tidak kembali terbuka. */
-    fun release(velocity: Float) {
-        if (isClosing || hiddenPart == 0f) return
-        if (velocity > fastSwipe || (velocity > -fastSwipe && hiddenPart > 0.25f)) close() else open()
+    /** Jari diangkat: buka di aplikasi, tutup, atau kembali ke posisi awal. */
+    fun release(velocity: Float, allowExpand: Boolean = false) {
+        if (isLeaving || (hiddenPart == 0f && expandPx == 0f)) return
+        when (
+            decidePanelRelease(
+                hiddenPart = hiddenPart,
+                expandPx = expandPx,
+                expandThresholdPx = expandThresholdPx,
+                velocity = velocity,
+                fastSwipe = fastSwipe,
+                allowExpand = allowExpand,
+            )
+        ) {
+            PanelRelease.OPEN_APP -> expand()
+            PanelRelease.CLOSE -> close()
+            PanelRelease.SETTLE -> settle()
+        }
     }
 
-    private fun moveTo(target: Float, onEnd: () -> Unit = {}) {
+    private fun animateValue(
+        from: Float,
+        to: Float,
+        durationMillis: Int,
+        onUpdate: (Float) -> Unit,
+        onEnd: () -> Unit = {},
+    ) {
         animation?.cancel()
         animation = scope.launch {
-            animate(hiddenPart, target, animationSpec = tween(300)) { value, _ -> hiddenPart = value }
+            animate(from, to, animationSpec = tween(durationMillis, easing = PanelEasing)) { value, _ ->
+                onUpdate(value)
+            }
             onEnd()
         }
     }
@@ -145,7 +325,7 @@ private class PanelPosition(
 
 /**
  * Membagi geseran jari antara obrolan dan panel. Panel hanya ikut turun kalau obrolannya sudah di paling atas
- * sejak jari mulai menggeser, jadi menggulung jawaban panjang tidak menutup panel tanpa sengaja.
+ * sejak jari mulai menggeser, jadi menggulung jawaban panjang tidak menutup atau memperluas panel tanpa sengaja.
  */
 private class ListAndPanelScroll(private val panel: PanelPosition) : NestedScrollConnection {
     private var hasListMoved = false
@@ -153,21 +333,21 @@ private class ListAndPanelScroll(private val panel: PanelPosition) : NestedScrol
     override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
         // Panel yang sudah turun sebagian dinaikkan dulu sebelum obrolannya digulung.
         if (source != NestedScrollSource.UserInput || available.y >= 0f || panel.hiddenPart == 0f) return Offset.Zero
-        return Offset(0f, panel.dragBy(available.y))
+        return Offset(0f, panel.dragBy(available.y, allowExpand = false))
     }
 
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
         if (source != NestedScrollSource.UserInput) return Offset.Zero
         if (consumed.y != 0f) hasListMoved = true
         if (available.y <= 0f || hasListMoved) return Offset.Zero
-        return Offset(0f, panel.dragBy(available.y))
+        return Offset(0f, panel.dragBy(available.y, allowExpand = false))
     }
 
     /** Selalu dipanggil saat jari diangkat. */
     override suspend fun onPreFling(available: Velocity): Velocity {
         hasListMoved = false
         if (panel.hiddenPart == 0f) return Velocity.Zero
-        panel.release(available.y)
+        panel.release(available.y, allowExpand = false)
         return available
     }
 }

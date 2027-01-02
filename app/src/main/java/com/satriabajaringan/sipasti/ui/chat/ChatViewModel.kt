@@ -14,6 +14,7 @@ import com.satriabajaringan.sipasti.data.remote.SiPastiException
 import com.satriabajaringan.sipasti.data.repository.BasketRepository
 import com.satriabajaringan.sipasti.data.repository.ChatRepository
 import com.satriabajaringan.sipasti.data.repository.ChatState
+import com.satriabajaringan.sipasti.data.repository.DraftRepository
 import com.satriabajaringan.sipasti.data.repository.ProposalActionState
 import com.satriabajaringan.sipasti.data.repository.WatchRepository
 import com.satriabajaringan.sipasti.util.feedbackMessageFor
@@ -38,9 +39,13 @@ class ChatViewModel(
     private val chat: ChatRepository,
     private val basket: BasketRepository,
     private val watch: WatchRepository,
+    private val draft: DraftRepository,
     private val isKeyMissing: Boolean,
 ) : ViewModel() {
     private val notice = MutableStateFlow<String?>(null)
+    private var panelInput: String = ""
+
+    val handedOffDraft = draft.handoff
 
     private val feedback = MutableStateFlow(newFeedback())
     private var feedbackJob: Job? = null
@@ -130,6 +135,14 @@ class ChatViewModel(
     fun refuseProposal(index: Int) = chat.rejectProposal(index)
     fun consumeNotificationPermissionRequest() = watch.consumeNotificationPermissionRequest()
 
+    fun rememberPanelInput(text: String) {
+        panelInput = text
+    }
+
+    fun handOffDraft() = draft.handOff(panelInput)
+
+    fun applyHandedOffDraft(existing: String): String = draft.applyTo(existing)
+
     fun dismissNotice() {
         notice.value = null
         chat.dismissRatingFailure()
@@ -217,7 +230,13 @@ class ChatViewModel(
         val Factory = viewModelFactory {
             initializer {
                 val app = this[APPLICATION_KEY] as SiPastiApplication
-                ChatViewModel(app.chatRepository, app.basketRepository, app.watchRepository, app.isKeyMissing)
+                ChatViewModel(
+                    app.chatRepository,
+                    app.basketRepository,
+                    app.watchRepository,
+                    app.draftRepository,
+                    app.isKeyMissing,
+                )
             }
         }
     }

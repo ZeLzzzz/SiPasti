@@ -31,6 +31,8 @@ flowchart TB
 
 Keranjang dan chat dibuat di `SiPastiApplication.kt`, bukan di ViewModel. Panel Share dan aplikasi adalah dua Activity, dan keduanya harus melihat chat yang sama.
 
+Panel sengaja berjalan di task sendiri supaya menutupnya selalu kembali ke toko. Tombol "Buka di aplikasi" (atau tarikan di bagian atas panel) membuka `MainActivity` langsung di layar chat lalu menutup task panelnya; yang perlu dititipkan hanya ketikan yang belum dikirim (`DraftRepository`), karena chat dan keranjangnya sudah sama.
+
 ## 3. Pertanyaan jadi jawaban
 
 ```mermaid
@@ -154,7 +156,7 @@ Halaman Shopee tidak menampilkan harga ke pembaca otomatis. Harga Shopee di kart
 HP yang bertanya ke server tiap jam, lewat `JobScheduler` bawaan Android, dan Android boleh menundanya. Gantinya, tidak perlu akun atau layanan tambahan. Notifikasi seketika butuh layanan push seperti Firebase.
 
 **Kenapa tanpa Room dan Hilt?**
-Yang disimpan di HP hanya tiga file kecil, dan yang dipakai bersama hanya tiga repository di `SiPastiApplication.kt`. Alasan lengkapnya di D-014, [`PRD.md`](PRD.md).
+Yang disimpan di HP hanya tiga file kecil, dan yang dipakai bersama antar-Activity hanya beberapa repository di `SiPastiApplication.kt`. Alasan lengkapnya di D-014, [`PRD.md`](PRD.md).
 
 ## 7. Tes
 

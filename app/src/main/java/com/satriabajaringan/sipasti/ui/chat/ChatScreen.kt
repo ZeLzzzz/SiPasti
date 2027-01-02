@@ -82,6 +82,7 @@ fun ChatScreen(
     closeText: String = "Tutup",
     feedbackText: String = "",
     isSharePanel: Boolean = false,
+    headerModifier: Modifier = Modifier,
 ) {
     var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
@@ -143,8 +144,11 @@ fun ChatScreen(
                             state = state,
                             actions = actions,
                             closeDescription = closeText,
+                            isSharePanel = isSharePanel,
                             onOpenDialog = { dialog = it },
-                            modifier = Modifier.align(Alignment.TopCenter),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .then(headerModifier),
                         )
                     }
                 }
@@ -219,12 +223,13 @@ private fun ChatChoice(title: String, maxLines: Int, onNewChat: () -> Unit) {
     }
 }
 
-/** Header mengambang ala Gemini mobile: tombol bulat kiri + judul tengah + pil (Chat baru & Menu) kanan. */
+/** Header mengambang ala Gemini mobile: tombol bulat kiri + judul tengah + pil aksi kanan. */
 @Composable
 private fun FloatingChatHeader(
     state: ChatUiState,
     actions: ChatActions,
     closeDescription: String,
+    isSharePanel: Boolean,
     onOpenDialog: (ChatDialog) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -255,7 +260,7 @@ private fun FloatingChatHeader(
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .padding(start = 56.dp, end = 104.dp),
+                    .padding(start = 56.dp, end = if (isSharePanel) 146.dp else 104.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -280,6 +285,22 @@ private fun FloatingChatHeader(
                     shadowElevation = 6.dp,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (isSharePanel) {
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 46.dp, height = 42.dp)
+                                    .clip(CircleShape)
+                                    .clickable(role = Role.Button, onClick = actions.onOpenInApp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_expand),
+                                    contentDescription = "Buka di aplikasi",
+                                    modifier = Modifier.size(19.dp),
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
                         Box(
                             modifier = Modifier
                                 .size(width = 46.dp, height = 42.dp)
