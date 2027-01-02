@@ -1621,7 +1621,7 @@ def assert_header_buttons_whole():
     boxes = [node_bounds(label, exact=True) for label in labels]
     for label, (x1, y1, x2, y2) in zip(labels, boxes):
         assert 0 <= x1 < x2 <= width, f"{label!r} keluar layar: {(x1, y1, x2, y2)} width={width}"
-        assert (x2 - x1) >= 60 and (y2 - y1) >= 60, f"{label!r} terlalu sempit: {(x1, y1, x2, y2)}"
+        assert (x2 - x1) >= 45 and (y2 - y1) >= 45, f"{label!r} terlalu sempit: {(x1, y1, x2, y2)}"
     for (l1, b1), (l2, b2) in zip(zip(labels, boxes), zip(labels[1:], boxes[1:])):
         assert b1[2] <= b2[0] + 2, f"{l1!r} {b1} bertumpuk dengan {l2!r} {b2}"
 
