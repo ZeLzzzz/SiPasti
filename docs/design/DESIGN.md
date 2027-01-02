@@ -22,7 +22,7 @@ Teks langkah di layar penjelasan: "Buka barang di Tokopedia atau Shopee" → "Te
 ## Komponen
 - **Panel Share:** tinggi 90% layar di bawah status bar, dan seluruhnya saat HP diputar; sudut atas 28dp; pegangan 32×4dp; toko di belakang digelapkan 50%. Sabri boleh mengubah angkanya. Ditutup dengan digeser ke bawah, ketukan di bagian gelap, "Tutup", atau tombol kembali.
 - **Kartu barang di kolom ketik:** tinggi minimal 64dp, foto 48dp radius 12, nama satu baris, harga + varian, "Tokopedia · nama toko", tombol hapus 48dp.
-- **Pilihan chat di panel Share:** satu baris di atas kartu barang, hanya kalau chat-nya sudah berisi: "Lanjut di “judul chat”" satu baris (dua kalau font HP besar), disingkat kalau panjang, dan tombol teks "Chat baru" yang selalu utuh. Disembunyikan kalau ruangnya terlalu pendek, misalnya HP diputar dengan keyboard terbuka.
+- **Pilihan chat di panel Share:** satu baris di atas kartu barang, hanya kalau chat-nya sudah berisi: "Lanjut di “judul chat”" satu baris (dua kalau font HP besar), disingkat kalau panjang, dan tombol teks "Chat baru" yang selalu utuh. Disembunyikan kalau ruangnya terlalu pendek, misalnya waktu HP diputar; ikon pensil di kepala chat tetap ada.
 - **Gelembung user:** latar `primary`, rata kanan, lebar maksimal 88%. Barang yang ikut terkirim tampil di dalamnya. Radius 18dp, sudut kanan bawah 6dp.
 - **Jawaban SiPasti:** tanpa gelembung, selebar layar. Di bawahnya "Salin", "Bagikan", dan dua jempol; jempol yang dipilih ikonnya terisi. Hanya sapaan di chat kosong yang memakai gelembung `primaryContainer`.
 - **Menu chat:** "Bagikan", "Sematkan", "Ganti nama", "Cara pakai", "Kirim masukan", "Hapus chat". Yang butuh isi obrolan tidak tampil di chat kosong.

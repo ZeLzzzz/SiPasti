@@ -41,14 +41,14 @@ Centang = lulus di tes unit atau di emulator Android 10 dan 15 dengan server tir
 - **Branch:** `feat/t-026-new-chat`
 
 #### Acceptance criteria
-- [ ] **AC-1 (Beranda):** Ketika chat yang sedang dibuka berisi pesan, maka "Chat baru" terlihat di bawah "Lanjutkan chat" atau "Lanjut tanya N barang". Ketika tidak ada, maka tombolnya hanya satu.
-- [ ] **AC-2 (panel, lanjut):** Ketika barang di-Share dan chat-nya sudah berisi, maka "Lanjut di “judul chat”" dan "Chat baru" ada di atas kartu, dan pertanyaan yang langsung dikirim tetap masuk ke chat itu.
-- [ ] **AC-3 (panel, baru):** Ketika "Chat baru" ditekan, maka chat-nya kosong, kartu dan ketikannya tetap ada, pilihannya hilang, dan tidak ada yang terkirim sendiri. Pertanyaan berikutnya hanya membawa barang yang belum pernah ditanyakan.
-- [ ] **AC-4 (tanpa pilihan):** Ketika chat-nya kosong, atau semua kartunya sudah dikirim atau dihapus, maka pilihannya tidak ada.
-- [ ] **AC-5 (sedang menjawab):** Ketika "Chat baru" ditekan saat SiPasti masih menjawab, atau tepat saat koneksinya gagal, maka jawaban dan errornya tidak masuk ke chat baru. Pertanyaan lamanya ada di Riwayat dengan "Coba lagi".
-- [ ] **AC-6 (Riwayat):** Ketika "Chat baru" ditekan tanpa bertanya, maka Riwayat tidak bertambah. Chat lama, termasuk yang disematkan, tetap bisa dibuka.
-- [ ] **AC-7 (cara pakai):** Ketika cara pakai dibuka lagi dari Pengaturan atau menu chat, maka tombolnya "Selesai" dan kembali ke layar asalnya, juga sesudah HP diputar. Chat dan kartunya tidak berubah. Kunjungan pertama tetap "Mulai".
-- [ ] **AC-8 (layar sempit):** Ketika lebar layarnya 320dp, judulnya panjang, atau font HP 200%, maka "Chat baru" tetap utuh.
+- [x] **AC-1 (Beranda):** Ketika chat yang sedang dibuka berisi pesan, maka "Chat baru" terlihat di bawah "Lanjutkan chat" atau "Lanjut tanya N barang". Ketika tidak ada, maka tombolnya hanya satu.
+- [x] **AC-2 (panel, lanjut):** Ketika barang di-Share dan chat-nya sudah berisi, maka "Lanjut di “judul chat”" dan "Chat baru" ada di atas kartu, dan pertanyaan yang langsung dikirim tetap masuk ke chat itu.
+- [x] **AC-3 (panel, baru):** Ketika "Chat baru" ditekan, maka chat-nya kosong, kartu dan ketikannya tetap ada, pilihannya hilang, dan tidak ada yang terkirim sendiri. Pertanyaan berikutnya hanya membawa barang yang belum pernah ditanyakan.
+- [x] **AC-4 (tanpa pilihan):** Ketika chat-nya kosong, atau semua kartunya sudah dikirim atau dihapus, maka pilihannya tidak ada.
+- [x] **AC-5 (sedang menjawab):** Ketika "Chat baru" ditekan saat SiPasti masih menjawab, atau tepat saat koneksinya gagal, maka jawaban dan errornya tidak masuk ke chat baru. Pertanyaan lamanya ada di Riwayat dengan "Coba lagi".
+- [x] **AC-6 (Riwayat):** Ketika "Chat baru" ditekan tanpa bertanya, maka Riwayat tidak bertambah. Chat lama, termasuk yang disematkan, tetap bisa dibuka.
+- [x] **AC-7 (cara pakai):** Ketika cara pakai dibuka lagi dari Pengaturan atau menu chat, maka tombolnya "Selesai" dan kembali ke layar asalnya, juga sesudah HP diputar. Chat dan kartunya tidak berubah. Kunjungan pertama tetap "Mulai".
+- [x] **AC-8 (layar sempit):** Ketika lebar layarnya 320dp, judulnya panjang, atau font HP 200%, maka "Chat baru" tetap utuh.
 
 #### Di luar ticket ini
 - Panel layar penuh, membuka panel di aplikasi, perilaku di daftar aplikasi terakhir, dan perubahan server.
