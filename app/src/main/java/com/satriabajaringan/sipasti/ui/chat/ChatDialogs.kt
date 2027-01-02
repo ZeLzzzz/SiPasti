@@ -31,7 +31,7 @@ internal enum class ChatDialog { HELP, RENAME, DELETE }
 
 @Composable
 internal fun HelpDialog(onDismiss: () -> Unit) {
-    ChatAlertDialog(title = "Cara pakai SiPasti", confirmText = "Oke", onConfirm = onDismiss, onDismiss = onDismiss) {
+    ChatAlertDialog(title = "Cara pakai SiPasti", confirmText = "Selesai", onConfirm = onDismiss, onDismiss = onDismiss) {
         Text(
             "1. Buka barang di Tokopedia atau Shopee.\n" +
                 "2. Tekan Share, lalu pilih SiPasti.\n" +

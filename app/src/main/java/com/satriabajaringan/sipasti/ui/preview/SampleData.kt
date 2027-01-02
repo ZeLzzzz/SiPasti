@@ -99,6 +99,8 @@ object SampleData {
         messages = listOf(compareQuestion, answer.copy(rating = Rating.UP)),
         suggestions = suggestions,
     )
+    /** Share berikutnya saat chat-nya sudah berisi. */
+    val chatWithNewCard = chatAnswer.copy(basket = listOf(cheapItem), suggestions = chatTwoCards.suggestions)
     val chatError = ChatUiState(
         productName = earphone.title,
         messages = listOf(compareQuestion),

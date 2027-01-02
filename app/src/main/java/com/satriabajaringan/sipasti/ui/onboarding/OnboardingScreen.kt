@@ -60,7 +60,7 @@ private val OnboardingEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
 /** Satu layar yang menjelaskan tombol Share. Tampil sekali, dan bisa dibuka lagi dari Pengaturan. */
 @Composable
-fun OnboardingScreen(onDone: () -> Unit) {
+fun OnboardingScreen(onDone: () -> Unit, doneText: String = "Mulai") {
     val animationsEnabled = rememberAnimationsEnabled()
     val density = LocalDensity.current
     val headerOffsetPx = with(density) { 12.dp.toPx() }
@@ -68,7 +68,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
     val buttonOffsetPx = with(density) { 12.dp.toPx() }
 
     // Ritme baca bertahap (Opsi B) dengan durasi gerak halus 300ms (DESIGN.md).
-    // Header: 0..300ms | Tombol Mulai: 300..600ms (muncul awal agar user tidak menunggu)
+    // Header: 0..300ms | Tombol: 300..600ms (muncul awal agar user tidak menunggu)
     // Langkah 1: 800..1100ms | Langkah 2: 1650..1950ms | Langkah 3: 2500..2800ms
     // Logo pulse + miring tipis 1x: 2800..3170ms (150ms naik + 220ms balik)
     val headerProgress = rememberEntranceProgress(
@@ -206,7 +206,7 @@ fun OnboardingScreen(onDone: () -> Unit) {
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
                         ) {
-                            Text("Mulai")
+                            Text(doneText)
                         }
                     }
                 }
@@ -344,6 +344,12 @@ private fun rememberLogoAccent(
 @Composable
 private fun OnboardingScreenPreview() {
     SiPastiTheme(darkTheme = true) { OnboardingScreen(onDone = {}) }
+}
+
+@Preview(name = "Dibuka lagi", showBackground = true)
+@Composable
+private fun OnboardingScreenReopenedPreview() {
+    SiPastiTheme(darkTheme = true) { OnboardingScreen(onDone = {}, doneText = "Selesai") }
 }
 
 @Preview(name = "Font 200%", fontScale = 2f, showBackground = true)

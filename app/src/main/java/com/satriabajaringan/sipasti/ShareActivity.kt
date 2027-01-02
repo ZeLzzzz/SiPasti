@@ -32,10 +32,15 @@ class ShareActivity : ComponentActivity() {
             SiPastiTheme {
                 if (SHOW_AS_PANEL) {
                     SharePanelRoute(onClosed = { finishAndRemoveTask() }) { close ->
-                        ChatRoute(closeText = "Tutup", onClose = close, viewModel = viewModel)
+                        ChatRoute(closeText = "Tutup", onClose = close, isSharePanel = true, viewModel = viewModel)
                     }
                 } else {
-                    ChatRoute(closeText = "Tutup", onClose = { finishAndRemoveTask() }, viewModel = viewModel)
+                    ChatRoute(
+                        closeText = "Tutup",
+                        onClose = { finishAndRemoveTask() },
+                        isSharePanel = true,
+                        viewModel = viewModel,
+                    )
                 }
             }
         }

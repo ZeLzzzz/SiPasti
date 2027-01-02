@@ -12,7 +12,7 @@ data class ChatUiState(
     val productName: String? = null,
     /** Nama dari "Ganti nama", dipakai menggantikan productName. */
     val customTitle: String? = null,
-    /** Nama chat ini di Riwayat, untuk isi awal "Ganti nama". */
+    /** Nama chat ini di Riwayat, untuk isi awal "Ganti nama" dan penanda "Lanjut di". */
     val savedTitle: String = "",
     val isPinned: Boolean = false,
     val messages: List<ChatMessage> = emptyList(),
@@ -39,6 +39,9 @@ data class ChatUiState(
     val nowMillis: Long = System.currentTimeMillis(),
 ) {
     val canSend get() = !isWorking && basket.all { it.isReady }
+
+    /** Barang yang menunggu akan ditanyakan di chat yang sudah berisi, jadi user boleh memilih chat baru. */
+    val canMoveBasketToNewChat get() = messages.isNotEmpty() && basket.isNotEmpty()
 }
 
 data class ProposalActionUiState(

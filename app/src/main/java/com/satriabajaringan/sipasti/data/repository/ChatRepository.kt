@@ -18,6 +18,7 @@ import com.satriabajaringan.sipasti.data.remote.chatStream
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -306,6 +307,8 @@ class ChatRepository(
             try {
                 client.chatStream(request).collect(::onEvent)
             } catch (e: SiPastiException) {
+                // Bisa sudah mengantre waktu chat-nya diganti; jangan sampai masuk ke chat baru.
+                ensureActive()
                 _state.update {
                     it.copy(
                         // Chat-nya sudah tidak ada di server: "Mulai ulang" memakai session baru.

@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -80,6 +81,7 @@ fun ChatScreen(
     actions: ChatActions,
     closeText: String = "Tutup",
     feedbackText: String = "",
+    isSharePanel: Boolean = false,
 ) {
     var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
     var isInputFocused by remember { mutableStateOf(false) }
@@ -121,6 +123,8 @@ fun ChatScreen(
             val isVeryShort = maxHeight < 300.dp
             // Kartu mengecil saat keyboard terbuka, supaya obrolan dan kolom ketik tetap terlihat.
             val basketHeight = ((maxHeight - 300.dp) / 2).coerceIn(88.dp, 240.dp)
+            // Kalau tidak muat, obrolan dan kartunya didahulukan. "Chat baru" tetap ada di kepala chat.
+            val hasRoomForChatChoice = maxHeight >= if (state.notice == null) 348.dp else 460.dp
 
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -150,6 +154,9 @@ fun ChatScreen(
                     )
                 }
                 if (!isVeryShort) {
+                    if (isSharePanel && state.canMoveBasketToNewChat && hasRoomForChatChoice) {
+                        ChatChoice(state.savedTitle, onNewChat = actions.onNewChat)
+                    }
                     BasketCards(state.basket, actions, Modifier.heightIn(max = basketHeight))
                     Suggestions(state.suggestions, enabled = state.canSend, onClick = actions.onSuggestionClick)
                 }
@@ -179,6 +186,29 @@ fun ChatScreen(
             onSend = actions.onSendFeedback,
             onDismiss = actions.onCloseFeedback,
         )
+    }
+}
+
+/** Di atas kartu yang baru di-Share: chat mana yang dilanjutkan, dan jalan keluarnya. */
+@Composable
+private fun ChatChoice(title: String, onNewChat: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Lanjut di “$title”",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onNewChat, modifier = Modifier.heightIn(min = 48.dp)) {
+            Text("Chat baru")
+        }
     }
 }
 
@@ -638,6 +668,18 @@ private fun ChatScreenLoadingCardPreview() {
 @Composable
 private fun ChatScreenTwoCardsPreview() {
     SiPastiTheme { ChatScreen(SampleData.chatTwoCards, input = "mending mana?", actions = ChatActions()) }
+}
+
+@Preview(widthDp = 320)
+@Composable
+private fun ChatScreenChatChoicePreview() {
+    SiPastiTheme { ChatScreen(SampleData.chatWithNewCard, input = "", actions = ChatActions(), isSharePanel = true) }
+}
+
+@Preview(widthDp = 320, fontScale = 2f)
+@Composable
+private fun ChatScreenChatChoiceLargeFontPreview() {
+    SiPastiTheme { ChatScreen(SampleData.chatWithNewCard, input = "", actions = ChatActions(), isSharePanel = true) }
 }
 
 @Preview

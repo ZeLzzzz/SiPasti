@@ -44,6 +44,7 @@ fun AppNavigation(
 
     when (screen) {
         Screen.ONBOARDING -> OnboardingScreen(
+            doneText = if (previous == null) "Mulai" else "Selesai",
             onDone = {
                 screen = previous ?: Screen.HOME
                 preferences.hasSeenOnboarding = true

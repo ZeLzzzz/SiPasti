@@ -30,6 +30,10 @@ fun HomeRoute(
             viewModel.openChat(id)
             onOpenChat()
         },
+        onNewChat = {
+            viewModel.newChat()
+            onOpenChat()
+        },
         onOpenSettings = onOpenSettings,
         onOpenWatchProduct = context::openProduct,
         onCheckWatch = viewModel::checkWatch,

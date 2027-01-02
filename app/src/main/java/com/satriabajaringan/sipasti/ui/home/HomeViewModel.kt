@@ -81,6 +81,7 @@ class HomeViewModel(
     )
 
     fun openChat(id: String) = chat.open(id)
+    fun newChat() = chat.newChat()
     fun refreshWatches() = watch.refresh()
     fun checkWatch(id: String) = watch.checkNow(id)
     fun stopWatch(id: String) = watch.stop(id)
