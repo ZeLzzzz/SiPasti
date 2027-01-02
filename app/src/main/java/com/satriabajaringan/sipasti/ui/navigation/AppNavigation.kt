@@ -40,7 +40,7 @@ fun AppNavigation(
     var screen by rememberSaveable {
         mutableStateOf(initialScreen(preferences.hasSeenOnboarding, navigationRequest?.destination))
     }
-    var lastRequest by remember { mutableStateOf(navigationRequest) }
+    var lastRequest by remember { mutableStateOf<AppNavigationRequest?>(null) }
     if (navigationRequest !== lastRequest) {
         lastRequest = navigationRequest
         when (navigationRequest?.destination) {
