@@ -61,6 +61,7 @@ Rinciannya di [F-005](specs/F-005-desain-layar/spec.md). Tidak ada dua ticket ya
 | T-022 | [Perbaikan server dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017 | `fix/t-022-phone-test-server` | done |
 | T-023 | [Perbaikan aplikasi dari tes HP](specs/F-004-rilis-demo/spec.md) | Hazel | T-017, T-020 | `fix/t-023-phone-test-app` | done |
 | T-025 | [Batas pertanyaan harian](specs/F-004-rilis-demo/spec.md) | Hazel | T-019, T-020 | `feat/t-025-daily-limit` | done |
+| T-026 | [Chat baru yang langsung terlihat](specs/F-001-aplikasi-dasar/spec.md) | Hazel | T-013, T-016, T-018 | `feat/t-026-new-chat` | in-progress |
 | T-010 | [APK release, gladi, dan video cadangan](specs/F-004-rilis-demo/spec.md) | Hazel, dibantu semua | semua ticket di atas | `build/t-010-release-demo` | in-progress |
 
 ### Berkas lomba
