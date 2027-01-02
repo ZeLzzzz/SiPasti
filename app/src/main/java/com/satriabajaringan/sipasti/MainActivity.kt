@@ -43,7 +43,10 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleNavigation(intent)
+        val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!isFromHistory) {
+            handleNavigation(intent)
+        }
     }
 
     private fun handleNavigation(intent: Intent) {

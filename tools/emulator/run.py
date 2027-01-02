@@ -1741,7 +1741,17 @@ def open_in_app():
     shell("settings put system user_rotation 0")
     time.sleep(2)
 
-    # Proses mati lalu dibuka seperti dari daftar aplikasi terakhir (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY + extra lama).
+    # Proses mati lalu dibuka dari daftar aplikasi terakhir: buat task MainActivity dari panel dulu
+    # supaya baseIntent task-nya membawa open_chat, pindah ke Beranda, matikan proses, lalu buka ulang dari recents.
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    tap("Buka di aplikasi", exact=True)
+    wait("Kembali", exact=True)
+    tap("Kembali")
+    wait("Lanjut tanya 1 barang")
     kill()
     shell(
         f"am start -n {PACKAGE}/.MainActivity -f 0x10100000 --ez open_chat true"

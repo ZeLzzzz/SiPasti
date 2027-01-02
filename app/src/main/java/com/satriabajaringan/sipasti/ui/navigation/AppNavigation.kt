@@ -2,9 +2,9 @@ package com.satriabajaringan.sipasti.ui.navigation
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.satriabajaringan.sipasti.BuildConfig
@@ -17,7 +17,7 @@ import com.satriabajaringan.sipasti.ui.settings.SettingsUiState
 
 enum class AppDestination { HOME, CHAT }
 
-/** Bukan data class: tiap permintaan baru adalah objek berbeda sehingga LaunchedEffect selalu jalan lagi. */
+/** Bukan data class: tiap permintaan baru adalah objek berbeda sehingga selalu terbaca sekali. */
 class AppNavigationRequest(val destination: AppDestination)
 
 internal enum class AppScreen { ONBOARDING, HOME, CHAT, SETTINGS }
@@ -40,8 +40,9 @@ fun AppNavigation(
     var screen by rememberSaveable {
         mutableStateOf(initialScreen(preferences.hasSeenOnboarding, navigationRequest?.destination))
     }
-
-    LaunchedEffect(navigationRequest) {
+    var lastRequest by remember { mutableStateOf(navigationRequest) }
+    if (navigationRequest !== lastRequest) {
+        lastRequest = navigationRequest
         when (navigationRequest?.destination) {
             AppDestination.HOME -> if (preferences.hasSeenOnboarding) screen = AppScreen.HOME
             AppDestination.CHAT -> screen = AppScreen.CHAT

@@ -86,7 +86,10 @@ class ShareActivity : ComponentActivity() {
         finishingForApp = true
         viewModel.handOffDraft()
         val intent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                Intent.FLAG_ACTIVITY_NO_ANIMATION
             putExtra(EXTRA_OPEN_CHAT, true)
         }
         val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
