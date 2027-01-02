@@ -124,7 +124,10 @@ fun ChatScreen(
             // Kartu mengecil saat keyboard terbuka, supaya obrolan dan kolom ketik tetap terlihat.
             val basketHeight = ((maxHeight - 300.dp) / 2).coerceIn(88.dp, 240.dp)
             // Kalau tidak muat, obrolan dan kartunya didahulukan. "Chat baru" tetap ada di kepala chat.
-            val hasRoomForChatChoice = maxHeight >= if (state.notice == null) 348.dp else 460.dp
+            val isLargeFont = density.fontScale > 1.5f
+            val choiceHeight = if (isLargeFont) 88.dp else 48.dp
+            val noticeHeight = if (state.notice == null) 0.dp else 112.dp
+            val hasRoomForChatChoice = maxHeight >= 300.dp + choiceHeight + noticeHeight
 
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.weight(1f)) {
@@ -155,7 +158,11 @@ fun ChatScreen(
                 }
                 if (!isVeryShort) {
                     if (isSharePanel && state.canMoveBasketToNewChat && hasRoomForChatChoice) {
-                        ChatChoice(state.savedTitle, onNewChat = actions.onNewChat)
+                        ChatChoice(
+                            title = state.savedTitle,
+                            maxLines = if (isLargeFont) 2 else 1,
+                            onNewChat = actions.onNewChat,
+                        )
                     }
                     BasketCards(state.basket, actions, Modifier.heightIn(max = basketHeight))
                     Suggestions(state.suggestions, enabled = state.canSend, onClick = actions.onSuggestionClick)
@@ -191,7 +198,7 @@ fun ChatScreen(
 
 /** Di atas kartu yang baru di-Share: chat mana yang dilanjutkan, dan jalan keluarnya. */
 @Composable
-private fun ChatChoice(title: String, onNewChat: () -> Unit) {
+private fun ChatChoice(title: String, maxLines: Int, onNewChat: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -202,7 +209,7 @@ private fun ChatChoice(title: String, onNewChat: () -> Unit) {
             text = "Lanjut di “$title”",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )

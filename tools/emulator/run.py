@@ -947,9 +947,10 @@ def new_chat():
     answered = fake_server.Handler.answered
     tap("Kirim")
     share(SHARE_1)
-    x, y = (lambda b: ((b[0] + b[2]) // 2, (b[1] + b[3]) // 2))(
-        node_bounds("Chat baru", exact=True, last=True) if find_node_bounds("Lanjut di “") else node_bounds("Chat baru")
-    )
+    wait("Lanjut di “jawaban panjang”")
+    x1, y1, x2, y2 = node_bounds("Chat baru", exact=True, last=True)
+    x, y = (x1 + x2) // 2, (y1 + y2) // 2
+    assert fake_server.Handler.answered == answered, "Jawabannya keburu selesai"
     shell(f"input tap {x} {y}")
     time.sleep(1)
     wait("Share barang dari")
