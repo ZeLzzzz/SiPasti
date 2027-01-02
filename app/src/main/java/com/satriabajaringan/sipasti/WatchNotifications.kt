@@ -20,6 +20,7 @@ import com.satriabajaringan.sipasti.util.rupiah
 const val WATCH_CHECK_JOB_ID = 2001
 const val WATCH_NOTIFICATION_CHANNEL_ID = "pantauan_harga"
 const val EXTRA_OPEN_HOME = "open_home"
+const val EXTRA_OPEN_CHAT = "open_chat"
 
 private const val CHECK_INTERVAL_MS = 60L * 60L * 1000L
 

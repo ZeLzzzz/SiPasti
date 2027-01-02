@@ -1,5 +1,6 @@
 package com.satriabajaringan.sipasti
 
+import android.app.ActivityOptions
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
@@ -19,6 +20,8 @@ private const val SHOW_AS_PANEL = true
 /** Pintu dari tombol Share di Tokopedia atau Shopee. Isinya sama dengan chat di aplikasi. */
 class ShareActivity : ComponentActivity() {
     private val viewModel: ChatViewModel by viewModels { ChatViewModel.Factory }
+    private var isLeaving = false
+    private var finishingForApp = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -31,14 +34,25 @@ class ShareActivity : ComponentActivity() {
         setContent {
             SiPastiTheme {
                 if (SHOW_AS_PANEL) {
-                    SharePanelRoute(onClosed = { finishAndRemoveTask() }) { close ->
-                        ChatRoute(closeText = "Tutup", onClose = close, isSharePanel = true, viewModel = viewModel)
+                    SharePanelRoute(
+                        onClosed = { finishPanel() },
+                        onExpanded = { openInApp() },
+                    ) { controls ->
+                        ChatRoute(
+                            closeText = "Tutup",
+                            onClose = controls.close,
+                            isSharePanel = true,
+                            onOpenInApp = controls.expand,
+                            headerModifier = controls.headerDrag,
+                            viewModel = viewModel,
+                        )
                     }
                 } else {
                     ChatRoute(
                         closeText = "Tutup",
-                        onClose = { finishAndRemoveTask() },
+                        onClose = { finishPanel() },
                         isSharePanel = true,
+                        onOpenInApp = { openInApp() },
                         viewModel = viewModel,
                     )
                 }
@@ -46,10 +60,37 @@ class ShareActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Tunggu sampai MainActivity sudah menutupi layar, supaya toko di belakang tidak sempat berkedip.
+        if (finishingForApp && !isFinishing) {
+            finishAndRemoveTask()
+        }
+    }
+
     /** Panelnya masih terbuka saat barang berikutnya di-Share. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         receive(intent)
+    }
+
+    private fun finishPanel() {
+        if (isLeaving) return
+        isLeaving = true
+        finishAndRemoveTask()
+    }
+
+    private fun openInApp() {
+        if (isLeaving) return
+        isLeaving = true
+        finishingForApp = true
+        viewModel.handOffDraft()
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra(EXTRA_OPEN_CHAT, true)
+        }
+        val noAnimation = ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+        startActivity(intent, noAnimation)
     }
 
     private fun receive(intent: Intent) {

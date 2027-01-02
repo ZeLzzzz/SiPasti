@@ -1553,9 +1553,394 @@ def full_screen():
     share(SHARE_1)
     wait("Hapus")
     gone("Tutup panel")
+    wait("Buka di aplikasi", exact=True)
     shot("45-layar-penuh")
     tap("Tutup")
     closed("tombol Tutup di layar penuh")
+
+    # Tombol "Buka di aplikasi" juga harus jalan di varian layar penuh.
+    share(SHARE_1)
+    wait("Moondrop")
+    typed = write("tes layar penuh")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    tap("Buka di aplikasi", exact=True)
+    wait("Kembali", exact=True)
+    gone("Buka di aplikasi")
+    wait("Moondrop")
+    assert read_edit_text()[0].strip() == typed, read_edit_text()
+    assert_recents("layar-penuh-pindah", expected_sipasti=1, allow_share=False)
+    shot("45b-layar-penuh-buka-di-aplikasi")
+
+
+def visible_recent_tasks(label):
+    """Daftar blok tugas yang terlihat di daftar aplikasi terakhir dari `dumpsys activity recents`."""
+    dump = shell("dumpsys activity recents", check=False)
+    SHOTS.mkdir(exist_ok=True)
+    (SHOTS / f"recents-{label}.txt").write_text(dump)
+    marker = "Visible recent tasks"
+    if marker not in dump:
+        return [], dump
+    section = dump.split(marker, 1)[1]
+    entries = re.split(r"\n\s*\* RecentTaskInfo #\d+:", section)[1:]
+    return entries, dump
+
+
+def assert_recents(label, expected_sipasti=None, allow_share=False):
+    """Memastikan jumlah tugas SiPasti di daftar aplikasi terakhir sesuai, dan ShareActivity hilang bila diminta."""
+    end = time.time() + 10
+    last_sipasti = []
+    last_share = []
+    while True:
+        entries, dump = visible_recent_tasks(label)
+        sipasti = [e for e in entries if PACKAGE in e]
+        share_entries = [e for e in sipasti if "ShareActivity" in e]
+        last_sipasti, last_share = sipasti, share_entries
+        ok_count = expected_sipasti is None or len(sipasti) == expected_sipasti
+        ok_share = allow_share or not share_entries
+        if ok_count and ok_share:
+            print(
+                f"recents[{label}]: sipasti={len(sipasti)} share={len(share_entries)}",
+                flush=True,
+            )
+            return
+        if time.time() > end:
+            shot("GAGAL")
+            raise AssertionError(
+                f"recents[{label}] tidak sesuai: sipasti={len(last_sipasti)} (harapan {expected_sipasti}), "
+                f"share={len(last_share)} (allow_share={allow_share})\n{dump[-2500:]}"
+            )
+        time.sleep(0.5)
+
+
+def assert_header_buttons_whole():
+    """Semua tombol kepala chat (Tutup, Buka di aplikasi, Chat baru, Menu chat) utuh dan tidak bertumpuk."""
+    width = int(re.findall(r"(\d+)x\d+", shell("wm size"))[-1])
+    labels = ("Tutup", "Buka di aplikasi", "Chat baru", "Menu chat")
+    boxes = [node_bounds(label, exact=True) for label in labels]
+    for label, (x1, y1, x2, y2) in zip(labels, boxes):
+        assert 0 <= x1 < x2 <= width, f"{label!r} keluar layar: {(x1, y1, x2, y2)} width={width}"
+        assert (x2 - x1) >= 60 and (y2 - y1) >= 60, f"{label!r} terlalu sempit: {(x1, y1, x2, y2)}"
+    for (l1, b1), (l2, b2) in zip(zip(labels, boxes), zip(labels[1:], boxes[1:])):
+        assert b1[2] <= b2[0] + 2, f"{l1!r} {b1} bertumpuk dengan {l2!r} {b2}"
+
+
+def open_in_app():
+    """T-027: pindah dari panel Share ke aplikasi penuh lewat geser, tombol, pemakaian pertama, dan recents."""
+    fake_server.Handler.reset_watches()
+
+    # 1. Pemakaian pertama lewat Share: langsung ke chat tanpa layar penjelasan, dan penjelasan tetap muncul dari ikon.
+    shell(f"pm clear {PACKAGE}")
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    wait("Buka di aplikasi", exact=True)
+    shot("130-panel-tombol-buka")
+    tap("Buka di aplikasi", exact=True)
+    wait("Kembali", exact=True)
+    gone("Buka di aplikasi")
+    gone("Tutup panel")
+    gone("Cek dulu cocoknya")
+    gone("Mulai")
+    wait("Moondrop")
+    shot("133-pemakaian-pertama-dari-share")
+    assert_recents("pemakaian-pertama", expected_sipasti=1, allow_share=False)
+
+    # Kembali dari chat -> Beranda -> keluar dari Beranda tidak membawa balik panel lama.
+    shell("input keyevent KEYCODE_BACK")
+    wait("Lanjut tanya 1 barang")
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(1.5)
+    assert in_front() != PACKAGE, f"Seharusnya keluar dari SiPasti, masih di {in_front()}"
+
+    # Buka dari ikon: layar penjelasan Share tetap muncul karena belum ditandai selesai.
+    open_app()
+    wait("Cek dulu cocoknya")
+    wait("Mulai", exact=True)
+    tap("Mulai")
+    wait("Lanjut tanya 1 barang")
+
+    # 2. Geser ke atas dari pegangan: tarikan pendek kembali, tarikan jauh memindahkan produk dan ketikan tanpa mengirim.
+    shop()
+    share(SHARE_1)
+    handle = wait("Tutup panel")
+    wait("Moondrop")
+    typed_swipe = write("worth it gak")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    settled(handle)
+    # Tarikan pendek (~35dp, lambat) kembali ke posisi semula.
+    shell(f"input swipe 540 {handle[1]} 540 {handle[1] - 90} 600")
+    time.sleep(1)
+    settled(handle)
+    wait("Buka di aplikasi", exact=True)
+
+    # Rekam perpindahan dengan animasi sistem aktif untuk mengecek apakah toko sempat berkedip.
+    for scale_name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        shell(f"settings put global {scale_name} 1")
+    time.sleep(0.5)
+    before_chats = len(chats())
+    rec_proc = subprocess.Popen(
+        ["adb", "shell", "screenrecord", "--time-limit", "12", "/sdcard/pindah.mp4"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    time.sleep(0.8)
+    # Tarik pelan ke atas, ambil screenshot saat panel sedang ditarik, lalu lepas melewati 64dp.
+    drag_proc = subprocess.Popen(
+        ["adb", "shell", f"input swipe 540 {handle[1]} 540 {max(40, handle[1] - 320)} 1800"]
+    )
+    time.sleep(0.9)
+    shot("131-panel-ditarik-ke-atas")
+    drag_proc.wait(timeout=15)
+    wait("Kembali", exact=True)
+    gone("Buka di aplikasi")
+    gone("Tutup panel")
+    wait("Moondrop")
+    assert read_edit_text()[0].strip() == typed_swipe, read_edit_text()
+    assert len(chats()) == before_chats, "Pindah ke aplikasi tidak boleh mengirim pertanyaan sendiri"
+    shot("132-sesudah-pindah-dari-geser")
+    time.sleep(1.5)
+    shell("pkill -2 screenrecord", check=False)
+    try:
+        rec_out, rec_err = rec_proc.communicate(timeout=15)
+    except subprocess.TimeoutExpired:
+        rec_proc.kill()
+        rec_out, rec_err = rec_proc.communicate()
+    time.sleep(1)
+    mp4_check = shell("ls -l /sdcard/pindah.mp4", check=False)
+    if "pindah.mp4" in mp4_check:
+        adb("pull", "/sdcard/pindah.mp4", str(SHOTS / "pindah-ke-aplikasi.mp4"), check=False)
+        shell("rm -f /sdcard/pindah.mp4", check=False)
+    else:
+        (SHOTS / "screenrecord.log").write_text(
+            f"out={rec_out.decode(errors='replace')}\nerr={rec_err.decode(errors='replace')}\nls={mp4_check}\n"
+        )
+    for scale_name in ("window_animation_scale", "transition_animation_scale", "animator_duration_scale"):
+        shell(f"settings put global {scale_name} 0")
+    time.sleep(0.5)
+    assert_recents("sesudah-geser", expected_sipasti=1, allow_share=False)
+
+    # 3. Rotasi sesudah pindah, lalu proses mati & buka dari daftar aplikasi terakhir: tidak memaksa chat atau teks lama.
+    clear_field()
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(3)
+    wait("Kembali", exact=True)
+    assert read_edit_text()[0].strip() != typed_swipe, "Rotasi tidak boleh mengisi ulang teks lama"
+    shell("settings put system user_rotation 0")
+    time.sleep(2)
+    tap("Kembali")
+    wait("Lanjut tanya 1 barang")
+    shell("settings put system user_rotation 1")
+    time.sleep(3)
+    wait("Lanjut tanya 1 barang")
+    gone("Kirim")
+    shell("settings put system user_rotation 0")
+    time.sleep(2)
+
+    # Proses mati lalu dibuka seperti dari daftar aplikasi terakhir (FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY + extra lama).
+    kill()
+    shell(
+        f"am start -n {PACKAGE}/.MainActivity -f 0x10100000 --ez open_chat true"
+    )
+    wait("Lanjut tanya 1 barang")
+    gone("Kirim")
+
+    # 4. Aplikasi ditinggal di Pengaturan -> pindah dari panel langsung membuka Chat.
+    tap("Pengaturan")
+    wait("Versi")
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    tap("Buka di aplikasi", exact=True)
+    wait("Kembali", exact=True)
+    gone("Versi")
+    wait("Moondrop")
+
+    # Teks kosong dari panel mempertahankan ketikan yang sudah ada di aplikasi; teks berisi menang.
+    app_draft = write("ketikan di aplikasi")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    shop()
+    share(SHARE_2)
+    wait("Tutup panel")
+    wait("Handsfree")
+    tap("Buka di aplikasi", exact=True)
+    wait("Kembali", exact=True)
+    assert read_edit_text()[0].strip() == app_draft, read_edit_text()
+
+    shop()
+    share(SHARE_2)
+    wait("Tutup panel")
+    panel_draft = write("ketikan dari panel")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    tap("Buka di aplikasi", exact=True)
+    wait("Kembali", exact=True)
+    assert read_edit_text()[0].strip() == panel_draft, read_edit_text()
+    clear_field()
+
+    # 5. Tombol saat jawaban masih ditulis: satu pertanyaan, satu jawaban, tidak ada permintaan kedua.
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    write("jawaban superpanjang mengalir")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    expand_x, expand_y = wait("Buka di aplikasi", exact=True)
+    before_chats = len(chats())
+    before_answered = fake_server.Handler.answered
+    tap("Kirim")
+    time.sleep(0.8)
+    assert fake_server.Handler.answered == before_answered, "Jawabannya keburu selesai sebelum pindah"
+    # Ketuk dua kali cepat: aplikasi tetap terbuka paling banyak sekali.
+    shell(f"input tap {expand_x} {expand_y}; input tap {expand_x} {expand_y}")
+    wait("Kembali", exact=True)
+    gone("Tutup panel")
+    gone("Buka di aplikasi")
+    wait_answer(before_answered + 1)
+    time.sleep(1)
+    assert len(chats()) == before_chats + 1, f"Seharusnya 1 permintaan, jadi {len(chats()) - before_chats}"
+    scroll_to("Selesai, ini bagian paling bawah.")
+    assert_recents("sesudah-tombol-saat-menjawab", expected_sipasti=1, allow_share=False)
+
+    # 6. Menggulung jawaban panjang dua arah di panel dan menarik dari kartu/saran/kolom ketik tidak membuka aplikasi.
+    shop()
+    share(SHARE_2)
+    wait("Tutup panel")
+    wait("Handsfree")
+    # Gulung ke atas dan ke bawah di area obrolan.
+    shell("input swipe 540 1200 540 500 200")
+    time.sleep(1)
+    wait("Tutup panel")
+    wait("Buka di aplikasi", exact=True)
+    shell("input swipe 540 650 540 1300 400")
+    time.sleep(1)
+    wait("Tutup panel")
+    wait("Buka di aplikasi", exact=True)
+    # Tarik ke atas dari kartu, saran, dan kolom ketik tidak membuka aplikasi.
+    for target_bounds in (
+        node_bounds("Handsfree", last=True),
+        node_bounds("Mending yang mana?", exact=True),
+        edit_text_bounds(),
+    ):
+        cx = (target_bounds[0] + target_bounds[2]) // 2
+        cy = (target_bounds[1] + target_bounds[3]) // 2
+        shell(f"input swipe {cx} {cy} {cx} {max(80, cy - 350)} 300")
+        time.sleep(0.8)
+        wait("Tutup panel")
+        wait("Buka di aplikasi", exact=True)
+
+    # 320dp + font 200%, lalu keyboard terbuka, lalu diputar: semua tombol kepala chat utuh.
+    shell("wm density 540; settings put system font_scale 2.0")
+    time.sleep(3)
+    assert_header_buttons_whole()
+    shot("135-panel-320dp-font-200")
+    shell("settings put system font_scale 1.0; wm density reset")
+    time.sleep(3)
+
+    _, (ex, ey) = read_edit_text()
+    shell(f"input tap {ex} {ey}")
+    time.sleep(1.5)
+    assert keyboard_shown(), "Keyboard seharusnya terbuka di panel"
+    assert_header_buttons_whole()
+    shot("136-panel-keyboard-tombol")
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(3)
+    wait("Buka di aplikasi", exact=True)
+    shot("137-panel-diputar-tombol")
+    shell("settings put system user_rotation 0")
+    time.sleep(3)
+
+    # Tarik ke atas dari kepala chat (bukan pegangan) juga membuka aplikasi.
+    tutup_box = node_bounds("Tutup", exact=True)
+    header_y = (tutup_box[1] + tutup_box[3]) // 2
+    shell(f"input swipe 360 {header_y} 360 {max(40, header_y - 320)} 300")
+    wait("Kembali", exact=True)
+    gone("Tutup panel")
+
+    # 7. Notifikasi pantauan harga sesudah pindah tetap membuka Beranda, dan pindah lagi tetap membuka Chat.
+    ask("kabarin kalau di bawah 350 ribu")
+    tap("Setujui")
+    if SDK >= 33:
+        wait("Allow", seconds=20, exact=True)
+        tap("Allow")
+    wait("Dipantau")
+    kill()
+    fake_server.Handler.make_watch_reached(price=335000)
+    shell(f"cmd jobscheduler run -f -u 0 {PACKAGE} 2001", check=False)
+    end = time.time() + 30
+    while time.time() < end:
+        notif_dump = shell("dumpsys notification --noredact", check=False)
+        if PACKAGE in notif_dump and "pantauan_harga" in notif_dump:
+            break
+        time.sleep(1)
+    shell("cmd statusbar expand-notifications")
+    time.sleep(2)
+    wait("Harga tercapai")
+    tap("Harga tercapai")
+    wait("Pantauan harga", exact=True)
+    wait("Harga tercapai")
+
+    # Pindah dari panel sesudah notifikasi: kembali membuka Chat (permintaan terbaru menang).
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    tap("Buka di aplikasi", exact=True)
+    wait("Kembali", exact=True)
+    gone("Pantauan harga")
+    tap("Kembali")
+    wait("Pantauan harga", exact=True)
+    tap("Hapus")
+    wait("Hapus dari daftar?")
+    tap("Hapus")
+    time.sleep(2)
+
+    # 8. Home dari panel, buka aplikasi lain -> ShareActivity hilang dari daftar visible recents,
+    #    keranjang dan jawaban yang sedang jalan tetap hidup, lalu bisa dicapai dari ikon dan Share berikutnya.
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    tap("Chat baru")
+    wait("Share barang dari")
+    write("jawaban panjang")
+    if keyboard_shown():
+        shell("input keyevent KEYCODE_BACK")
+        time.sleep(1)
+    before_answered = fake_server.Handler.answered
+    tap("Kirim")
+    share(SHARE_2)
+    wait("Handsfree")
+    assert fake_server.Handler.answered == before_answered, "Jawabannya keburu selesai sebelum Home"
+    shell("input keyevent KEYCODE_HOME")
+    time.sleep(1)
+    shop()
+    assert_recents("home-dari-panel", expected_sipasti=None, allow_share=False)
+    wait_answer(before_answered + 1)
+
+    open_app()
+    wait("Lanjut tanya 1 barang")
+    tap("Lanjut tanya 1 barang")
+    wait("Handsfree")
+    wait("Colokannya tidak disebut")
+
+    shop()
+    share(SHARE_1)
+    wait("Tutup panel")
+    wait("Moondrop")
+    wait("Handsfree")
+    tap("Tutup")
+    closed("tombol Tutup sesudah cek Home dari panel")
 
 
 def missing_key():
@@ -1615,6 +2000,7 @@ if __name__ == "__main__":
         new_chat()
         price_watch()
         phone_test_fixes()
+        open_in_app()
         full_screen()
         # Preview tidak bergantung pada versi Android, jadi cukup sekali.
         if SDK == 35:

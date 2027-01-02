@@ -11,8 +11,8 @@ Aplikasinya sudah jalan dengan tampilan polos (T-001). Dokumen ini menjelaskan b
 ## Layar
 | Layar | Tujuan | Isi utama | Ticket |
 |---|---|---|---|
-| Panel SiPasti (dari Share) | Bertanya soal barang yang baru dibagikan | Layar chat yang sama di dalam panel dari bawah, dengan toko yang digelapkan di belakangnya (D-011). Tutup kembali ke toko | T-014, T-015, T-016 |
-| Chat | Bertanya dan membaca jawaban | Kepala (logo, "SiPasti", nama barang atau "Cek cocok sebelum beli", "Chat baru", menu), isi obrolan, kartu, saran, kolom ketik | T-014, T-015, T-016 |
+| Panel SiPasti (dari Share) | Bertanya soal barang yang baru dibagikan | Layar chat yang sama di dalam panel dari bawah, dengan toko yang digelapkan di belakangnya (D-011). Tutup kembali ke toko, atau tarik jalur atasnya ke atas / tekan "Buka di aplikasi" untuk lanjut penuh di aplikasi (D-032) | T-014, T-015, T-016, T-027 |
+| Chat | Bertanya dan membaca jawaban | Kepala (tombol kembali/tutup, judul, pil kanan: "Buka di aplikasi" hanya di panel Share, "Chat baru", menu), isi obrolan, kartu, saran, kolom ketik | T-014, T-015, T-016, T-027 |
 | Penjelasan Share | Mengajari satu hal: pakai tombol Share | Logo 76dp, "Cek dulu cocoknya, baru checkout.", tiga langkah Share, tombol "Mulai", atau "Selesai" kalau dibuka lagi dari Pengaturan | T-011 |
 | Beranda | Masuk ke chat dan melihat riwayat | Logo, tombol Pengaturan, "Riwayat cek", tombol "Chat dengan SiPasti". Kalau ada chat yang berisi: "Lanjutkan chat" atau "Lanjut tanya 2 barang", dan tombol teks "Chat baru" di bawahnya | T-013 |
 | Pengaturan | Melihat lagi cara pakai dan info aplikasi | "Cara pakai Share", "Tentang" | T-012 |
@@ -20,7 +20,7 @@ Aplikasinya sudah jalan dengan tampilan polos (T-001). Dokumen ini menjelaskan b
 Teks langkah di layar penjelasan: "Buka barang di Tokopedia atau Shopee" → "Tekan Share, pilih SiPasti" → "Tanya apa saja, bisa sampai tiga barang".
 
 ## Komponen
-- **Panel Share:** tinggi 90% layar di bawah status bar, dan seluruhnya saat HP diputar; sudut atas 28dp; pegangan 32×4dp; toko di belakang digelapkan 50%. Sabri boleh mengubah angkanya. Ditutup dengan digeser ke bawah, ketukan di bagian gelap, "Tutup", atau tombol kembali.
+- **Panel Share:** tinggi 90% layar di bawah status bar, dan seluruhnya saat HP diputar; sudut atas 28dp; pegangan 32×4dp; toko di belakang digelapkan 50%. Sabri boleh mengubah angkanya. Ditutup dengan digeser ke bawah, ketukan di bagian gelap, ketukan pegangan, "Tutup", atau tombol kembali. Untuk lanjut penuh di aplikasi (D-032), jalur atas panel (pegangan dan kepala chat, selebar panel) bisa ditarik ke atas mengikuti jari sampai layar penuh, atau lewat tombol ikon `ic_expand` ("Buka di aplikasi") di sebelah kiri ikon "Chat baru" di kepala chat.
 - **Kartu barang di kolom ketik:** tinggi minimal 64dp, foto 48dp radius 12, nama satu baris, harga + varian, "Tokopedia · nama toko", tombol hapus 48dp.
 - **Pilihan chat di panel Share:** satu baris di atas kartu barang, hanya kalau chat-nya sudah berisi: "Lanjut di “judul chat”" satu baris (dua kalau font HP besar), disingkat kalau panjang, dan tombol teks "Chat baru" yang selalu utuh. Disembunyikan kalau ruangnya terlalu pendek, misalnya waktu HP diputar; ikon pensil di kepala chat tetap ada.
 - **Gelembung user:** latar `primary`, rata kanan, lebar maksimal 88%. Barang yang ikut terkirim tampil di dalamnya. Radius 18dp, sudut kanan bawah 6dp.

@@ -10,10 +10,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -32,9 +34,12 @@ fun ChatRoute(
     closeText: String,
     onClose: () -> Unit,
     isSharePanel: Boolean = false,
+    onOpenInApp: () -> Unit = {},
+    headerModifier: Modifier = Modifier,
     viewModel: ChatViewModel = viewModel(factory = ChatViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val handedOffDraft by viewModel.handedOffDraft.collectAsStateWithLifecycle()
     // rememberSaveable: ketikan tetap ada saat layar diputar.
     var input by rememberSaveable { mutableStateOf("") }
     var feedbackText by rememberSaveable(state.feedback.draftId) { mutableStateOf("") }
@@ -45,6 +50,16 @@ fun ChatRoute(
         contract = ActivityResultContracts.RequestPermission(),
     ) { _ ->
         // Kalau ditolak, pantauan tetap jalan tanpa notifikasi.
+    }
+
+    if (isSharePanel) {
+        SideEffect { viewModel.rememberPanelInput(input) }
+    } else {
+        LaunchedEffect(handedOffDraft) {
+            if (handedOffDraft != null) {
+                input = viewModel.applyHandedOffDraft(input)
+            }
+        }
     }
 
     LaunchedEffect(state.askNotificationPermission) {
@@ -66,17 +81,23 @@ fun ChatRoute(
         feedbackText = feedbackText,
         closeText = closeText,
         isSharePanel = isSharePanel,
+        headerModifier = headerModifier,
         actions = ChatActions(
-            onInputChange = { input = it },
+            onInputChange = {
+                input = it
+                if (isSharePanel) viewModel.rememberPanelInput(it)
+            },
             onSend = {
                 if (viewModel.send(input)) {
                     input = ""
+                    if (isSharePanel) viewModel.rememberPanelInput("")
                     focusManager.clearFocus() // keyboard tertutup, supaya jawabannya terlihat
                 }
             },
             onSuggestionClick = { viewModel.send(it) },
             onRetry = viewModel::retry,
             onNewChat = viewModel::newChat,
+            onOpenInApp = onOpenInApp,
             onClose = onClose,
             onOpenLink = { url -> context.openLink(url) },
             onOpenProduct = context::openProduct,

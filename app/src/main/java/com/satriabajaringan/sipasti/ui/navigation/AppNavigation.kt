@@ -14,51 +14,73 @@ import com.satriabajaringan.sipasti.ui.home.HomeRoute
 import com.satriabajaringan.sipasti.ui.onboarding.OnboardingScreen
 import com.satriabajaringan.sipasti.ui.settings.SettingsScreen
 import com.satriabajaringan.sipasti.ui.settings.SettingsUiState
+import java.util.UUID
 
-private enum class Screen { ONBOARDING, HOME, CHAT, SETTINGS }
+enum class AppDestination { HOME, CHAT }
 
-/** Menentukan layar mana yang tampil saat aplikasi dibuka dari ikonnya. */
+data class AppNavigationRequest(
+    val destination: AppDestination,
+    val token: String = UUID.randomUUID().toString(),
+)
+
+internal enum class AppScreen { ONBOARDING, HOME, CHAT, SETTINGS }
+
+internal fun initialScreen(
+    hasSeenOnboarding: Boolean,
+    request: AppDestination?,
+): AppScreen = when (request) {
+    AppDestination.CHAT -> AppScreen.CHAT
+    AppDestination.HOME -> AppScreen.HOME
+    null -> if (hasSeenOnboarding) AppScreen.HOME else AppScreen.ONBOARDING
+}
+
+/** Menentukan layar mana yang tampil saat aplikasi dibuka. */
 @Composable
 fun AppNavigation(
     preferences: AppPreferences,
     isKeyMissing: Boolean,
-    openHomeSignal: Int = 0,
+    navigationRequest: AppNavigationRequest? = null,
 ) {
     var screen by rememberSaveable {
-        mutableStateOf(if (preferences.hasSeenOnboarding) Screen.HOME else Screen.ONBOARDING)
+        mutableStateOf(initialScreen(preferences.hasSeenOnboarding, navigationRequest?.destination))
     }
+    var handledToken by rememberSaveable { mutableStateOf(navigationRequest?.token) }
 
-    LaunchedEffect(openHomeSignal) {
-        if (openHomeSignal > 0 && preferences.hasSeenOnboarding) {
-            screen = Screen.HOME
+    LaunchedEffect(navigationRequest) {
+        val request = navigationRequest ?: return@LaunchedEffect
+        if (request.token == handledToken) return@LaunchedEffect
+        handledToken = request.token
+        screen = when (request.destination) {
+            AppDestination.HOME -> AppScreen.HOME
+            AppDestination.CHAT -> AppScreen.CHAT
         }
     }
 
     // Penjelasan Share yang dibuka lagi dari Pengaturan kembali ke Pengaturan.
     val previous = when (screen) {
-        Screen.HOME -> null
-        Screen.CHAT, Screen.SETTINGS -> Screen.HOME
-        Screen.ONBOARDING -> if (preferences.hasSeenOnboarding) Screen.SETTINGS else null
+        AppScreen.HOME -> null
+        AppScreen.CHAT, AppScreen.SETTINGS -> AppScreen.HOME
+        AppScreen.ONBOARDING -> if (preferences.hasSeenOnboarding) AppScreen.SETTINGS else null
     }
     BackHandler(enabled = previous != null) { previous?.let { screen = it } }
 
     when (screen) {
-        Screen.ONBOARDING -> OnboardingScreen(
+        AppScreen.ONBOARDING -> OnboardingScreen(
             doneText = if (previous == null) "Mulai" else "Selesai",
             onDone = {
-                screen = previous ?: Screen.HOME
+                screen = previous ?: AppScreen.HOME
                 preferences.hasSeenOnboarding = true
             },
         )
-        Screen.HOME -> HomeRoute(
-            onOpenChat = { screen = Screen.CHAT },
-            onOpenSettings = { screen = Screen.SETTINGS },
+        AppScreen.HOME -> HomeRoute(
+            onOpenChat = { screen = AppScreen.CHAT },
+            onOpenSettings = { screen = AppScreen.SETTINGS },
         )
-        Screen.CHAT -> ChatRoute(closeText = "Kembali", onClose = { screen = Screen.HOME })
-        Screen.SETTINGS -> SettingsScreen(
+        AppScreen.CHAT -> ChatRoute(closeText = "Kembali", onClose = { screen = AppScreen.HOME })
+        AppScreen.SETTINGS -> SettingsScreen(
             state = SettingsUiState(version = BuildConfig.VERSION_NAME, isKeyMissing = isKeyMissing),
-            onBack = { screen = Screen.HOME },
-            onOpenGuide = { screen = Screen.ONBOARDING },
+            onBack = { screen = AppScreen.HOME },
+            onOpenGuide = { screen = AppScreen.ONBOARDING },
         )
     }
 }

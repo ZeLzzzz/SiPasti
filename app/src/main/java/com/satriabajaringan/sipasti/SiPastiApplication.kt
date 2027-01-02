@@ -9,6 +9,7 @@ import com.satriabajaringan.sipasti.data.model.ChatArchive
 import com.satriabajaringan.sipasti.data.remote.SiPastiClient
 import com.satriabajaringan.sipasti.data.repository.BasketRepository
 import com.satriabajaringan.sipasti.data.repository.ChatRepository
+import com.satriabajaringan.sipasti.data.repository.DraftRepository
 import com.satriabajaringan.sipasti.data.repository.WatchCache
 import com.satriabajaringan.sipasti.data.repository.WatchRepository
 import java.io.File
@@ -26,6 +27,7 @@ class SiPastiApplication : Application() {
 
     val isKeyMissing = BuildConfig.SIPASTI_API_KEY.isBlank()
     val preferences by lazy { AppPreferences(this) }
+    val draftRepository = DraftRepository()
 
     private val client by lazy {
         SiPastiClient(BuildConfig.SIPASTI_BASE_URL, BuildConfig.SIPASTI_API_KEY, preferences.deviceId)

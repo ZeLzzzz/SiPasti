@@ -26,6 +26,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 - Pantau harga dengan persetujuan user (T-019, T-020, T-021)
 - Batas pertanyaan harian, sebelum APK-nya dibagikan (T-025)
 - "Chat baru" yang langsung terlihat di Beranda dan panel Share (T-026)
+- Panel Share bisa dibuka penuh di aplikasi (T-027)
 - APK release, gladi, dan video cadangan (T-010)
 
 ## Di luar scope
@@ -91,7 +92,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-008 | Backend tidak ditambah fitur, kecuali D-027, D-028, dan D-029; kontraknya `android.md` | Sudah cukup | Hazel / 2026-12-27 | G-003 |
 | D-009 | Hazel, Zaki, dan Adit menulis kode; Sabri mendesain | Pembagian tim | Hazel / 2026-12-28 | `BACKLOG.md` |
 | D-010 | Kunci API dibaca dari `local.properties` dan dibagikan lewat chat pribadi | Repo publik | Hazel / 2026-12-27 | G-001 |
-| D-011 | Share membuka panel dari bawah di atas toko; tokonya tetap terlihat dan digelapkan. Dari ikon aplikasi tetap layar penuh | Arahan Hazel sesudah melihat aplikasi dasarnya | Hazel / 2026-12-28 | T-001, T-016, T-017 |
+| D-011 | Share membuka panel dari bawah di atas toko; tokonya tetap terlihat dan digelapkan. Dari ikon aplikasi tetap layar penuh. **Diubah oleh D-032:** panel bisa ditarik ke atas atau dibuka lewat tombol "Buka di aplikasi" supaya lanjut layar penuh di aplikasi, dan panel yang ditinggal tidak masuk daftar aplikasi terakhir | Arahan Hazel sesudah melihat aplikasi dasarnya | Hazel / 2026-12-28 | T-001, T-016, T-017, T-027 |
 | D-012 | Chat yang sama berlanjut antar-Share sampai "Chat baru" ditekan | Barang yang sudah ditanyakan ikut terbanding | Hazel / 2026-12-28 | T-001 |
 | D-013 | Kartu yang belum ditanyakan, dan chat yang sedang dibuka, disimpan di HP | Tidak hilang saat Android mematikan aplikasi | Hazel / 2026-12-28 | T-001 |
 | D-014 | OkHttp, kotlinx.serialization, coroutines, lifecycle-compose, Coil, JUnit, MockWebServer; Gradle 9.1.0, AGP 8.13.2, Kotlin 2.3.21; tanpa Hilt, Room, atau library navigasi | Cukup untuk empat layar, dan jalan di Android Studio terbaru | Hazel / 2026-12-28 | T-001 |
@@ -111,6 +112,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-029 | Server membatasi 300 pertanyaan sehari untuk semua orang, dan 40 per jaringan internet | Tiap pertanyaan berbayar, jadi pemakaian aplikasi publik perlu dibatasi | Hazel / 2027-01-01 | T-025, D-008 |
 | D-030 | Kalau teks Share Tokopedia menyebut harga lain dari halaman publik, SiPasti menyebut dua-duanya. Kartu, perbandingan, dan pantauan tetap memakai harga publik | Promo satu akun tidak terbaca dari halaman publik, dan hanya harga publik yang bisa dicek ulang | Hazel / 2027-01-01 | F-006 |
 | D-031 | Share tetap melanjutkan chat (D-012), tapi "Chat baru" terlihat di Beranda dan di atas kartu di panel Share. Barang yang belum ditanyakan ikut ke chat baru. Jawaban yang masih ditulis dihentikan, dan pertanyaannya bisa dicoba lagi dari Riwayat | Barang yang tidak berhubungan, misalnya laptop lalu gamepad, tidak harus masuk chat yang sama | Hazel / 2027-01-02 | T-026 |
+| D-032 | Panel Share bisa dibuka penuh di aplikasi lewat tarikan ke atas di jalur atas panel atau tombol "Buka di aplikasi" di kepala chat; keranjang, chat, ketikan, dan jawaban yang sedang berjalan ikut tanpa kilasan toko. `ShareActivity` memakai `excludeFromRecents` supaya panel yang ditinggal tidak menjadi kartu kedua di daftar aplikasi terakhir | User ingin membaca chat penuh sesudah barangnya ketemu tanpa gangguan toko di belakang dan tanpa dua kartu SiPasti di daftar aplikasi terakhir | Hazel / 2027-01-02 | T-027, D-011 |
 
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |
