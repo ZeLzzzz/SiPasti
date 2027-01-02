@@ -83,9 +83,17 @@ export function pickVariant(
 /** Nobody rated it, bought it, or checked the shop. */
 export const isUnproven = (product: ListedProduct) => !product.rating && !product.sold && !product.mall;
 
-function isSameTitle(a: Set<string>, b: Set<string>): boolean {
+function jaccard(a: Set<string>, b: Set<string>): number {
+  if (a.size === 0 || b.size === 0) return 0;
   const shared = [...a].filter((word) => b.has(word)).length;
-  return shared / (a.size + b.size - shared) >= SAME_TITLE;
+  return shared / (a.size + b.size - shared);
+}
+
+/** Share of title words two listings have in common, using the same tokenizer as variant matching. */
+export const titleSimilarity = (a: string, b: string): number => jaccard(new Set(tokens(a)), new Set(tokens(b)));
+
+function isSameTitle(a: Set<string>, b: Set<string>): boolean {
+  return jaccard(a, b) >= SAME_TITLE;
 }
 
 /** The products whose title several shops use that nobody bought from or rated, by link, with those products. */

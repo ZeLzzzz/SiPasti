@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeCopies, findCopiedTitles, pickVariant, shortName } from "../src/agent/candidates.js";
+import { describeCopies, findCopiedTitles, pickVariant, shortName, titleSimilarity } from "../src/agent/candidates.js";
 import type { ProductCard } from "../src/schemas.js";
 import type { ListedProduct, ShopPage } from "../src/services/shopPage.js";
 
@@ -59,5 +59,15 @@ describe("shortName", () => {
     expect(name("[KHUSUS INSTANT] TV COOCAA 32 - 43 INCH SMART TV")).toBe("TV COOCAA 32");
     expect(name("POCO M6 Pro 8/256 GB Garansi Resmi Xiaomi Indonesia Termurah")).toBe("POCO M6 Pro 8/256 GB Garansi Resmi Xiaomi");
     expect(name("【Promo】")).toBe("【Promo】");
+  });
+});
+
+describe("titleSimilarity", () => {
+  it("scores twin listings higher than different products", () => {
+    const a = "Laptop Asus Tuf Gaming Ryzen 5 3550H 8Cpus Nvidia GTX 1650 Vram 4GB Ram 16 GB SSD 512GB Layar 120Hz Laptop Render 3D Desain Editing - Ram 16 ssd 512";
+    const b = "Laptop Asus Tuf Gaming FX505 Ryzen 5 3550H Nvidia GTX 1650 Ram 16 GB SSD 512GB FHD 120Hz Laptop Gaming Berkualitas - Ram 16";
+    const c = "Laptop Lenovo ThinkPad T14 G2 Core i5 Gen 11 RAM 16GB SSD 512 FHD IPS";
+    expect(titleSimilarity(a, b)).toBeGreaterThanOrEqual(0.55);
+    expect(titleSimilarity(a, c)).toBeLessThan(0.55);
   });
 });

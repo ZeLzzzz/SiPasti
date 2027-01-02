@@ -78,7 +78,7 @@ Kalau panelnya ditutup di tengah jawaban, pekerjaannya tetap jalan. `AnswerServi
 | `ajukan_pantauan` | Menyiapkan pengajuan pantau harga |
 
 ### Yang tidak diserahkan ke model
-- **Isi kartu** diambil dari halaman toko (`buildCards()`), bukan dari tulisan model.
+- **Isi kartu** diambil dari halaman toko (`buildCards()`), bukan dari tulisan model. Kalau harga sebuah kartu tidak disebut di jawaban sementara harga kembarannya dari toko yang sama disebut di sana, `chooseCards()` menggantinya ke kembaran itu.
 - **Hitungan harga** dikerjakan kode (`describePrices()`), lalu diberikan ke model sebagai hasil jadi.
 - **Perbandingan** dibaca kalimat demi kalimat sebelum dikirim (`PriceGate` di `agent/prices.ts`). Kalau "lebih murah" atau "lebih ringan"-nya terbalik, jawabannya dihentikan dan ditulis ulang. Dari sinilah event `reset` datang.
 - **Rating, barang rusak, dan kartu pengajuan** dicocokkan lagi sesudah jawabannya selesai (`checkOffer()`). Kalau jawabannya menyuruh menekan "Setujui" padahal pengajuannya belum dibuat, jawabannya ditulis ulang.

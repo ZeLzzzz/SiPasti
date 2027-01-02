@@ -2,10 +2,12 @@ import { readFileSync } from "node:fs";
 import type { ModelMessage } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnswerText } from "../src/agent/answerText.js";
-import { shortenHistory } from "../src/agent/chat.js";
+import { chooseCards, runChat, shortenHistory } from "../src/agent/chat.js";
+import { resolveLanguageModel } from "../src/agent/models.js";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { ChatResponseSchema } from "../src/schemas.js";
+import type { ShelfItem } from "../src/db/sessionStore.js";
+import { ChatResponseSchema, type ProductCard } from "../src/schemas.js";
 import { STUB_LLM_ENV, stubLlm } from "./stubLlm.js";
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
@@ -526,5 +528,242 @@ describe("long chats", () => {
     // Every tool call still has its result, or the provider refuses the conversation.
     const calls = sent.filter((m) => m.role === "assistant" && JSON.stringify(m.content).includes("tool-call"));
     expect(calls).toHaveLength(results.length);
+  });
+});
+
+describe("matching cards to the answer price", () => {
+  const laptop = (over: Partial<ProductCard>): ProductCard => ({
+    title: "",
+    price_idr: null,
+    price_min_idr: null,
+    price_max_idr: null,
+    variant: null,
+    marketplace: "Tokopedia",
+    shop: "YOGS COMP",
+    rating: 5,
+    rating_count: 5,
+    url: "https://www.tokopedia.com/yogscomp/item",
+    image_url: null,
+    ...over,
+  });
+
+  const TUF_158: ShelfItem = {
+    opened: true,
+    card: laptop({
+      title:
+        "Laptop Asus Tuf Gaming Ryzen 5 3550H 8Cpus Nvidia GTX 1650 Vram 4GB Ram 16 GB SSD 512GB Layar 120Hz Laptop Render 3D Desain Editing - Ram 16 ssd 512",
+      price_idr: 7_850_000,
+      price_min_idr: 7_400_000,
+      price_max_idr: 7_850_000,
+      variant: "Ram 16 ssd 512",
+      rating: 5,
+      rating_count: 5,
+      url: "https://www.tokopedia.com/yogscomp/tuf-gaming-ryzen-5-3550h-158",
+    }),
+  };
+
+  const TUF_173: ShelfItem = {
+    opened: true,
+    card: laptop({
+      title:
+        "Laptop Asus Tuf Gaming FX505 Ryzen 5 3550H Nvidia GTX 1650 Ram 16 GB SSD 512GB FHD 120Hz Laptop Gaming Berkualitas - Ram 16",
+      price_idr: 7_950_000,
+      price_min_idr: 7_500_000,
+      price_max_idr: 7_950_000,
+      variant: "Ram 16",
+      rating: 4.7,
+      rating_count: 7,
+      url: "https://www.tokopedia.com/yogscomp/tuf-gaming-fx505-173",
+    }),
+  };
+
+  const LENOVO_116: ShelfItem = {
+    opened: true,
+    card: laptop({
+      title: "Laptop Lenovo Ideapad Gaming 3 11th Gen I5-11300H 16/512GB RTX 3050",
+      price_idr: 9_899_000,
+      shop: "Sri Laptop BDG",
+      url: "https://www.tokopedia.com/srilaptopbdg/lenovo-ideapad-gaming-3",
+    }),
+  };
+
+  const ACER_117: ShelfItem = {
+    opened: true,
+    card: laptop({
+      title: "Laptop Acer Swift X AMD Ryzen 5 5600U 16/512GB RTX 3050",
+      price_idr: 8_999_000,
+      shop: "Sri Laptop BDG",
+      url: "https://www.tokopedia.com/srilaptopbdg/acer-swift-x",
+    }),
+  };
+
+  const pick = (
+    text: string,
+    ids: string[],
+    products: Record<string, ShelfItem>,
+    options: { opened?: string[]; broken?: string[]; maxPrice?: number } = {},
+  ) =>
+    chooseCards(
+      text,
+      ids,
+      null,
+      { products, opened: new Set(options.opened ?? []), maxPrice: options.maxPrice ?? 0 },
+      new Set(options.broken ?? []),
+    );
+
+  it("replaces a follow-up card with its same-shop twin when the answer names the twin's price", async () => {
+    const config = loadConfig({ ...STUB_LLM_ENV, DATABASE_URL: "", TAVILY_API_KEY: "" });
+    stubLlm({
+      web: () => new Response("", { status: 500 }),
+      steps: [
+        "Yang termurah di daftar kita Asus TUF Gaming FX505 Rp7.850.000, Ryzen 5 3550H dengan GTX 1650, RAM 16GB, SSD 512GB.\n@KARTU: BRG173\n@SARAN:",
+      ],
+    });
+    const { response } = await runChat({
+      request: { message: "yang paling murah mana?", links: [] },
+      state: { messages: [], products: { BRG158: TUF_158, BRG173: TUF_173 } },
+      model: resolveLanguageModel(config),
+      config,
+    });
+    expect(response.cards).toHaveLength(1);
+    expect(response.cards[0]).toMatchObject({
+      url: TUF_158.card.url,
+      price_idr: 7_850_000,
+      variant: "Ram 16 ssd 512",
+    });
+  });
+
+  it("works whether the twin was opened in an earlier message or in this one, and reads Rp7,85 juta", () => {
+    const products = { BRG158: TUF_158, BRG173: TUF_173 };
+    const earlier = pick("Yang termurah Asus TUF Gaming FX505 Rp7.850.000.", ["BRG173"], products);
+    const sameTurn = pick("Yang termurah Asus TUF Gaming FX505 Rp7.850.000.", ["BRG173"], products, {
+      opened: ["BRG158", "BRG173"],
+    });
+    const million = pick("Yang termurah Asus TUF Gaming FX505 Rp7,85 juta.", ["BRG173"], products);
+    expect(earlier).toEqual(["BRG158"]);
+    expect(sameTurn).toEqual(["BRG158"]);
+    expect(million).toEqual(["BRG158"]);
+  });
+
+  it("keeps the original card when the answer only compares with the twin's price", () => {
+    const products = { BRG158: TUF_158, BRG173: TUF_173, BRG116: LENOVO_116 };
+    expect(pick("Lenovo ini lebih kencang dari TUF yang Rp7.850.000.", ["BRG116"], products)).toEqual(["BRG116"]);
+    expect(pick("FX505 ini lebih kencang dari TUF yang Rp7.850.000.", ["BRG173"], products)).toEqual(["BRG173"]);
+    expect(pick("Pilih ini aja, lebih bagus dibanding TUF Rp7.850.000.", ["BRG173"], products)).toEqual(["BRG173"]);
+  });
+
+  it("keeps the card when both prices appear in the answer, or when two opened products share the price", () => {
+    const products = { BRG158: TUF_158, BRG173: TUF_173 };
+    expect(
+      pick("Ada TUF FX505 Rp7.950.000 dan yang mirip Rp7.850.000.", ["BRG173"], products),
+    ).toEqual(["BRG173"]);
+
+    const TUF_159: ShelfItem = {
+      opened: true,
+      card: laptop({
+        ...TUF_158.card,
+        title:
+          "Laptop Asus Tuf Gaming Ryzen 5 3550H Nvidia GTX 1650 Ram 16 GB SSD 512GB 120Hz Editing - Ram 16 ssd 512",
+        url: "https://www.tokopedia.com/yogscomp/tuf-gaming-ryzen-5-3550h-159",
+      }),
+    };
+    expect(
+      pick("Yang termurah Asus TUF Rp7.850.000.", ["BRG173"], { ...products, BRG159: TUF_159 }),
+    ).toEqual(["BRG173"]);
+
+    const OTHER_SHOP_SAME_PRICE: ShelfItem = {
+      opened: true,
+      card: laptop({
+        title: "Laptop Lenovo ThinkPad T14 Ryzen 5 Pro 16/512",
+        price_idr: 7_850_000,
+        shop: "Toko Lain",
+        url: "https://www.tokopedia.com/tokolain/thinkpad-t14",
+      }),
+    };
+    expect(
+      pick("Yang termurah Asus TUF Rp7.850.000.", ["BRG173"], { ...products, BRG200: OTHER_SHOP_SAME_PRICE }),
+    ).toEqual(["BRG173"]);
+  });
+
+  it("respects shared_price_idr and range-only cards", () => {
+    const TUF_173_APP: ShelfItem = { ...TUF_173, shared_price_idr: 7_600_000 };
+    expect(
+      pick("Di aplikasimu harganya Rp7.600.000, lebih murah dari Rp7.850.000.", ["BRG173"], {
+        BRG158: TUF_158,
+        BRG173: TUF_173_APP,
+      }),
+    ).toEqual(["BRG173"]);
+
+    const TUF_158_APP: ShelfItem = {
+      ...TUF_158,
+      card: { ...TUF_158.card, price_idr: 7_900_000 },
+      shared_price_idr: 7_700_000,
+    };
+    expect(
+      pick("Di aplikasimu Asus TUF ini Rp7.700.000.", ["BRG173"], {
+        BRG158: TUF_158_APP,
+        BRG173: TUF_173,
+      }),
+    ).toEqual(["BRG158"]);
+
+    const TUF_RANGE_ONLY: ShelfItem = {
+      opened: true,
+      card: laptop({
+        ...TUF_173.card,
+        price_idr: null,
+        price_min_idr: 7_500_000,
+        price_max_idr: 7_950_000,
+      }),
+    };
+    expect(
+      pick("Harganya Rp7.500.000 sampai Rp7.950.000, mirip yang Rp7.850.000.", ["BRG173"], {
+        BRG158: TUF_158,
+        BRG173: TUF_RANGE_ONLY,
+      }),
+    ).toEqual(["BRG173"]);
+  });
+
+  it("never swaps to a twin that is broken, rejected, unopened, or from a different shop or model", () => {
+    const products = { BRG158: TUF_158, BRG173: TUF_173 };
+    expect(
+      pick("Ambil Asus TUF Rp7.850.000.", ["BRG173"], products, { broken: ["BRG158"] }),
+    ).toEqual(["BRG173"]);
+    expect(
+      pick("Yang gugur: Asus TUF (Rp7.850.000). Sisanya masih oke.", ["BRG173"], products),
+    ).toEqual(["BRG173"]);
+    expect(
+      pick("Yang termurah Asus TUF Rp7.850.000.", ["BRG173"], {
+        BRG158: { ...TUF_158, opened: false },
+        BRG173: TUF_173,
+      }),
+    ).toEqual(["BRG173"]);
+    expect(
+      pick("Yang termurah Asus TUF Rp7.850.000.", ["BRG173"], {
+        BRG158: { ...TUF_158, card: { ...TUF_158.card, shop: "Toko Beda" } },
+        BRG173: TUF_173,
+      }),
+    ).toEqual(["BRG173"]);
+    expect(
+      pick("Yang termurah laptop Rp7.850.000.", ["BRG173"], {
+        BRG158: {
+          opened: true,
+          card: laptop({
+            title: "Laptop Lenovo ThinkPad X1 Carbon Core i7 Gen 10 RAM 16GB SSD 512GB",
+            price_idr: 7_850_000,
+            shop: "YOGS COMP",
+            url: "https://www.tokopedia.com/yogscomp/thinkpad-x1",
+          }),
+        },
+        BRG173: TUF_173,
+      }),
+    ).toEqual(["BRG173"]);
+  });
+
+  it("replaces only the wrong card among several, keeping order and avoiding duplicates", () => {
+    const products = { BRG116: LENOVO_116, BRG117: ACER_117, BRG158: TUF_158, BRG173: TUF_173 };
+    const answer = "Urutannya: Lenovo Rp9.899.000, Asus TUF FX505 Rp7.850.000, lalu Acer Swift X Rp8.999.000.";
+    expect(pick(answer, ["BRG116", "BRG173", "BRG117"], products)).toEqual(["BRG116", "BRG158", "BRG117"]);
+    // When the twin is already in @KARTU, do not duplicate it.
+    expect(pick("Ambil Asus TUF Rp7.850.000.", ["BRG158", "BRG173"], products)).toEqual(["BRG158", "BRG173"]);
   });
 });
