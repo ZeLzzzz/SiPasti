@@ -11,10 +11,10 @@ class AppNavigationTest {
     }
 
     @Test
-    fun `permintaan layar selalu menang sesuai tujuannya`() {
-        assertEquals(AppScreen.CHAT, initialScreen(hasSeenOnboarding = true, request = AppDestination.CHAT))
+    fun `notifikasi Beranda hanya langsung ke Beranda kalau penjelasan sudah pernah dilihat`() {
+        assertEquals(AppScreen.ONBOARDING, initialScreen(hasSeenOnboarding = false, request = AppDestination.HOME))
         assertEquals(AppScreen.HOME, initialScreen(hasSeenOnboarding = true, request = AppDestination.HOME))
-        assertEquals(AppScreen.HOME, initialScreen(hasSeenOnboarding = false, request = AppDestination.HOME))
+        assertEquals(AppScreen.CHAT, initialScreen(hasSeenOnboarding = true, request = AppDestination.CHAT))
         assertEquals(AppScreen.HOME, initialScreen(hasSeenOnboarding = true, request = null))
     }
 }

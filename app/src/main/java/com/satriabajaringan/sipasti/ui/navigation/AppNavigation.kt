@@ -14,14 +14,11 @@ import com.satriabajaringan.sipasti.ui.home.HomeRoute
 import com.satriabajaringan.sipasti.ui.onboarding.OnboardingScreen
 import com.satriabajaringan.sipasti.ui.settings.SettingsScreen
 import com.satriabajaringan.sipasti.ui.settings.SettingsUiState
-import java.util.UUID
 
 enum class AppDestination { HOME, CHAT }
 
-data class AppNavigationRequest(
-    val destination: AppDestination,
-    val token: String = UUID.randomUUID().toString(),
-)
+/** Bukan data class: tiap permintaan baru adalah objek berbeda sehingga LaunchedEffect selalu jalan lagi. */
+class AppNavigationRequest(val destination: AppDestination)
 
 internal enum class AppScreen { ONBOARDING, HOME, CHAT, SETTINGS }
 
@@ -30,8 +27,7 @@ internal fun initialScreen(
     request: AppDestination?,
 ): AppScreen = when (request) {
     AppDestination.CHAT -> AppScreen.CHAT
-    AppDestination.HOME -> AppScreen.HOME
-    null -> if (hasSeenOnboarding) AppScreen.HOME else AppScreen.ONBOARDING
+    AppDestination.HOME, null -> if (hasSeenOnboarding) AppScreen.HOME else AppScreen.ONBOARDING
 }
 
 /** Menentukan layar mana yang tampil saat aplikasi dibuka. */
@@ -44,15 +40,12 @@ fun AppNavigation(
     var screen by rememberSaveable {
         mutableStateOf(initialScreen(preferences.hasSeenOnboarding, navigationRequest?.destination))
     }
-    var handledToken by rememberSaveable { mutableStateOf(navigationRequest?.token) }
 
     LaunchedEffect(navigationRequest) {
-        val request = navigationRequest ?: return@LaunchedEffect
-        if (request.token == handledToken) return@LaunchedEffect
-        handledToken = request.token
-        screen = when (request.destination) {
-            AppDestination.HOME -> AppScreen.HOME
-            AppDestination.CHAT -> AppScreen.CHAT
+        when (navigationRequest?.destination) {
+            AppDestination.HOME -> if (preferences.hasSeenOnboarding) screen = AppScreen.HOME
+            AppDestination.CHAT -> screen = AppScreen.CHAT
+            null -> Unit
         }
     }
 

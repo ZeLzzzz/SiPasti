@@ -27,8 +27,7 @@ class MainActivity : ComponentActivity() {
         val app = application as SiPastiApplication
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isFromHistory) {
-            destinationFrom(intent)?.let { navigationRequest = AppNavigationRequest(it) }
-            clearNavigationExtras(intent)
+            handleNavigation(intent)
         }
         setContent {
             SiPastiTheme {
@@ -44,17 +43,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        destinationFrom(intent)?.let { navigationRequest = AppNavigationRequest(it) }
-        clearNavigationExtras(intent)
+        handleNavigation(intent)
     }
 
-    private fun destinationFrom(intent: Intent): AppDestination? = when {
-        intent.getBooleanExtra(EXTRA_OPEN_CHAT, false) -> AppDestination.CHAT
-        intent.getBooleanExtra(EXTRA_OPEN_HOME, false) -> AppDestination.HOME
-        else -> null
-    }
-
-    private fun clearNavigationExtras(intent: Intent) {
+    private fun handleNavigation(intent: Intent) {
+        when {
+            intent.getBooleanExtra(EXTRA_OPEN_CHAT, false) -> {
+                navigationRequest = AppNavigationRequest(AppDestination.CHAT)
+            }
+            intent.getBooleanExtra(EXTRA_OPEN_HOME, false) -> {
+                navigationRequest = AppNavigationRequest(AppDestination.HOME)
+            }
+        }
         intent.removeExtra(EXTRA_OPEN_CHAT)
         intent.removeExtra(EXTRA_OPEN_HOME)
     }

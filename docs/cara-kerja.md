@@ -29,7 +29,9 @@ flowchart TB
 4. Di server, `previewProduct()` (`services/pages.ts`) membuka halamannya dan mengambil nama, harga, varian, rating, dan foto. Yang mengerti susunan halaman Tokopedia dan Shopee adalah `services/shopPage.ts`. Langkah ini tidak memakai AI, dan paling lama 20 detik.
 5. Kalau dua link pendek ternyata barang yang sama, `BasketRepository.applyPreview()` menyisakan satu kartu.
 
-Keranjang, chat, dan titipan ketikan (`DraftRepository`) dibuat di `SiPastiApplication.kt`, bukan di ViewModel. Panel Share (`ShareActivity`, tugas terpisah dengan `taskAffinity` kosong dan `excludeFromRecents`) dan aplikasi utama (`MainActivity`) adalah dua Activity, supaya menutup panel selalu kembali ke toko sementara panel yang ditinggal tidak menjadi kartu kedua di daftar aplikasi terakhir. Keduanya melihat chat dan keranjang yang sama; saat user menarik panel ke atas atau menekan "Buka di aplikasi", `ShareActivity` menitipkan ketikan yang belum dikirim lewat `DraftRepository`, membuka `MainActivity` langsung ke layar chat (`EXTRA_OPEN_CHAT`), lalu menutup tugas panelnya di `onStop()` sesudah `MainActivity` menutupi layar.
+Keranjang dan chat dibuat di `SiPastiApplication.kt`, bukan di ViewModel. Panel Share dan aplikasi adalah dua Activity, dan keduanya harus melihat chat yang sama.
+
+Panel sengaja berjalan di task sendiri supaya menutupnya selalu kembali ke toko. Tombol "Buka di aplikasi" (atau tarikan di bagian atas panel) membuka `MainActivity` langsung di layar chat lalu menutup task panelnya; yang perlu dititipkan hanya ketikan yang belum dikirim (`DraftRepository`), karena chat dan keranjangnya sudah sama.
 
 ## 3. Pertanyaan jadi jawaban
 

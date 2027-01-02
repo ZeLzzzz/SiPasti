@@ -83,14 +83,10 @@ fun ChatRoute(
         isSharePanel = isSharePanel,
         headerModifier = headerModifier,
         actions = ChatActions(
-            onInputChange = {
-                input = it
-                if (isSharePanel) viewModel.rememberPanelInput(it)
-            },
+            onInputChange = { input = it },
             onSend = {
                 if (viewModel.send(input)) {
                     input = ""
-                    if (isSharePanel) viewModel.rememberPanelInput("")
                     focusManager.clearFocus() // keyboard tertutup, supaya jawabannya terlihat
                 }
             },

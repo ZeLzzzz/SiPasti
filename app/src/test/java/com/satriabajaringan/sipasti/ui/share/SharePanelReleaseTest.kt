@@ -8,7 +8,7 @@ class SharePanelReleaseTest {
     private val fastSwipe = 2400f // ~800dp/s di density 3x
 
     @Test
-    fun `tarikan ke atas dari jalur atas melewati ambang membuka aplikasi`() {
+    fun `tarikan ke atas dari bagian atas panel melewati ambang membuka aplikasi`() {
         assertEquals(
             PanelRelease.OPEN_APP,
             decidePanelRelease(
@@ -34,7 +34,7 @@ class SharePanelReleaseTest {
     }
 
     @Test
-    fun `sentakan cepat ke atas dari jalur atas membuka aplikasi walau jaraknya pendek`() {
+    fun `sentakan cepat ke atas dari bagian atas panel membuka aplikasi walau jaraknya pendek`() {
         assertEquals(
             PanelRelease.OPEN_APP,
             decidePanelRelease(
@@ -76,7 +76,7 @@ class SharePanelReleaseTest {
     }
 
     @Test
-    fun `tarikan di luar jalur atas tidak pernah membuka aplikasi`() {
+    fun `tarikan di luar bagian atas panel tidak pernah membuka aplikasi`() {
         assertEquals(
             PanelRelease.SETTLE,
             decidePanelRelease(

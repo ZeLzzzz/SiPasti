@@ -1575,7 +1575,7 @@ def full_screen():
 
 
 def visible_recent_tasks(label):
-    """Daftar blok tugas yang terlihat di daftar aplikasi terakhir dari `dumpsys activity recents`."""
+    """Daftar blok task yang terlihat di daftar aplikasi terakhir dari `dumpsys activity recents`."""
     dump = shell("dumpsys activity recents", check=False)
     SHOTS.mkdir(exist_ok=True)
     (SHOTS / f"recents-{label}.txt").write_text(dump)
@@ -1588,7 +1588,7 @@ def visible_recent_tasks(label):
 
 
 def assert_recents(label, expected_sipasti=None, allow_share=False):
-    """Memastikan jumlah tugas SiPasti di daftar aplikasi terakhir sesuai, dan ShareActivity hilang bila diminta."""
+    """Memastikan jumlah task SiPasti di daftar aplikasi terakhir sesuai, dan ShareActivity hilang bila diminta."""
     end = time.time() + 10
     last_sipasti = []
     last_share = []

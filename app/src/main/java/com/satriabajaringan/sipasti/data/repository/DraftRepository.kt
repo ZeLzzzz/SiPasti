@@ -2,7 +2,7 @@ package com.satriabajaringan.sipasti.data.repository
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.getAndUpdate
 
 /**
  * Menitipkan ketikan dari panel Share saat user membukanya penuh di aplikasi.
@@ -18,14 +18,7 @@ class DraftRepository {
     }
 
     /** Mengambil ketikan titipan sekali saja. Null kalau tidak ada yang dititipkan. */
-    fun take(): String? {
-        var taken: String? = null
-        _handoff.update { current ->
-            taken = current
-            null
-        }
-        return taken
-    }
+    fun take(): String? = _handoff.getAndUpdate { null }
 
     /** Teks dari panel menang kalau berisi; kalau kosong, teks yang sudah ada di aplikasi tetap dipakai. */
     fun applyTo(existing: String): String = take() ?: existing

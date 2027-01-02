@@ -1,15 +1,13 @@
 package com.satriabajaringan.sipasti.ui.share
 
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.runtime.Composable
@@ -33,7 +31,6 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
@@ -42,7 +39,6 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -65,7 +61,7 @@ internal enum class PanelRelease {
 
 /**
  * Keputusan saat jari dilepas dari panel: buka penuh di aplikasi, kembali ke posisi awal, atau tutup.
- * Tarikan ke atas hanya berlaku kalau dimulai dari jalur atas panel (pegangan atau kepala chat).
+ * Tarikan ke atas hanya berlaku kalau dimulai dari bagian atas panel (pegangan atau kepala chat).
  */
 internal fun decidePanelRelease(
     hiddenPart: Float,
@@ -106,7 +102,6 @@ fun SharePanelRoute(
     content: @Composable (PanelControls) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     val density = LocalDensity.current
     val keyboard = LocalSoftwareKeyboardController.current
     val currentOnClosed by rememberUpdatedState(onClosed)
@@ -120,15 +115,6 @@ fun SharePanelRoute(
             startsOpen = wasOpened,
             fastSwipe = fastSwipe,
             expandThresholdPx = expandThresholdPx,
-            animationsEnabled = {
-                runCatching {
-                    Settings.Global.getFloat(
-                        context.contentResolver,
-                        Settings.Global.ANIMATOR_DURATION_SCALE,
-                        1f,
-                    ) != 0f
-                }.getOrDefault(true)
-            },
             scope = scope,
             onClosed = { currentOnClosed() },
             onExpanded = { currentOnExpanded() },
@@ -189,8 +175,8 @@ fun SharePanelRoute(
 }
 
 /**
- * Mengukur geseran vertikal di koordinat jendela, bukan koordinat lokal, karena tinggi panel ikut
- * berubah selama ditarik ke atas. Ketukan di tombol kepala atau pegangan tetap lewat normal.
+ * Mengukur kecepatan di koordinat jendela karena tinggi panel ikut berubah selama ditarik ke atas.
+ * Ketukan di tombol kepala atau pegangan tetap lewat normal.
  */
 @Composable
 private fun rememberTopStripDrag(panel: PanelPosition): Modifier {
@@ -199,57 +185,17 @@ private fun rememberTopStripDrag(panel: PanelPosition): Modifier {
         Modifier
             .onGloballyPositioned { coordsRef[0] = it }
             .pointerInput(panel) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val startPos = coordsRef[0]?.takeIf { it.isAttached }?.localToWindow(down.position)
-                        ?: down.position
-                    var lastPos = startPos
-                    var dragging = false
-                    var released = false
-                    val velocityTracker = VelocityTracker()
-                    velocityTracker.addPosition(down.uptimeMillis, startPos)
-                    val touchSlop = viewConfiguration.touchSlop
-
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                if (dragging) {
-                                    change.consume()
-                                    released = true
-                                    panel.release(velocityTracker.calculateVelocity().y, allowExpand = true)
-                                }
-                                break
-                            }
-                            val pos = coordsRef[0]?.takeIf { it.isAttached }?.localToWindow(change.position)
-                                ?: change.position
-                            velocityTracker.addPosition(change.uptimeMillis, pos)
-                            if (!dragging) {
-                                val totalDx = pos.x - startPos.x
-                                val totalDy = pos.y - startPos.y
-                                if (abs(totalDy) > touchSlop && abs(totalDy) > abs(totalDx)) {
-                                    dragging = true
-                                    change.consume()
-                                    panel.dragBy(totalDy, allowExpand = true)
-                                    lastPos = pos
-                                } else if (abs(totalDx) > touchSlop) {
-                                    break
-                                }
-                            } else {
-                                val dy = pos.y - lastPos.y
-                                if (dy != 0f) {
-                                    change.consume()
-                                    panel.dragBy(dy, allowExpand = true)
-                                }
-                                lastPos = pos
-                            }
-                        }
-                    } finally {
-                        if (dragging && !released) {
-                            panel.release(0f, allowExpand = true)
-                        }
-                    }
+                val velocityTracker = VelocityTracker()
+                detectVerticalDragGestures(
+                    onDragStart = { velocityTracker.resetTracking() },
+                    onDragEnd = { panel.release(velocityTracker.calculateVelocity().y, allowExpand = true) },
+                    onDragCancel = { panel.release(0f, allowExpand = true) },
+                ) { change, dragAmount ->
+                    change.consume()
+                    val pos = coordsRef[0]?.takeIf { it.isAttached }?.localToWindow(change.position)
+                        ?: change.position
+                    velocityTracker.addPosition(change.uptimeMillis, pos)
+                    panel.dragBy(dragAmount, allowExpand = true)
                 }
             }
     }
@@ -260,7 +206,6 @@ private class PanelPosition(
     startsOpen: Boolean,
     private val fastSwipe: Float,
     private val expandThresholdPx: Float,
-    private val animationsEnabled: () -> Boolean,
     private val scope: CoroutineScope,
     private val onClosed: () -> Unit,
     private val onExpanded: () -> Unit,
@@ -280,28 +225,30 @@ private class PanelPosition(
 
     fun open() {
         if (isLeaving) return
-        moveHiddenTo(0f, durationMillis = 300)
+        animateValue(hiddenPart, 0f, 300, { hiddenPart = it })
     }
 
     fun close() {
         if (isLeaving) return
         isLeaving = true
         expandPx = 0f
-        moveHiddenTo(1f, durationMillis = 300, onEnd = onClosed)
+        animateValue(hiddenPart, 1f, 300, { hiddenPart = it }, onEnd = onClosed)
     }
 
     fun expand() {
         if (isLeaving) return
         isLeaving = true
         hiddenPart = 0f
-        val target = maxGapPx.coerceAtLeast(expandPx)
-        moveExpandTo(target, durationMillis = 220, onEnd = onExpanded)
+        animateValue(expandPx, maxGapPx.coerceAtLeast(expandPx), 220, { expandPx = it }, onEnd = onExpanded)
     }
 
     fun settle() {
         if (isLeaving) return
-        if (hiddenPart > 0f) moveHiddenTo(0f, durationMillis = 220)
-        if (expandPx > 0f) moveExpandTo(0f, durationMillis = 220)
+        if (hiddenPart > 0f) {
+            animateValue(hiddenPart, 0f, 220, { hiddenPart = it })
+        } else if (expandPx > 0f) {
+            animateValue(expandPx, 0f, 220, { expandPx = it })
+        }
     }
 
     /** Mengembalikan jarak yang benar-benar ditempuh panel. distance > 0 ke bawah, < 0 ke atas. */
@@ -359,36 +306,18 @@ private class PanelPosition(
         }
     }
 
-    private fun moveHiddenTo(target: Float, durationMillis: Int, onEnd: () -> Unit = {}) {
+    private fun animateValue(
+        from: Float,
+        to: Float,
+        durationMillis: Int,
+        onUpdate: (Float) -> Unit,
+        onEnd: () -> Unit = {},
+    ) {
         animation?.cancel()
-        if (!animationsEnabled()) {
-            hiddenPart = target
-            onEnd()
-            return
-        }
         animation = scope.launch {
-            animate(
-                initialValue = hiddenPart,
-                targetValue = target,
-                animationSpec = tween(durationMillis = durationMillis, easing = PanelEasing),
-            ) { value, _ -> hiddenPart = value }
-            onEnd()
-        }
-    }
-
-    private fun moveExpandTo(target: Float, durationMillis: Int, onEnd: () -> Unit = {}) {
-        animation?.cancel()
-        if (!animationsEnabled()) {
-            expandPx = target
-            onEnd()
-            return
-        }
-        animation = scope.launch {
-            animate(
-                initialValue = expandPx,
-                targetValue = target,
-                animationSpec = tween(durationMillis = durationMillis, easing = PanelEasing),
-            ) { value, _ -> expandPx = value }
+            animate(from, to, animationSpec = tween(durationMillis, easing = PanelEasing)) { value, _ ->
+                onUpdate(value)
+            }
             onEnd()
         }
     }
