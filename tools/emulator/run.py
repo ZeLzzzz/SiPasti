@@ -331,12 +331,12 @@ def chats():
     return [body for path, body in fake_server.Handler.requests if path.endswith("/chat/stream")]
 
 
-def onboarding_to_button(name):
+def onboarding_to_button(name, button="Mulai"):
     """Menggulung penjelasan Share sampai mentok bawah. Geserannya muat di layar tegak maupun diputar."""
     for _ in range(4):
         shell("input swipe 540 900 540 300 400")
     time.sleep(1)
-    wait("Mulai", exact=True)
+    wait(button, exact=True)
     shot(name)
 
 
@@ -347,16 +347,26 @@ def onboarding_from_settings():
     time.sleep(4)  # animasinya selesai sesudah sekitar 3,2 detik
     wait("bisa sampai tiga barang")
     shot("24-penjelasan-dari-pengaturan")
+    gone("Mulai")
     shell("settings put global animator_duration_scale 0")
-    tap("Mulai")
+    tap("Selesai")
+    wait("Versi")
+    # Diputar tetap "Selesai", dan tombol kembali menuju layar yang sama.
+    tap("Cara pakai Share")
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(4)
+    onboarding_to_button("24b-penjelasan-dari-pengaturan-diputar", "Selesai")
+    shell("settings put system user_rotation 0")
+    time.sleep(3)
+    shell("input keyevent KEYCODE_BACK")
     wait("Versi")
     shell("settings put system font_scale 2.0")
     time.sleep(3)
     tap("Cara pakai Share")
     wait("Cek dulu cocoknya")
     shot("25-penjelasan-font-200")
-    onboarding_to_button("26-penjelasan-font-200-tombol")
-    tap("Mulai")
+    onboarding_to_button("26-penjelasan-font-200-tombol", "Selesai")
+    tap("Selesai")
     shell("settings put system font_scale 1.0")
     time.sleep(3)
     wait("Versi")
@@ -702,7 +712,8 @@ def chat_actions():
     tap("Cara pakai")
     wait("Cara pakai SiPasti")
     shot("53-cara-pakai")
-    tap("Oke")
+    tap("Selesai")
+    wait("Share barang dari")
 
     # Sematkan dan ganti nama, lalu chat lain yang lebih baru. Kata Inggris, supaya tidak diubah autocorrect keyboard.
     ask("rice cooker kecil")
@@ -819,6 +830,190 @@ def chat_actions():
     rows = history()
     assert "Gift ideas" in rows and "desk lamp" not in rows, rows
     shot("69-riwayat-sesudah-dihapus")
+
+
+def choice_above_cards(product):
+    """Baris "Lanjut di" ada tepat di atas kartu barang, dan "Chat baru" di sebelahnya utuh. Mengembalikan tengah tombolnya."""
+    label = node_bounds("Lanjut di “")
+    button = node_bounds("Chat baru", exact=True, last=True)
+    card = node_bounds(product, last=True)
+    width = int(re.findall(r"(\d+)x\d+", shell("wm size"))[-1])
+    assert label[2] <= button[0] and button[2] <= width, f"Tombolnya terpotong: {label} {button}"
+    assert max(label[3], button[3]) <= card[1], f"Bukan di atas kartu: {label} {button} {card}"
+    return (button[0] + button[2]) // 2, (button[1] + button[3]) // 2
+
+
+def new_chat():
+    """Chat baru dari Beranda dan panel Share: barang ikut, chat lama utuh, dan jawaban lama tidak ikut (T-026)."""
+    first = "bisa dicolok ke hp"
+    shell(f"pm clear {PACKAGE}")
+    open_app()
+    tap("Mulai")
+    wait("Belum ada riwayat")
+    gone("Chat baru")
+
+    # Belum ada chat: panel tidak memberi pilihan, dan Beranda hanya punya satu tombol.
+    shop()
+    share(SHARE_1)
+    wait("Moondrop")
+    gone("Lanjut di “")
+    tap("Tutup")
+    open_app()
+    wait("Lanjut tanya 1 barang")
+    gone("Chat baru")
+    shot("110-beranda-barang-tanpa-chat")
+
+    # Melanjutkan: Share berikutnya langsung dikirim ke chat yang sama, seperti sebelum ada pilihannya.
+    shop()
+    share(SHARE_1)
+    wait("Moondrop")
+    ask(first)
+    gone("Lanjut di “")
+    share(SHARE_2)
+    wait("Handsfree")
+    wait("Lanjut di “Moondrop")
+    choice_above_cards("Handsfree")
+    shot("111-panel-judul-panjang")
+    tap("Mending yang mana?")
+    wait_answer(fake_server.Handler.answered + 1)
+    gone("Lanjut di “")
+    assert chats()[-1]["session_id"] == "ses_contoh" and len(chats()[-1]["links"]) == 1, chats()[-1]
+
+    # Judul yang diganti user, layar sempit, font besar, dan keyboard.
+    tap("Menu chat")
+    tap("Ganti nama")
+    wait("Nama chat")
+    clear_field()
+    write("Gift ideas")
+    tap("Simpan")
+    wait("Gift ideas", exact=True)
+    share(SHARE_2)
+    wait("Handsfree")
+    wait("Lanjut di “Gift ideas”")
+    shell("wm density 540")  # 320 dp
+    time.sleep(3)
+    wait("Handsfree")
+    choice_above_cards("Handsfree")
+    shot("112-panel-320dp")
+    shell("settings put system font_scale 2.0")
+    time.sleep(3)
+    shot("113-panel-320dp-font-200")
+    choice_above_cards("Handsfree")
+    shell("settings put system font_scale 1.0; wm density 480")  # 360 dp
+    time.sleep(3)
+    typed = write("worth it")
+    assert keyboard_shown()
+    shot("114-panel-360dp-keyboard")
+    assert node_bounds("Kirim", exact=True)[1] > node_bounds("Tutup", exact=True)[3]
+    wait("Handsfree")
+    shell("wm density reset")
+    time.sleep(3)
+
+    # Chat baru dengan keyboard terbuka: ketikan dan kartunya tetap ada, dan tidak ada yang terkirim.
+    if not keyboard_shown():
+        _, (x, y) = read_edit_text()
+        shell(f"input tap {x} {y}")
+        time.sleep(1)
+    assert keyboard_shown()
+    x, y = choice_above_cards("Handsfree")
+    shot("115-panel-keyboard")
+    before = len(fake_server.Handler.requests)
+    shell(f"input tap {x} {y}")
+    time.sleep(1)
+    gone("Lanjut di “")
+    wait("Handsfree")
+    assert read_edit_text()[0].strip() == typed, read_edit_text()
+    assert len([n for n in nodes() if n[0] == "Hapus"]) == 1
+    assert len(fake_server.Handler.requests) == before, "Chat baru tidak boleh mengirim apa pun"
+    shot("116-panel-chat-baru")
+    shell("input keyevent KEYCODE_BACK")
+    time.sleep(1)
+    tap("Kirim")
+    wait_answer(fake_server.Handler.answered + 1)
+    assert not chats()[-1].get("session_id") and len(chats()[-1]["links"]) == 1, chats()[-1]
+    assert "handsfree" in chats()[-1]["links"][0]["url"].lower(), chats()[-1]
+
+    # Kartu dihapus: pilihannya ikut hilang.
+    share(SHARE_1)
+    wait("Lanjut di “")
+    tap("Hapus")
+    gone("Lanjut di “")
+
+    # Chat baru saat masih menjawab: jawaban lama berhenti, dan pertanyaannya bisa dicoba lagi dari Riwayat.
+    tap("Chat baru")
+    wait("Share barang dari")
+    write("jawaban panjang")
+    shell("input keyevent KEYCODE_BACK")
+    answered = fake_server.Handler.answered
+    tap("Kirim")
+    share(SHARE_1)
+    wait("Lanjut di “jawaban panjang”")
+    x1, y1, x2, y2 = node_bounds("Chat baru", exact=True, last=True)
+    x, y = (x1 + x2) // 2, (y1 + y2) // 2
+    assert fake_server.Handler.answered == answered, "Jawabannya keburu selesai"
+    shell(f"input tap {x} {y}")
+    time.sleep(1)
+    wait("Share barang dari")
+    wait("Moondrop")
+    time.sleep(25)
+    assert fake_server.Handler.answered == answered, "Jawaban lama tidak dihentikan"
+    wait("Share barang dari")
+    gone("Coba lagi")
+    shot("117-panel-chat-baru-saat-menjawab")
+    tap("Tutup")
+    open_app()
+    wait("Lanjut tanya 1 barang")
+    gone("Chat baru")
+    tap("jawaban panjang", exact=False)
+    wait("Coba lagi")
+    shot("118-chat-lama-coba-lagi")
+    tap("Coba lagi")
+    wait_answer(answered + 1)
+    gone("Coba lagi")
+    gone("Lanjut di “")  # hanya di panel Share
+
+    # Beranda dengan chat dan barang: dua-duanya kelihatan. Chat baru membawa barangnya.
+    tap("Menu chat")
+    tap("Sematkan")
+    tap("Kembali")
+    wait("Lanjut tanya 1 barang")
+    wait("Chat baru", exact=True)
+    rows = len([n for n in nodes() if "Gift ideas" in n[0] or "jawaban panjang" in n[0]])
+    shot("119-beranda-chat-dan-barang")
+    in_other_modes("120-beranda-chat-dan-barang", "Chat baru")
+    before = len(chats())
+    tap("Chat baru")
+    wait("Share barang dari")
+    wait("Moondrop")
+    shot("121-chat-baru-dari-beranda")
+    assert len(chats()) == before
+    tap("Kembali")
+    wait("Lanjut tanya 1 barang")
+    gone("Chat baru")
+    assert len([n for n in nodes() if "Gift ideas" in n[0] or "jawaban panjang" in n[0]]) == rows
+
+    # Chat lama yang disematkan, lalu cara pakai dari menunya: chat dan kartunya tetap ada.
+    tap("jawaban panjang", exact=False)
+    wait("Menu chat")
+    tap("Menu chat")
+    wait("Lepas sematan")
+    tap("Cara pakai")
+    wait("Selesai", exact=True)
+    shell("settings put system accelerometer_rotation 0; settings put system user_rotation 1")
+    time.sleep(4)
+    wait("Selesai", exact=True)
+    shot("122-cara-pakai-diputar")
+    shell("settings put system user_rotation 0")
+    time.sleep(3)
+    tap("Selesai")
+    gone("Cara pakai SiPasti")
+    wait("Moondrop")
+    wait("Menu chat")
+    tap("Hapus")
+    tap("Kembali")
+    wait("Lanjutkan chat")
+    wait("Chat baru", exact=True)
+    shot("123-beranda-chat-aktif")
 
 
 def clear_watch_price():
@@ -1417,6 +1612,7 @@ if __name__ == "__main__":
         error_flow(server)
         share_panel()
         chat_actions()
+        new_chat()
         price_watch()
         phone_test_fixes()
         full_screen()

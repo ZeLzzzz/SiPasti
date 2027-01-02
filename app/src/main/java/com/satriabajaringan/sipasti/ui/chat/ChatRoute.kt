@@ -31,6 +31,7 @@ import com.satriabajaringan.sipasti.util.plainText
 fun ChatRoute(
     closeText: String,
     onClose: () -> Unit,
+    isSharePanel: Boolean = false,
     viewModel: ChatViewModel = viewModel(factory = ChatViewModel.Factory),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -64,6 +65,7 @@ fun ChatRoute(
         input = input,
         feedbackText = feedbackText,
         closeText = closeText,
+        isSharePanel = isSharePanel,
         actions = ChatActions(
             onInputChange = { input = it },
             onSend = {

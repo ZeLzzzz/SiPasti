@@ -440,6 +440,92 @@ class ChatRepositoryTest {
     }
 
     @Test
+    fun `chat baru membawa barang yang belum dikirim saja, dan chat lama yang disematkan tetap bisa dibuka`() {
+        share(SHARED_TEXT, "preview-tokopedia-1.json")
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        val old = app.ask("cocok gak?")
+        nextRequest()
+        app.onMain { app.chat.setPinned(true) }
+        share(SECOND_LINK, "preview-tokopedia-2.json")
+        val waiting = app.basket.items.value
+        val requestCount = server.requestCount
+
+        app.onMain {
+            app.chat.newChat()
+            app.chat.newChat()
+        }
+
+        assertTrue(app.chat.state.value.messages.isEmpty())
+        assertNull(app.chat.history.value.currentId)
+        assertEquals(listOf(old.id), app.chat.history.value.chats.map { it.id })
+        assertEquals(waiting, app.basket.items.value)
+        assertEquals("Chat baru tidak mengirim apa pun", requestCount, server.requestCount)
+
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        app.ask("worth it gak?")
+        val request = nextRequest()
+        assertNull(request.sessionId)
+        assertEquals(waiting.map { it.toLink() }, request.links)
+        assertEquals(2, app.chat.history.value.chats.size)
+
+        app.onMain { app.chat.open(old.id) }
+        assertEquals(old.messages, app.chat.state.value.messages)
+        assertEquals(old.sessionId, app.chat.state.value.sessionId)
+        assertTrue(app.chat.state.value.isPinned)
+    }
+
+    @Test
+    fun `chat baru menghentikan jawaban lama, dan pertanyaannya bisa dicoba lagi dari riwayat`() {
+        // Content-Length lebih besar dari isinya: jawabannya belum selesai.
+        server.enqueue(
+            stream("event: text\ndata: {\"delta\":\"Sebagian\"}\n\n")
+                .setSocketPolicy(SocketPolicy.KEEP_OPEN)
+                .setHeader("Content-Length", 9999),
+        )
+        app.onMain { app.chat.send("pertanyaan lama") }
+        val old = app.waitForChat { it.writing == "Sebagian" }
+        val oldRequest = nextRequest()
+
+        app.onMain { app.chat.newChat() }
+
+        val empty = app.chat.state.value
+        assertFalse(empty.isWorking)
+        assertEquals("", empty.writing)
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        val new = app.ask("pertanyaan baru")
+        assertNull(new.error)
+        assertEquals(2, new.messages.size)
+        assertNull(nextRequest().sessionId)
+
+        app.onMain { app.chat.open(old.id) }
+        assertEquals(old.messages, app.chat.state.value.messages)
+        assertTrue(app.chat.state.value.error is SiPastiException.Interrupted)
+        server.enqueue(stream(fixture("stream-tanya.txt")))
+        app.onMain { app.chat.retry() }
+        app.waitForChat { it.messages.size == 2 }
+        assertEquals(oldRequest, nextRequest())
+    }
+
+    @Test
+    fun `koneksi yang gagal tepat saat chat baru ditekan tidak masuk ke chat baru`() {
+        server.enqueue(MockResponse().setResponseCode(503).setHeadersDelay(300, TimeUnit.MILLISECONDS))
+        app.onMain { app.chat.send("pertanyaan lama") }
+        nextRequest()
+
+        app.onMain {
+            // Thread utama sibuk, jadi kegagalannya sudah mengantre saat Chat baru ditekan.
+            Thread.sleep(1_500)
+            app.chat.newChat()
+        }
+        app.onMain {} // sesudah antreannya habis
+
+        assertNull(app.chat.state.value.error)
+        assertTrue(app.chat.state.value.messages.isEmpty())
+        assertEquals(listOf("pertanyaan lama"), app.chat.history.value.chats.map { it.title })
+        assertNull(app.chat.history.value.currentId)
+    }
+
+    @Test
     fun `pertanyaan yang belum terjawab waktu aplikasi mati bisa dikirim lagi`() {
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE))
         app.onMain { app.chat.send("halo") }

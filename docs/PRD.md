@@ -25,6 +25,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 - Hapus, ganti nama, sematkan, jempol, dan masukan di chat, tanpa login (T-018)
 - Pantau harga dengan persetujuan user (T-019, T-020, T-021)
 - Batas pertanyaan harian, sebelum APK-nya dibagikan (T-025)
+- "Chat baru" yang langsung terlihat di Beranda dan panel Share (T-026)
 - APK release, gladi, dan video cadangan (T-010)
 
 ## Di luar scope
@@ -109,6 +110,7 @@ Tanpa SiPasti, pembeli pindah-pindah halaman, membaca banyak ulasan, atau menyal
 | D-028 | Aksi agent yang menunggu persetujuan user: pantau harga. Agent hanya mengajukan, dan backend boleh ditambah untuk ini | Syarat wajib lomba, dan beneran berguna buat yang belanja | Hazel / 2027-01-01 | F-006, D-008 |
 | D-029 | Server membatasi 300 pertanyaan sehari untuk semua orang, dan 40 per jaringan internet | Tiap pertanyaan berbayar, jadi pemakaian aplikasi publik perlu dibatasi | Hazel / 2027-01-01 | T-025, D-008 |
 | D-030 | Kalau teks Share Tokopedia menyebut harga lain dari halaman publik, SiPasti menyebut dua-duanya. Kartu, perbandingan, dan pantauan tetap memakai harga publik | Promo satu akun tidak terbaca dari halaman publik, dan hanya harga publik yang bisa dicek ulang | Hazel / 2027-01-01 | F-006 |
+| D-031 | Share tetap melanjutkan chat (D-012), tapi "Chat baru" terlihat di Beranda dan di atas kartu di panel Share. Barang yang belum ditanyakan ikut ke chat baru. Jawaban yang masih ditulis dihentikan, dan pertanyaannya bisa dicoba lagi dari Riwayat | Barang yang tidak berhubungan, misalnya laptop lalu gamepad, tidak harus masuk chat yang sama | Hazel / 2027-01-02 | T-026 |
 
 ### Masih terbuka
 | ID | Pertanyaan | Rekomendasi *(usulan)* | Pemilik | Menghambat? |

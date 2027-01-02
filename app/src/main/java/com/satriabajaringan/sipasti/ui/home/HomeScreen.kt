@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ fun HomeScreen(
     onCheckWatch: (id: String) -> Unit = {},
     onStopWatch: (id: String) -> Unit = {},
     onDismissWatchError: () -> Unit = {},
+    onNewChat: () -> Unit = {},
 ) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -107,23 +109,45 @@ fun HomeScreen(
                     }
                 }
             }
-            Button(
-                onClick = onAsk,
+            AskButtons(state, onAsk = onAsk, onNewChat = onNewChat)
+        }
+    }
+}
+
+/** "Chat baru" hanya ada kalau tombol utamanya melanjutkan chat. Tanpa itu, tombol utamanya sudah memulai chat. */
+@Composable
+private fun AskButtons(state: HomeUiState, onAsk: () -> Unit, onNewChat: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = if (state.hasOpenChat) 8.dp else 24.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Button(
+            onClick = onAsk,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp),
+            shape = CircleShape,
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+        ) {
+            Text(
+                text = when {
+                    state.waitingProducts > 0 -> "Lanjut tanya ${state.waitingProducts} barang"
+                    state.hasOpenChat -> "Lanjutkan chat"
+                    else -> "Chat dengan SiPasti"
+                },
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (state.hasOpenChat) {
+            TextButton(
+                onClick = onNewChat,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp)
-                    .heightIn(min = 52.dp),
-                shape = CircleShape,
-                contentPadding = PaddingValues(horizontal = 24.dp, vertical = 14.dp),
+                    .heightIn(min = 48.dp),
             ) {
-                Text(
-                    text = when {
-                        state.waitingProducts > 0 -> "Lanjut tanya ${state.waitingProducts} barang"
-                        state.hasOpenChat -> "Lanjutkan chat"
-                        else -> "Chat dengan SiPasti"
-                    },
-                    textAlign = TextAlign.Center,
-                )
+                Text("Chat baru")
             }
         }
     }
